@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <unity.h>
+
+#include <cmath>
+#include <cstdlib>
+#include <new>
+
+#include "uniglow/engine.h"
+
+using namespace uniglow;
+
+// Counts heap allocations, which are forbidden while rendering. Not inlined, so
+// that the compiler does not see free() next to operator new.
+static int allocations = 0;
+__attribute__((noinline)) void* operator new(size_t size) {
+  ++allocations;
+  if (void* memory = std::malloc(size)) return memory;
+  throw std::bad_alloc();
+}
+__attribute__((noinline)) void operator delete(void* memory) noexcept { std::free(memory); }
+__attribute__((noinline)) void operator delete(void* memory, size_t) noexcept { std::free(memory); }
+
+void setUp() {}
+void tearDown() {}
+
+static const FixtureProfile kMovingHead = [] {
+  FixtureProfile profile;
+  profile.footprint = 5;
+  profile.mappingCount = 3;
+  profile.mappings[0] = {Capability::Dimmer, 0};
+  profile.mappings[1] = {Capability::Pan, 1, 2};
+  profile.mappings[2] = {Capability::Tilt, 3, 4};
+  return profile;
+}();
+
+struct Fixture {
+  Patch patch;
+  Scene scenes[3];
+  EngineConfig config;
+
+  Fixture() {
+    patch.add(kMovingHead, *DmxAddress::fromNumber(508));  // 508..512
+    for (int i = 0; i < 3; ++i) {
+      Scene& scene = scenes[i];
+      scene.assignmentCount = 1;
+      scene.assignments[0].base.set(Capability::Dimmer, static_cast<uint16_t>((i + 1) * 0x4000));
+      scene.assignments[0].movement = 0;
+      scene.movementCount = 1;
+    }
+    config.fadeMs = 1000;
+    config.beatScene.beats = 8;
+    config.beatScene.minDurationMs = 2000;
+  }
+};
+
+static uint8_t dimmer(const Engine& engine) { return engine.universe().get(507); }
+static int pan(const Engine& engine) {
+  return engine.universe().get(508) << 8 | engine.universe().get(509);
+}
+
+static void test_engine_is_dark_without_a_scene() {
+  Fixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.update(0, AudioFeatures());
+  engine.update(1000, AudioFeatures());
+  TEST_ASSERT_NULL(engine.scene());
+  TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
+}
+
+static void test_engine_rejects_unknown_and_invalid_scenes() {
+  Fixture f;
+  f.scenes[1].assignments[0].fixture = 7;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  TEST_ASSERT_FALSE(engine.selectScene(3));
+  TEST_ASSERT_FALSE(engine.selectScene(1));
+  TEST_ASSERT_NULL(engine.scene());
+  TEST_ASSERT_TRUE(engine.selectScene(2));
+  TEST_ASSERT_EQUAL_PTR(&f.scenes[2], engine.scene());
+  Engine empty(f.patch, nullptr, 0);
+  TEST_ASSERT_FALSE(empty.selectScene(0));
+  empty.update(0, AudioFeatures());
+}
+
+static void test_engine_fades_to_the_selected_scene() {
+  Fixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  engine.update(5000, AudioFeatures());  // the first update sets the start time
+  TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
+  engine.update(5500, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0x20, dimmer(engine));
+  TEST_ASSERT_TRUE(engine.isFading());
+  TEST_ASSERT_TRUE(engine.selectScene(0));  // must not restart the fade
+  engine.update(6000, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0x40, dimmer(engine));
+  TEST_ASSERT_FALSE(engine.isFading());
+}
+
+static void test_engine_changes_scenes_on_beats() {
+  Fixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  SimulatedFeatures source;  // 120 BPM: eight beats take four seconds
+  engine.selectScene(0);
+  uint32_t now = 0;
+  const auto runTo = [&](uint32_t end) {
+    for (; now <= end; now += 25) engine.update(now, source.update(now));
+  };
+  runTo(3975);
+  TEST_ASSERT_EQUAL_PTR(&f.scenes[0], engine.scene());
+  runTo(4000);
+  TEST_ASSERT_EQUAL_PTR(&f.scenes[1], engine.scene());
+  runTo(8000);
+  TEST_ASSERT_EQUAL_PTR(&f.scenes[2], engine.scene());
+  runTo(12000);
+  TEST_ASSERT_EQUAL_PTR(&f.scenes[0], engine.scene());
+}
+
+static void test_scene_can_opt_out_of_both_rules() {
+  Fixture f;
+  f.scenes[0].changesOnBeats = false;
+  f.scenes[0].followsTempo = false;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  SimulatedFeatures source;
+  source.setBpm(200.0F);
+  engine.selectScene(0);
+  for (uint32_t now = 0; now < 30000; now += 25) engine.update(now, source.update(now));
+  TEST_ASSERT_EQUAL_PTR(&f.scenes[0], engine.scene());
+  TEST_ASSERT_EQUAL_FLOAT(1.0F, engine.speed());
+}
+
+static void test_music_skips_invalid_scenes() {
+  Fixture f;
+  f.scenes[1].assignments[0].fixture = 7;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  SimulatedFeatures source;
+  engine.selectScene(0);
+  for (uint32_t now = 0; now <= 4000; now += 25) engine.update(now, source.update(now));
+  TEST_ASSERT_EQUAL_PTR(&f.scenes[2], engine.scene());
+}
+
+static void test_base_speed_and_tempo_are_combined() {
+  Fixture f;
+  f.scenes[0].changesOnBeats = false;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  SimulatedFeatures source;
+  source.setBpm(180.0F);
+  engine.selectScene(0);
+  engine.setBaseSpeed(2.0F);
+  for (uint32_t now = 0; now < 20000; now += 25) engine.update(now, source.update(now));
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 3.0F, engine.speed());
+
+  engine.setBaseSpeed(NAN);
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 3.0F, engine.speed());
+  engine.setBaseSpeed(100.0F);
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 6.0F, engine.speed());
+  engine.setBaseSpeed(-1.0F);
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, engine.speed());
+}
+
+static void test_movement_continues_across_the_time_overflow() {
+  Fixture f;
+  f.scenes[0].changesOnBeats = false;
+  Engine wrapping(f.patch, f.scenes, 3, f.config);
+  Engine reference(f.patch, f.scenes, 3, f.config);
+  wrapping.selectScene(0);
+  reference.selectScene(0);
+  for (uint32_t i = 0; i < 400; ++i) {
+    wrapping.update(0U - 5000U + i * 25U, AudioFeatures());
+    reference.update(i * 25U, AudioFeatures());
+    TEST_ASSERT_EQUAL_MEMORY(reference.universe().data(), wrapping.universe().data(),
+                             kUniverseSize);
+  }
+}
+
+static void test_movement_does_not_jump_while_music_and_speed_change() {
+  Fixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  SimulatedFeatures source;
+  engine.selectScene(0);
+  engine.update(0, source.update(0));
+  int last = pan(engine);
+  for (uint32_t frame = 1; frame < 8000; ++frame) {
+    if (frame % 100 == 0) engine.setBaseSpeed(static_cast<float>(frame / 100 % 5));
+    if (frame % 170 == 0) source.setBpm(static_cast<float>(60 + frame % 140));
+    if (frame % 900 == 0) source.setSilence(frame % 1800 == 0);
+    engine.update(frame * 25, source.update(frame * 25));
+    // Radius 8192, up to 0.8 cycles/s: 1030 per frame. The fade adds up to 410.
+    TEST_ASSERT_INT_WITHIN(1450, last, pan(engine));
+    last = pan(engine);
+  }
+}
+
+static void test_update_does_not_allocate() {
+  Fixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  SimulatedFeatures source;
+  engine.selectScene(0);
+  ::operator delete(::operator new(1));
+  TEST_ASSERT_GREATER_THAN_INT(0, allocations);  // the counter works
+  const int before = allocations;
+  for (uint32_t now = 0; now < 20000; now += 25) engine.update(now, source.update(now));
+  TEST_ASSERT_EQUAL_INT(before, allocations);
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_engine_is_dark_without_a_scene);
+  RUN_TEST(test_engine_rejects_unknown_and_invalid_scenes);
+  RUN_TEST(test_engine_fades_to_the_selected_scene);
+  RUN_TEST(test_engine_changes_scenes_on_beats);
+  RUN_TEST(test_scene_can_opt_out_of_both_rules);
+  RUN_TEST(test_music_skips_invalid_scenes);
+  RUN_TEST(test_base_speed_and_tempo_are_combined);
+  RUN_TEST(test_movement_continues_across_the_time_overflow);
+  RUN_TEST(test_movement_does_not_jump_while_music_and_speed_change);
+  RUN_TEST(test_update_does_not_allocate);
+  return UNITY_END();
+}

@@ -1,0 +1,11 @@
+{
+  "name": "uniglow-core",
+  "version": "0.1.0",
+  "description": "Portable lighting core of Uniglow",
+  "license": "GPL-3.0-or-later",
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src",
+    "flags": ["-Wall", "-Wextra", "-Wshadow", "-Wdouble-promotion", "-Werror"]
+  }
+}
