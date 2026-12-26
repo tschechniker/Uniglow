@@ -53,7 +53,8 @@ jobs:
       - run: test/commit-msg/run.sh
       - run: pio test -e native
       - run: pio run -e native
-      - run: .pio/build/native/uniglow --fast --seconds 40
+      - run: .pio/build/native/uniglow --demo --fast --seconds 40
+      - run: python3 test/integration/run.py
 
   esp32s3:
     name: ESP32-S3 firmware

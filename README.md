@@ -25,7 +25,7 @@ You need Linux, a C++17 compiler and [PlatformIO Core](https://docs.platformio.o
 
 ```sh
 pio run -e native
-.pio/build/native/uniglow
+.pio/build/native/uniglow --demo
 ```
 
 Within 40 seconds, the demo shows four scene changes, a tempo change and a pause in the music:

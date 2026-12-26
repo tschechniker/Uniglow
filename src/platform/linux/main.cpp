@@ -1,109 +1,81 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <cerrno>
-#include <chrono>
+#include <csignal>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <thread>
+#include <memory>
+#include <string>
 
-#include "demo_show.h"
+#include "platform/linux/console_demo.h"
+#include "platform/linux/options.h"
+#include "platform/linux/render_thread.h"
 #include "platform/linux/simulated_dmx_output.h"
+#include "platform/linux/static_files.h"
+#include "platform/linux/web_server.h"
 #include "uniglow/version.h"
 
 namespace {
 
-using uniglow::DemoShow;
+volatile std::sig_atomic_t stopRequested = 0;
 
-constexpr uint32_t kPrintEveryNthFrame = 20;  // twice per second
-constexpr unsigned long kMaxSeconds = 24UL * 60 * 60;
+void requestStop(int) { stopRequested = 1; }
 
-class SteadyClock : public uniglow::Clock {
- public:
-  uint32_t nowMs() const override {
-    using namespace std::chrono;
-    return static_cast<uint32_t>(
-        duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
-  }
-};
-
-void printUsage(std::FILE* file) {
-  std::fputs(
-      "Usage: uniglow [--seconds N] [--fast]\n"
-      "\n"
-      "Runs a light show with simulated music and prints the DMX channels.\n"
-      "\n"
-      "  --seconds N  length of the show, 1 to 86400 (default: 40)\n"
-      "  --fast       do not wait between frames\n"
-      "  --help       show this help\n",
-      file);
+int fail(const std::string& problem) {
+  std::fprintf(stderr, "uniglow: %s\n", problem.c_str());
+  return 1;
 }
 
-bool parseSeconds(const char* text, uint32_t& seconds) {
-  if (text[0] < '0' || text[0] > '9') return false;
-  char* end = nullptr;
-  errno = 0;
-  const unsigned long value = std::strtoul(text, &end, 10);
-  if (errno != 0 || *end != '\0' || value < 1 || value > kMaxSeconds) return false;
-  seconds = static_cast<uint32_t>(value);
-  return true;
-}
-
-void printStatus(uint32_t showMs, const DemoShow& show) {
-  const uniglow::Engine& engine = show.engine();
-  const uniglow::AudioFeatures& features = show.features();
-  std::printf("%6.1f s  %-10s %-7s  ", showMs / 1000.0, engine.scene()->name.c_str(),
-              engine.isFading() ? "(fade)" : "");
-  if (features.silence) {
-    std::printf("silence           ");
-  } else {
-    std::printf("%3.0f BPM  beat %3u ", static_cast<double>(features.bpm),
-                static_cast<unsigned>(features.beatCount));
+int serve(const uniglow::Options& options) {
+  uniglow::StaticFiles files;
+  if (!options.webDirectory.empty() && !files.useDirectory(options.webDirectory)) {
+    return fail("cannot open the directory " + options.webDirectory);
   }
-  std::printf(" speed %.2fx\n", static_cast<double>(engine.speed()));
+
+  const auto controller = std::make_unique<uniglow::Controller>();
+  const auto server = std::make_unique<uniglow::WebServer>(*controller, files);
+  std::string problem;
+  if (!server->open(options.listenAddress, options.port, problem)) return fail(problem);
+
+  const bool isLocal = options.listenAddress.compare(0, 4, "127.") == 0;
+  uniglow::HostPolicy hosts(server->port());
+  bool allowed = hosts.allow(options.listenAddress);
+  if (!isLocal) allowed = hosts.allow("uniglow") && allowed;
+  if (options.listenAddress == "0.0.0.0") hosts.allowAnyIpv4();
+  for (const std::string& host : options.allowedHosts) allowed = hosts.allow(host) && allowed;
+  if (!allowed) return fail("too many host names");
+  server->setHostPolicy(hosts);
+
+  struct sigaction action {};
+  action.sa_handler = requestStop;
+  ::sigaction(SIGINT, &action, nullptr);
+  ::sigaction(SIGTERM, &action, nullptr);
+
+  uniglow::SimulatedDmxOutput output(nullptr, 0, 1);
+  const uniglow::RenderThread render(*controller, output);
+
+  std::printf("Uniglow %s with simulated music and DMX output\n", uniglow::version());
+  if (!isLocal) {
+    std::printf("Warning: everyone in the network can control Uniglow without a password\n");
+  }
+  const bool hasLocalhost = isLocal || options.listenAddress == "0.0.0.0";
+  std::printf("Open http://%s:%u\n", hasLocalhost ? "localhost" : options.listenAddress.c_str(),
+              static_cast<unsigned>(server->port()));
+  std::fflush(stdout);
+  server->run(stopRequested);
+  return 0;
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  uint32_t seconds = 40;
-  bool fast = false;
-  for (int i = 1; i < argc; ++i) {
-    if (std::strcmp(argv[i], "--help") == 0) {
-      printUsage(stdout);
-      return 0;
-    }
-    if (std::strcmp(argv[i], "--fast") == 0) {
-      fast = true;
-    } else if (std::strcmp(argv[i], "--seconds") == 0 && i + 1 < argc &&
-               parseSeconds(argv[i + 1], seconds)) {
-      ++i;
-    } else {
-      printUsage(stderr);
-      return 2;
-    }
+  uniglow::Options options;
+  std::string problem;
+  if (!uniglow::parseOptions(argc, argv, options, problem)) {
+    std::fprintf(stderr, "uniglow: %s\n\n", problem.c_str());
+    uniglow::printUsage(stderr);
+    return 2;
   }
-
-  std::printf("Uniglow %s demo with simulated music and DMX output\n", uniglow::version());
-  std::printf("Channels 1-20: two moving heads, 21-34: two RGBWA+UV PARs\n\n");
-
-  static DemoShow show;
-  uniglow::SimulatedDmxOutput output(stdout, DemoShow::kUsedChannels, kPrintEveryNthFrame);
-  const SteadyClock clock;
-  const uint32_t startMs = clock.nowMs();
-  auto nextFrame = std::chrono::steady_clock::now();
-
-  const uint32_t frames = seconds * 1000 / DemoShow::kFrameMs;
-  for (uint32_t frame = 0; frame <= frames; ++frame) {
-    const uint32_t showMs = fast ? frame * DemoShow::kFrameMs : clock.nowMs() - startMs;
-    show.update(showMs);
-    if (frame % kPrintEveryNthFrame == 0) printStatus(showMs, show);
-    if (!output.send(show.engine().universe())) return 1;
-    if (!fast) {
-      std::fflush(stdout);
-      nextFrame += std::chrono::milliseconds(DemoShow::kFrameMs);
-      std::this_thread::sleep_until(nextFrame);
-    }
+  if (options.help) {
+    uniglow::printUsage(stdout);
+    return 0;
   }
-  std::printf("\n%u frames computed\n", static_cast<unsigned>(output.frameCount()));
-  return 0;
+  return options.demo ? uniglow::runConsoleDemo(options.seconds, options.fast) : serve(options);
 }
