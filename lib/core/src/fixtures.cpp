@@ -53,20 +53,20 @@ PatchResult Patch::add(const FixtureProfile& profile, DmxAddress address) {
   if (end > kUniverseSize) return PatchResult::OutOfRange;
 
   for (size_t i = 0; i < count_; ++i) {
-    const size_t otherStart = entries_[i].start;
-    const size_t otherEnd = otherStart + entries_[i].profile->footprint;
+    const size_t otherStart = entries_[i].address.index();
+    const size_t otherEnd = otherStart + entries_[i].profile.footprint;
     if (start < otherEnd && otherStart < end) return PatchResult::Overlap;
   }
-  entries_[count_].profile = &profile;
-  entries_[count_].start = address.index();
+  entries_[count_].profile = profile;
+  entries_[count_].address = address;
   ++count_;
   return PatchResult::Ok;
 }
 
 bool Patch::write(size_t fixture, const FixtureState& state, Universe& universe) const {
   if (fixture >= count_) return false;
-  const FixtureProfile& profile = *entries_[fixture].profile;
-  const size_t start = entries_[fixture].start;
+  const FixtureProfile& profile = entries_[fixture].profile;
+  const size_t start = entries_[fixture].address.index();
   const bool emulateDimmer = !profile.has(Capability::Dimmer);
 
   for (size_t i = 0; i < profile.mappingCount; ++i) {

@@ -7,6 +7,7 @@
 
 #include "uniglow/effects.h"
 #include "uniglow/fixtures.h"
+#include "uniglow/name.h"
 
 namespace uniglow {
 
@@ -28,13 +29,14 @@ struct FixtureAssignment {
 
 // Fixtures that use the same effect share its phase and stay in sync.
 struct Scene {
-  const char* name = "";
+  Name name;
   std::array<FixtureAssignment, kMaxFixtures> assignments{};
   std::array<ColorGradient, kMaxSceneEffects> gradients{};
   std::array<CircleMovement, kMaxSceneEffects> movements{};
   uint8_t assignmentCount = 0;
   uint8_t gradientCount = 0;
   uint8_t movementCount = 0;
+  uint32_t fadeMs = 2000;  // how long it takes to fade to this scene
 
   // Which reaction rules may act while this scene is active.
   bool followsTempo = true;
@@ -50,14 +52,17 @@ using FixtureStates = std::array<FixtureState, kMaxFixtures>;
 // Runs the effects of one scene.
 class ScenePlayer {
  public:
-  // The scene is referenced, not copied, and must outlive its use.
+  // Copies the scene, so that the original may change while this one plays.
   void start(const Scene& scene);
   void advance(uint32_t elapsedMs, float speed, float maxFlashHz);
   // Fixtures without an assignment get the default state, which is dark.
   void render(FixtureStates& states) const;
 
+  // The scene that was started last, or an empty one.
+  const Scene& scene() const { return scene_; }
+
  private:
-  const Scene* scene_ = nullptr;
+  Scene scene_{};
   std::array<Phase, kMaxSceneEffects> gradientPhases_{};
   std::array<Phase, kMaxSceneEffects> movementPhases_{};
 };
@@ -67,11 +72,12 @@ class ScenePlayer {
 class SceneMixer {
  public:
   // Fades from whatever is visible right now, even during another fade.
-  void start(const Scene& scene, uint32_t fadeMs);
+  void start(const Scene& scene);
   void advance(uint32_t elapsedMs, float speed, float maxFlashHz);
 
   const FixtureStates& states() const { return output_; }
   bool isFading() const { return elapsedMs_ < fadeMs_; }
+  const Scene& scene() const { return current_.scene(); }
 
  private:
   void render();

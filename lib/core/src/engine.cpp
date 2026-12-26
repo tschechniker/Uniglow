@@ -18,7 +18,7 @@ Engine::Engine(const Patch& patch, const Scene* scenes, size_t sceneCount,
 bool Engine::selectScene(size_t index) {
   if (index >= sceneCount_ || !scenes_[index].isValid(patch_.size())) return false;
   if (active_ && index == sceneIndex_) return true;
-  mixer_.start(scenes_[index], config_.fadeMs);
+  mixer_.start(scenes_[index]);
   beatRule_.restart();
   sceneIndex_ = index;
   active_ = true;

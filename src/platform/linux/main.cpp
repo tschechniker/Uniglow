@@ -51,7 +51,7 @@ bool parseSeconds(const char* text, uint32_t& seconds) {
 void printStatus(uint32_t showMs, const DemoShow& show) {
   const uniglow::Engine& engine = show.engine();
   const uniglow::AudioFeatures& features = show.features();
-  std::printf("%6.1f s  %-10s %-7s  ", showMs / 1000.0, engine.scene()->name,
+  std::printf("%6.1f s  %-10s %-7s  ", showMs / 1000.0, engine.scene()->name.c_str(),
               engine.isFading() ? "(fade)" : "");
   if (features.silence) {
     std::printf("silence           ");

@@ -95,19 +95,21 @@ enum class PatchResult : uint8_t { Ok, InvalidProfile, OutOfRange, Overlap, Full
 // The fixtures of a universe and their addresses.
 class Patch {
  public:
-  // The profile is referenced, not copied, and must outlive the patch.
   PatchResult add(const FixtureProfile& profile, DmxAddress address);
-  PatchResult add(FixtureProfile&&, DmxAddress) = delete;
 
   size_t size() const { return count_; }
+
+  // The index must be below size().
+  const FixtureProfile& profile(size_t fixture) const { return entries_[fixture].profile; }
+  DmxAddress address(size_t fixture) const { return entries_[fixture].address; }
 
   // Writes the channels of one fixture. Returns false for an unknown fixture.
   bool write(size_t fixture, const FixtureState& state, Universe& universe) const;
 
  private:
   struct Entry {
-    const FixtureProfile* profile = nullptr;
-    uint16_t start = 0;
+    FixtureProfile profile{};
+    DmxAddress address = *DmxAddress::fromNumber(1);
   };
   std::array<Entry, kMaxFixtures> entries_{};
   size_t count_ = 0;

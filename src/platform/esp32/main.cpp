@@ -38,7 +38,7 @@ void renderTask(void*) {
     if (frame % kLogEveryNthFrame == 0) {
       const uint8_t* dmx = show.engine().universe().data();
       ESP_LOGI(kTag, "%s: speed %.2f, beat %" PRIu32 ", pan %u, tilt %u, longest frame %" PRId64 " us",
-               show.engine().scene()->name, static_cast<double>(show.engine().speed()),
+               show.engine().scene()->name.c_str(), static_cast<double>(show.engine().speed()),
                show.features().beatCount, static_cast<unsigned>(dmx[0]),
                static_cast<unsigned>(dmx[2]), longestUs);
       longestUs = 0;

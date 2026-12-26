@@ -38,21 +38,20 @@ FixtureProfile makePar() {
 const FixtureProfile kMovingHead = makeMovingHead();
 const FixtureProfile kPar = makePar();
 
+// The patch and the scenes take several kilobytes. They are filled in place,
+// because they would not fit on the stack of an ESP32 task.
+
 // Fixtures 0 and 1 are moving heads, 2 and 3 are PARs.
-Patch makePatch() {
-  Patch patch;
+void fillPatch(Patch& patch) {
   patch.add(kMovingHead, *DmxAddress::fromNumber(1));
   patch.add(kMovingHead, *DmxAddress::fromNumber(11));
   patch.add(kPar, *DmxAddress::fromNumber(21));
   patch.add(kPar, *DmxAddress::fromNumber(28));
-  return patch;
 }
 
-// Scenes take several kilobytes. They are filled in place, because they would not
-// fit on the stack of an ESP32 task.
 void fillScene(Scene& scene, const char* name, Rgb first, Rgb second, uint16_t radius,
                float cyclesPerSecond, uint16_t wheelSlot) {
-  scene.name = name;
+  scene.name.set(name);
 
   scene.gradientCount = 1;
   scene.gradients[0].colors[0] = first;
@@ -105,8 +104,8 @@ EngineConfig makeConfig() {
 }  // namespace
 
 DemoShow::DemoShow()
-    : patch_(makePatch()),
-      engine_(patch_, scenes_.data(), scenes_.size(), makeConfig()) {
+    : engine_(patch_, scenes_.data(), scenes_.size(), makeConfig()) {
+  fillPatch(patch_);
   fillScenes(scenes_);
   engine_.selectScene(0);
 }

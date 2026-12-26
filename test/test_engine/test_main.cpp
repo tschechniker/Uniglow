@@ -46,8 +46,8 @@ struct Fixture {
       scene.assignments[0].base.set(Capability::Dimmer, static_cast<uint16_t>((i + 1) * 0x4000));
       scene.assignments[0].movement = 0;
       scene.movementCount = 1;
+      scene.fadeMs = 1000;
     }
-    config.fadeMs = 1000;
     config.beatScene.beats = 8;
     config.beatScene.minDurationMs = 2000;
   }

@@ -25,7 +25,6 @@ class Clock {
 struct EngineConfig {
   TempoSpeedConfig tempoSpeed{};
   BeatSceneConfig beatScene{};
-  uint32_t fadeMs = 2000;
   float maxFlashHz = 3.0F;
 };
 

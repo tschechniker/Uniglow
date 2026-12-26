@@ -50,33 +50,31 @@ bool Scene::isValid(size_t fixtureCount) const {
 }
 
 void ScenePlayer::start(const Scene& scene) {
-  scene_ = &scene;
+  scene_ = scene;
   gradientPhases_.fill(Phase());
   movementPhases_.fill(Phase());
 }
 
 void ScenePlayer::advance(uint32_t elapsedMs, float speed, float maxFlashHz) {
-  if (!scene_) return;
-  for (size_t i = 0; i < scene_->gradientCount; ++i) {
-    const ColorGradient& gradient = scene_->gradients[i];
+  for (size_t i = 0; i < scene_.gradientCount; ++i) {
+    const ColorGradient& gradient = scene_.gradients[i];
     gradientPhases_[i].advance(
         elapsedMs, gradient.limitedSpeed(gradient.cyclesPerSecond * speed, maxFlashHz));
   }
-  for (size_t i = 0; i < scene_->movementCount; ++i) {
-    movementPhases_[i].advance(elapsedMs, scene_->movements[i].cyclesPerSecond * speed);
+  for (size_t i = 0; i < scene_.movementCount; ++i) {
+    movementPhases_[i].advance(elapsedMs, scene_.movements[i].cyclesPerSecond * speed);
   }
 }
 
 void ScenePlayer::render(FixtureStates& states) const {
   states.fill(FixtureState());
-  if (!scene_) return;
-  for (size_t i = 0; i < scene_->assignmentCount; ++i) {
-    const FixtureAssignment& assignment = scene_->assignments[i];
+  for (size_t i = 0; i < scene_.assignmentCount; ++i) {
+    const FixtureAssignment& assignment = scene_.assignments[i];
     FixtureState& state = states[assignment.fixture];
     state = assignment.base;
     if (assignment.gradient != FixtureAssignment::kNone) {
       const auto index = static_cast<size_t>(assignment.gradient);
-      const Rgb color = scene_->gradients[index].sample(
+      const Rgb color = scene_.gradients[index].sample(
           gradientPhases_[index].shifted(assignment.gradientOffset));
       state.set(Capability::Red, color.red)
           .set(Capability::Green, color.green)
@@ -84,14 +82,14 @@ void ScenePlayer::render(FixtureStates& states) const {
     }
     if (assignment.movement != FixtureAssignment::kNone) {
       const auto index = static_cast<size_t>(assignment.movement);
-      const PanTilt position = scene_->movements[index].sample(
+      const PanTilt position = scene_.movements[index].sample(
           movementPhases_[index].shifted(assignment.movementOffset));
       state.set(Capability::Pan, position.pan).set(Capability::Tilt, position.tilt);
     }
   }
 }
 
-void SceneMixer::start(const Scene& scene, uint32_t fadeMs) {
+void SceneMixer::start(const Scene& scene) {
   fromFrozen_ = !hasScene_ || isFading();
   if (fromFrozen_) {
     frozen_ = output_;
@@ -100,7 +98,7 @@ void SceneMixer::start(const Scene& scene, uint32_t fadeMs) {
   }
   current_.start(scene);
   hasScene_ = true;
-  fadeMs_ = fadeMs;
+  fadeMs_ = scene.fadeMs;
   elapsedMs_ = 0;
   render();
 }
