@@ -47,4 +47,21 @@ struct ColorGradient {
   float limitedSpeed(float speed, float maxFlashHz) const;
 };
 
+struct PanTilt {
+  uint16_t pan = 0;
+  uint16_t tilt = 0;
+};
+
+// Moves in a circle, or in an ellipse if the radii differ. Parts outside the
+// movement range are cut off at the limit.
+struct CircleMovement {
+  PanTilt center{32768, 32768};
+  uint16_t panRadius = 8192;
+  uint16_t tiltRadius = 8192;
+  float cyclesPerSecond = 0.1F;
+
+  bool isValid() const;
+  PanTilt sample(Phase phase) const;
+};
+
 }  // namespace uniglow

@@ -49,4 +49,17 @@ float ColorGradient::limitedSpeed(float speed, float maxFlashHz) const {
   return std::clamp(speed, -limit, limit);
 }
 
+bool CircleMovement::isValid() const { return std::isfinite(cyclesPerSecond); }
+
+PanTilt CircleMovement::sample(Phase phase) const {
+  constexpr float kTwoPi = 6.28318530718F;
+  const float angle = static_cast<float>(phase.value()) / kCycle * kTwoPi;
+  const auto axis = [](uint16_t middle, uint16_t radius, float direction) {
+    const float value = static_cast<float>(middle) + static_cast<float>(radius) * direction;
+    return static_cast<uint16_t>(std::lround(std::clamp(value, 0.0F, 65535.0F)));
+  };
+  return {axis(center.pan, panRadius, std::cos(angle)),
+          axis(center.tilt, tiltRadius, std::sin(angle))};
+}
+
 }  // namespace uniglow
