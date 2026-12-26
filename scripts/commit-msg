@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Checks a commit message against Conventional Commits 1.0.0 and the rules in
+# CLAUDE.md. Used as a Git hook and by the CI.
+#
+# Enable once per clone:  git config core.hooksPath scripts
+# Usage:                  scripts/commit-msg <message-file>
+
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+scopes='core|effects|fixtures|scenes|dmx|audio|artnet|web|esp32|linux|docker'
+max_length=72
+
+fail() {
+  printf 'commit-msg: %s\n' "$1" >&2
+  printf '  subject:  %s\n' "$subject" >&2
+  printf '  expected: <type>(<scope>): <description>\n' >&2
+  exit 1
+}
+
+subject=''
+if [ $# -ne 1 ] || [ ! -r "$1" ]; then
+  echo 'usage: commit-msg <message-file>' >&2
+  exit 2
+fi
+
+# Drop everything Git itself removes: the diff below the scissors line of
+# "git commit --verbose", comment lines and leading blank lines.
+message=$(sed -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1" | sed -e '/./,$!d')
+subject=$(printf '%s\n' "$message" | sed -n '1p')
+second=$(printf '%s\n' "$message" | sed -n '2p')
+
+matches() { printf '%s\n' "$1" | LC_ALL=C grep -Eq "$2"; }
+
+[ -n "$subject" ] || fail 'the message is empty'
+
+matches "$subject" "^($types)(\([^()]*\))?!?: " ||
+  fail "the subject must start with a known type ($types)"
+
+matches "$subject" "^[a-z]+(\(($scopes)\))?!?: " ||
+  fail "unknown scope, allowed are: $scopes"
+
+matches "$subject" '^[^:]*: [a-z0-9]' ||
+  fail 'the description must start with a lowercase letter or digit'
+
+if matches "$subject" '[.[:space:]]$'; then
+  fail 'the description must not end with a period or whitespace'
+fi
+
+# Counts bytes. Descriptions are English, so this equals characters.
+length=$(printf '%s' "$subject" | LC_ALL=C wc -c)
+[ "$length" -le "$max_length" ] ||
+  fail "the subject has $length characters, allowed are $max_length"
+
+[ -z "$second" ] || fail 'leave the second line blank'
+
+marked=no
+footer=no
+if matches "$subject" '^[^:]*!: '; then marked=yes; fi
+if matches "$message" '^BREAKING[ -]CHANGE: .'; then footer=yes; fi
+
+[ "$marked" = "$footer" ] ||
+  fail 'breaking changes need both "!" and a "BREAKING CHANGE: ..." footer'
