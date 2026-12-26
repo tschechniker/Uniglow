@@ -6,7 +6,9 @@
 
 namespace uniglow {
 
-bool isPrintableUtf8(std::string_view text) {
+namespace {
+
+bool checkUtf8(std::string_view text, bool allowControls) {
   size_t i = 0;
   while (i < text.size()) {
     const auto lead = static_cast<uint8_t>(text[i]);
@@ -38,11 +40,18 @@ bool isPrintableUtf8(std::string_view text) {
     }
     if (code < smallest || code > 0x10FFFF) return false;
     if (code >= 0xD800 && code <= 0xDFFF) return false;  // surrogates
-    if (code < 0x20 || (code >= 0x7F && code < 0xA0)) return false;
+    const bool isControl = code < 0x20 || (code >= 0x7F && code < 0xA0);
+    if (isControl && !allowControls) return false;
     i += length;
   }
   return true;
 }
+
+}  // namespace
+
+bool isUtf8(std::string_view text) { return checkUtf8(text, true); }
+
+bool isPrintableUtf8(std::string_view text) { return checkUtf8(text, false); }
 
 bool Name::set(std::string_view text) {
   if (text.empty() || text.size() > kMaxBytes || !isPrintableUtf8(text)) return false;

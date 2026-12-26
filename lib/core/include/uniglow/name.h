@@ -7,7 +7,9 @@
 
 namespace uniglow {
 
-// True for well-formed UTF-8 without control characters.
+bool isUtf8(std::string_view text);
+
+// Also excludes control characters.
 bool isPrintableUtf8(std::string_view text);
 
 // A short text in a fixed buffer, for scenes and fixtures.
