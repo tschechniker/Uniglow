@@ -6,6 +6,18 @@
 
 namespace uniglow {
 
+namespace {
+
+void turnOff(FixtureState& state) {
+  state.set(Capability::Dimmer, 0).set(Capability::Shutter, 0);
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if (isEmitter(capability)) state.set(capability, 0);
+  }
+}
+
+}  // namespace
+
 Engine::Engine(const Patch& patch, const Scene* scenes, size_t sceneCount,
                const EngineConfig& config)
     : patch_(patch),
@@ -22,6 +34,7 @@ bool Engine::selectScene(size_t index) {
   beatRule_.restart();
   sceneIndex_ = index;
   active_ = true;
+  changePending_ = false;
   return true;
 }
 
@@ -35,21 +48,39 @@ void Engine::setBaseSpeed(float speed) {
   if (std::isfinite(speed)) baseSpeed_ = std::clamp(speed, 0.0F, kMaxBaseSpeed);
 }
 
-void Engine::update(uint32_t nowMs, const AudioFeatures& features) {
+void Engine::setMaster(float master) {
+  if (std::isfinite(master)) master_ = std::clamp(master, 0.0F, 1.0F);
+}
+
+void Engine::update(uint32_t nowMs, const AudioFeatures& features, bool scenesAvailable) {
   const uint32_t elapsedMs = started_ ? nowMs - lastMs_ : 0;  // correct across the overflow
   started_ = true;
   lastMs_ = nowMs;
 
-  const Scene* active = scene();
-  tempoRule_.update(features, elapsedMs, active && active->followsTempo);
+  const Scene& active = mixer_.scene();
+  tempoRule_.update(features, elapsedMs, active_ && active.followsTempo);
   mixer_.advance(elapsedMs, speed(), config_.maxFlashHz);
 
   // A fade always finishes before the music starts the next one.
-  const bool mayChange = active && active->changesOnBeats && !mixer_.isFading();
-  if (beatRule_.update(features, elapsedMs, mayChange)) selectNextScene();
+  const bool mayChange = active_ && active.changesOnBeats && !mixer_.isFading();
+  if (beatRule_.update(features, elapsedMs, mayChange)) changePending_ = true;
+  if (changePending_ && scenesAvailable) {
+    changePending_ = false;
+    selectNextScene();
+  }
 
-  const FixtureStates& states = mixer_.states();
-  for (size_t i = 0; i < patch_.size(); ++i) patch_.write(i, states[i], universe_);
+  const bool dark = blackout_ || master_ <= 0.0F;
+  output_ = mixer_.states();
+  for (size_t i = 0; i < patch_.size(); ++i) {
+    FixtureState& state = output_[i];
+    if (dark) {
+      turnOff(state);
+    } else {
+      const float dimmer = static_cast<float>(state.get(Capability::Dimmer)) * master_;
+      state.set(Capability::Dimmer, static_cast<uint16_t>(std::lround(dimmer)));
+    }
+    patch_.write(i, state, universe_);
+  }
 }
 
 }  // namespace uniglow

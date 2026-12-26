@@ -64,6 +64,7 @@ static void test_engine_is_dark_without_a_scene() {
   engine.update(0, AudioFeatures());
   engine.update(1000, AudioFeatures());
   TEST_ASSERT_NULL(engine.scene());
+  TEST_ASSERT_EQUAL_size_t(Engine::kNoScene, engine.sceneIndex());
   TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
 }
 
@@ -190,6 +191,85 @@ static void test_movement_does_not_jump_while_music_and_speed_change() {
   }
 }
 
+static void test_master_scales_the_brightness_only() {
+  Fixture f;
+  f.scenes[0].fadeMs = 0;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  engine.update(0, AudioFeatures());
+  const int position = pan(engine);
+  engine.setMaster(0.5F);
+  engine.update(0, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0x20, dimmer(engine));
+  TEST_ASSERT_EQUAL_HEX16(0x2000, engine.states()[0].get(Capability::Dimmer));
+  TEST_ASSERT_EQUAL_INT(position, pan(engine));
+  engine.setMaster(NAN);  // ignored
+  engine.update(0, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0x20, dimmer(engine));
+  engine.setMaster(7.0F);
+  engine.update(0, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0x40, dimmer(engine));
+}
+
+static void test_blackout_is_immediate_and_keeps_moving() {
+  Fixture f;
+  FixtureProfile wheel;  // no dimmer: only the shutter can stop the light
+  wheel.footprint = 2;
+  wheel.mappingCount = 2;
+  wheel.mappings[0] = {Capability::Shutter, 0};
+  wheel.mappings[1] = {Capability::Gobo, 1};
+  FixtureProfile rgb;
+  rgb.footprint = 1;
+  rgb.mappingCount = 1;
+  rgb.mappings[0] = {Capability::Red, 0};
+  f.patch.add(wheel, *DmxAddress::fromNumber(1));
+  f.patch.add(rgb, *DmxAddress::fromNumber(3));
+  Scene& scene = f.scenes[0];
+  scene.fadeMs = 0;
+  scene.assignmentCount = 3;
+  scene.assignments[1].fixture = 1;
+  scene.assignments[1].base.set(Capability::Gobo, 40);
+  scene.assignments[2].fixture = 2;
+  scene.assignments[2].base.set(Capability::Dimmer, kFullValue).set(Capability::Red, kFullValue);
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  engine.update(0, AudioFeatures());
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(0));
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(2));
+
+  engine.setBlackout(true);
+  engine.update(25, AudioFeatures());
+  const int position = pan(engine);
+  TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(0));
+  TEST_ASSERT_EQUAL_UINT8(40, engine.universe().get(1));
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(2));
+  engine.update(1000, AudioFeatures());
+  TEST_ASSERT_NOT_EQUAL(position, pan(engine));
+
+  engine.setBlackout(false);
+  engine.update(1025, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0x40, dimmer(engine));
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(0));
+
+  engine.setMaster(0.0F);  // dark as well, even without a dimmer channel
+  engine.update(1050, AudioFeatures());
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(0));
+}
+
+// While someone edits the scenes, the engine must neither read them nor stop.
+static void test_scene_change_waits_until_scenes_are_available() {
+  Fixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  SimulatedFeatures source;
+  engine.selectScene(0);
+  uint32_t now = 0;
+  for (; now <= 4500; now += 25) engine.update(now, source.update(now), false);
+  TEST_ASSERT_EQUAL_size_t(0, engine.sceneIndex());
+  engine.update(now, source.update(now), true);
+  TEST_ASSERT_EQUAL_size_t(1, engine.sceneIndex());
+}
+
 static void test_update_does_not_allocate() {
   Fixture f;
   Engine engine(f.patch, f.scenes, 3, f.config);
@@ -213,6 +293,9 @@ int main() {
   RUN_TEST(test_base_speed_and_tempo_are_combined);
   RUN_TEST(test_movement_continues_across_the_time_overflow);
   RUN_TEST(test_movement_does_not_jump_while_music_and_speed_change);
+  RUN_TEST(test_master_scales_the_brightness_only);
+  RUN_TEST(test_blackout_is_immediate_and_keeps_moving);
+  RUN_TEST(test_scene_change_waits_until_scenes_are_available);
   RUN_TEST(test_update_does_not_allocate);
   return UNITY_END();
 }
