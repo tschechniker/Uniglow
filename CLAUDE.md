@@ -131,6 +131,7 @@ Die CI prüft Commits mit demselben Skript.
 ## Branches und Pull Requests
 
 - Nie direkt auf `main` committen. Änderungen kommen nur über einen Pull Request nach `main`.
+- Vor der ersten Änderung einer Aufgabe wird von aktuellem `main` ein passender Branch angelegt. Steht der Arbeitsordner noch auf `main`, zuerst den Branch wechseln, dann Dateien ändern.
 - Jede Änderung entsteht in einem eigenen Branch nach [Conventional Branch](https://conventional-branch.github.io/): `<type>/<description>`
 - **Typen:** `feature`, `bugfix`, `hotfix`, `release`, `chore`
 - Beschreibung auf Englisch, nur Kleinbuchstaben, Ziffern und einzelne Bindestriche, zum Beispiel `feature/core-foundation`
