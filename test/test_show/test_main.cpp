@@ -473,6 +473,150 @@ static void test_failing_storage_changes_nothing() {
   TEST_ASSERT_FALSE(std::make_unique<Controller>()->open(storage));
 }
 
+static std::string show() {
+  std::string all;
+  for (size_t i = 0; i < controller->show().sceneCount; ++i) {
+    all += sceneJson(controller->show(), i);
+  }
+  return all;
+}
+
+// The light continues, but the storage stays as it is.
+static void check_nothing_is_saved(StorageState state) {
+  const auto documents = storage.documents;
+  controller = std::make_unique<Controller>();
+  const std::string sample = show();
+  TEST_ASSERT_FALSE(controller->open(storage));
+  storage.failReads = false;
+  TEST_ASSERT_TRUE(controller->storageState() == state);
+  TEST_ASSERT_FALSE(controller->savesShow());
+  TEST_ASSERT_EQUAL_STRING(sample.c_str(), show().c_str());
+  TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
+  controller->renderFrame(0);
+  TEST_ASSERT_TRUE(controller->renderFrame(4000).get(0) > 0);
+  TEST_ASSERT_EQUAL_UINT32(5, addFixture(100));
+  uint32_t id = 1;
+  TEST_ASSERT_TRUE(controller->duplicateScene(id) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->deleteScene(2) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->saveLiveState(100000, true));
+  TEST_ASSERT_TRUE(documents == storage.documents);
+  TEST_ASSERT_TRUE(storage.broken.empty());
+}
+
+static void test_unreadable_storage_is_not_touched() {
+  storage.failReads = true;
+  check_nothing_is_saved(StorageState::Unreadable);
+}
+
+static void test_newer_format_is_not_touched() {
+  auto& format = storage.documents[{StorageKind::Format, 0}];
+  for (const std::string& content : {std::string("{\"format\":2}"), std::string("{\"format\":0}"),
+                                    std::string("{}"), std::string("?"), std::string(),
+                                    std::string(kMaxJsonBytes + 1, ' ')}) {
+    format = content;
+    check_nothing_is_saved(StorageState::Newer);
+  }
+  format = "{\"format\":1,\"later\":true}";
+  restart();
+  TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
+}
+
+// The power can fail after every document.
+static void test_interrupted_first_start_is_completed() {
+  const std::string sample = show();
+  for (int writes = 0; writes < 9; ++writes) {
+    storage = MemoryStorage();
+    storage.writesUntilFailure = writes;
+    TEST_ASSERT_FALSE(std::make_unique<Controller>()->open(storage));
+    TEST_ASSERT_EQUAL_size_t(static_cast<size_t>(writes), storage.documents.size());
+    storage.writesUntilFailure = 100;
+    restart();
+    TEST_ASSERT_EQUAL_STRING(sample.c_str(), show().c_str());
+    TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
+  }
+}
+
+static void test_show_without_settings_is_not_replaced() {
+  uint32_t id = 1;
+  TEST_ASSERT_TRUE(controller->duplicateScene(id) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->deleteScene(1) == EditResult::Ok);
+  storage.documents.erase({StorageKind::Settings, 0});
+  storage.documents.erase({StorageKind::Live, 0});
+  restart();
+  TEST_ASSERT_EQUAL_size_t(3, controller->show().sceneCount);
+  TEST_ASSERT_EQUAL_UINT32(2, controller->show().sceneInfo[0].id);
+}
+
+static void restartQuiet() {
+  controller = std::make_unique<Controller>();
+  LiveSavePolicy policy;
+  policy.quietMs = 10000;
+  TEST_ASSERT_TRUE(controller->open(storage, policy));
+}
+
+static void test_live_state_waits_until_nobody_operates() {
+  // The clock overflows during the test.
+  const uint32_t start = 0xFFFFFFFFU - 12000U;
+  restartQuiet();
+  const std::string before = storage.live();
+  LiveChange change;
+  for (uint32_t i = 0; i < 5; ++i) {
+    change.master = 0.1F * static_cast<float>(i + 1);
+    controller->change(change);
+    TEST_ASSERT_TRUE(controller->saveLiveState(start + i * 9000));
+  }
+  const uint32_t last = start + 4 * 9000;
+  controller->saveLiveState(last + 9999);
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), storage.live().c_str());
+  storage.writesUntilFailure = 0;
+  TEST_ASSERT_FALSE(controller->saveLiveState(last + 10000));
+  storage.writesUntilFailure = 1;  // only one more, so nothing is written twice
+  TEST_ASSERT_TRUE(controller->saveLiveState(last + 10250));
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), storage.live().c_str());
+  TEST_ASSERT_TRUE(controller->saveLiveState(last + 20000));
+  TEST_ASSERT_TRUE(controller->saveLiveState(last + 90000));
+  restartQuiet();
+  TEST_ASSERT_EQUAL_FLOAT(0.5F, controller->live().master);
+}
+
+static void test_scenes_chosen_by_the_music_are_not_saved() {
+  EngineConfig config = controller->show().config;
+  config.beatScene.enabled = true;
+  config.beatScene.beats = 4;
+  TEST_ASSERT_TRUE(controller->saveSettings(1, config) == EditResult::Ok);
+  restartQuiet();
+  LiveChange change;
+  change.scene = 1;
+  controller->change(change);
+  controller->saveLiveState(0);
+  TEST_ASSERT_TRUE(controller->saveLiveState(10000));
+  const std::string saved = storage.live();
+  uint32_t now = 10000;
+  while (controller->live().scene == 1 && now < 200000) controller->renderFrame(now += 25);
+  TEST_ASSERT_TRUE(now < 200000);
+  storage.writesUntilFailure = 0;
+  TEST_ASSERT_TRUE(controller->saveLiveState(now + 100000));
+  // Also when something else is saved, the scene of the user counts.
+  storage.writesUntilFailure = 100;
+  change = {};
+  change.master = 0.5F;
+  controller->change(change);
+  TEST_ASSERT_TRUE(controller->saveLiveState(now + 100000, true));
+  TEST_ASSERT_TRUE(saved != storage.live());
+  restartQuiet();
+  TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
+}
+
+static void test_quiet_policy_does_not_reuse_ids() {
+  restartQuiet();
+  const uint32_t id = addFixture(100);
+  controller->deleteFixture(id);
+  controller->saveLiveState(0);
+  TEST_ASSERT_TRUE(controller->saveLiveState(10000));
+  restartQuiet();
+  TEST_ASSERT_EQUAL_UINT32(id + 1, addFixture(100));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_first_start_saves_the_sample_show);
@@ -492,5 +636,12 @@ int main() {
   RUN_TEST(test_ids_are_not_reused);
   RUN_TEST(test_damaged_documents_are_set_aside);
   RUN_TEST(test_failing_storage_changes_nothing);
+  RUN_TEST(test_unreadable_storage_is_not_touched);
+  RUN_TEST(test_newer_format_is_not_touched);
+  RUN_TEST(test_interrupted_first_start_is_completed);
+  RUN_TEST(test_show_without_settings_is_not_replaced);
+  RUN_TEST(test_live_state_waits_until_nobody_operates);
+  RUN_TEST(test_scenes_chosen_by_the_music_are_not_saved);
+  RUN_TEST(test_quiet_policy_does_not_reuse_ids);
   return UNITY_END();
 }

@@ -38,7 +38,12 @@ int serve(const uniglow::Options& options) {
   uniglow::FileStorage storage;
   if (!storage.open(data, problem)) return fail(problem);
   const auto controller = std::make_unique<uniglow::Controller>();
-  if (!controller->open(storage)) return fail("cannot load the show from " + data);
+  if (!controller->open(storage)) {
+    const bool isNewer = controller->storageState() == uniglow::StorageState::Newer;
+    std::fprintf(stderr, "uniglow: %s %s, using the sample show and saving nothing\n",
+                 isNewer ? "a newer version has written" : "cannot load the show from",
+                 data.c_str());
+  }
 
   const uniglow::SteadyClock clock;
   const auto server = std::make_unique<uniglow::WebServer>(*controller, files, clock);

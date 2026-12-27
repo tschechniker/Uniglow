@@ -63,6 +63,8 @@ Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln �
 - Alle Boards haben 16 MB Flash und 8 MB Octal-PSRAM und teilen sich `sdkconfig.defaults` und `partitions.csv`. PSRAM ist Pflicht, Boards ohne PSRAM werden nicht unterstützt.
 - Große Puffer und Objekte gehören ins PSRAM: statische mit `EXT_RAM_BSS_ATTR`, dynamische ab 16 KB landen von selbst dort.
 - Task-Stacks, DMA-Puffer (DMX, Audio), atomare Variablen und alles, was Interrupts nutzen, bleiben im internen RAM.
+- Der Programmcode läuft aus dem PSRAM (`CONFIG_SPIRAM_XIP_FROM_PSRAM`). Nur so läuft das Licht weiter, während der Flash schreibt oder löscht. Ohne diese Option sind Flash-Zugriffe im laufenden Betrieb nicht erlaubt.
+- Die Partition `show` enthält nur die Show und wird nie automatisch gelöscht, auch nicht bei Fehlern.
 - PSRAM ist eine Sache der Plattform: Der Kern kennt weder PSRAM noch `EXT_RAM_BSS_ATTR`.
 - Änderungen an der Firmware müssen für alle drei Boards bauen. Ein neues Board braucht die Zustimmung des Maintainers und einen Eintrag in `platformio.ini`, in der CI-Matrix, im README und in `.github/release-notes.md`.
 

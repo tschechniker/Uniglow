@@ -98,6 +98,7 @@ jobs:
         run: scripts/set_version.py "$VERSION"
       - run: test/commit-msg/run.sh
       - run: test/embed_web/run.py
+      - run: test/storage/run.py
       - run: pio test -e native
       - run: pio run -e native
       - run: test/integration/run.py
@@ -148,6 +149,11 @@ jobs:
       - if: inputs.version
         run: scripts/set_version.py "$VERSION"
       - run: pio run -e "$BOARD"
+      # Here, because it needs the NVS code of ESP-IDF.
+      - if: matrix.board == 'esp32s3_n16r8'
+        run: test/storage/run.py
+        env:
+          UNIGLOW_REQUIRE_IDF: "1"
       # The list needs the build directory and ESP-IDF, the check only the list.
       # All boards have the same configuration, so one list is enough.
       - name: List the components of the firmware

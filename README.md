@@ -20,7 +20,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Analysis of a line input | planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
-| Saving scenes and fixtures | works on Linux, planned on the ESP32 |
+| Saving scenes, fixtures and settings | works on Linux and the ESP32 |
 | Linux | works, with simulated music and DMX output |
 | Raspberry Pi and Docker | planned |
 | Art-Net, sACN and USB DMX | planned |
@@ -48,13 +48,15 @@ Then open <http://localhost:8080>.
 
 > **PSRAM is required:** the ESP32-S3-DevKitC-1 is sold in several variants. Only the one with N16R8 works, the firmware does not start on boards without PSRAM.
 
-Write the complete image for your board with [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/). This also erases settings stored on the board.
+Write the complete image for your board with [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/).
 
 ```sh
 esptool --chip esp32s3 write-flash 0x0 uniglow-*-<board>-full.bin
 ```
 
-**Arduino Nano ESP32:** before the first installation, connect the pins `B1` and `GND`, press the reset button and remove the connection. The board is then ready for esptool. Press reset again after writing. Uniglow replaces the bootloader of Arduino. To use Arduino sketches again, follow [Arduino's instructions](https://support.arduino.cc/hc/en-us/articles/9810414060188-Reset-the-Arduino-bootloader-on-the-Nano-ESP32).
+Your show is kept, see [What the ESP32 saves](#what-the-esp32-saves).
+
+**Arduino Nano ESP32:** before the first installation, connect the pins `B1` and `GND`, press the reset button and remove the connection. The board is then ready for esptool. Press reset again after writing. Erase the flash once with `esptool --chip esp32s3 erase-flash` before you write the image: Uniglow never overwrites data that it does not know, and Arduino may have left some. Uniglow replaces the bootloader of Arduino. To use Arduino sketches again, follow [Arduino's instructions](https://support.arduino.cc/hc/en-us/articles/9810414060188-Reset-the-Arduino-bootloader-on-the-Nano-ESP32).
 
 Not tested yet: Android, three browsers at the same time and running for a long time.
 
@@ -70,7 +72,30 @@ Up to four devices can connect, and three browsers can show live data at the sam
 
 > **Known password:** it is public, the same for all devices, and cannot be changed yet. Everyone within range can control the light.
 
-Changes to scenes, fixtures and settings are lost when the ESP32 restarts. It then starts with the sample show.
+### What the ESP32 saves
+
+| What | When |
+|---|---|
+| Scenes, fixtures and settings | at once, before the browser shows "Saved" |
+| Active scene, master dimmer, speed and blackout | 10 seconds after somebody last changed one of them. Scenes that the music has chosen are not saved. |
+
+If the power fails while Uniglow saves, you find either the old or the new version of a scene after the restart, never a damaged one.
+
+The show has its own area in the flash. It depends on how you install a new version whether it is kept:
+
+| Installation | Show |
+|---|---|
+| `esptool write-flash 0x0 ...-full.bin` | kept |
+| `esptool write-flash 0x10000 ...-app.bin` | kept |
+| `pio run -t upload` | kept |
+| `esptool erase-flash`, or writing with the option `--erase-all` | **lost** |
+| `pio run -t erase` | **lost** |
+
+If the show cannot be read, or if a newer version of Uniglow has saved it, the sample show runs. The web interface then says that nothing is saved, and the saved show stays as it is. To start again with an empty storage, erase only the show:
+
+```sh
+esptool --chip esp32s3 erase-region 0x610000 0x100000
+```
 
 ## Build it yourself
 
@@ -119,7 +144,7 @@ pio run -e esp32s3_n16r8
 pio run -e esp32s3_n16r8 -t upload -t monitor
 ```
 
-The large buffers are in PSRAM. This keeps the internal memory free for Wi-Fi and, later, DMX output and audio. Every ten seconds, it logs the free memory, the longest time for a frame and the number of late frames.
+The large buffers are in PSRAM. This keeps the internal memory free for Wi-Fi and, later, DMX output and audio. The program runs from PSRAM as well, so that the light continues while the flash is written. Every ten seconds, it logs the free memory, the longest time and the longest delay of a frame, and the number of late frames.
 
 After changes to `sdkconfig.defaults`, delete the files `sdkconfig.<board>` before the next build.
 
@@ -151,6 +176,7 @@ pio test -e native                  # unit tests
 pio run -e native                   # build the program
 test/integration/run.py             # tests of the running program
 test/embed_web/run.py               # tests of the script that embeds the web files
+test/storage/run.py                 # tests of the storage, with ESP-IDF also for the ESP32
 test/commit-msg/run.sh              # tests of the commit message check
 test/release/run.py                 # tests of the version rules, needs git-cliff for all of them
 ```

@@ -12,6 +12,13 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+# The memory test would delay the light by 0.4 s after switching on.
+CONFIG_SPIRAM_MEMTEST=n
+
+# Runs the program from PSRAM. Otherwise, both cores and most interrupts stop for
+# up to 30 ms while the flash is written or erased, and frames are late.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
 
 # Wi-Fi uses the internal memory. A web interface does not need the speed that
 # more memory would give.

@@ -29,9 +29,11 @@ std::string_view prefixOf(StorageKind kind) {
     case StorageKind::Settings:
       return "settings";
     case StorageKind::Live:
+      return "live";
+    case StorageKind::Format:
       break;
   }
-  return "live";
+  return "format";
 }
 
 std::string nameOf(StorageKey key) {

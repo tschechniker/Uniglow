@@ -440,6 +440,21 @@ class StorageTest(unittest.TestCase):
         self.assertEqual('{"name":', (self.data / "scene-2.json.broken").read_text())
         self.assertEqual("not ours", (self.data / "scene-x.json").read_text())
 
+    def test_newer_data_is_not_touched(self):
+        self.start()
+        self.api("DELETE", "/api/scenes/1")
+        self.stop()
+        (self.data / "format.json").write_text('{"format":2}')
+        before = {path.name: path.read_bytes() for path in self.data.iterdir()}
+        self.start()
+        state = self.api("GET", "/api/state")
+        self.assertEqual(("newer", False), (state["storage"], state["savesShow"]))
+        self.api("PATCH", "/api/state", {"master": 0.5})
+        self.api("DELETE", "/api/scenes/2")
+        self.assertEqual([1, 3], [entry["id"] for entry in self.api("GET", "/api/scenes")])
+        self.assertEqual(0, self.stop())
+        self.assertEqual(before, {path.name: path.read_bytes() for path in self.data.iterdir()})
+
     def test_directory_is_locked(self):
         self.start()
         second = subprocess.run([BINARY, "--port", "0", "--data", str(self.data)],

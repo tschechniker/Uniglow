@@ -68,6 +68,17 @@ Controller::Controller()
   change({0, {}, {}, {}, {}, {}, {}});
 }
 
+// After a failed attempt to load another one.
+void Controller::useSampleShow() {
+  show_.clear();
+  fillSampleShow(show_);
+  show_.config = EngineConfig();
+  nextId_ = static_cast<uint32_t>(std::max(show_.patch.size(), show_.sceneCount)) + 1;
+  change({0, 1.0F, 1.0F, false, {}, {}, {}});
+  live_.revisions.settings = 1;
+  patchChanged_ = configChanged_ = scenesChanged_ = true;
+}
+
 // --- Render thread ---
 
 const Universe& Controller::renderFrame(uint32_t nowMs) {
@@ -124,7 +135,9 @@ bool Controller::change(const LiveChange& change) {
   if (change.scene) {
     live_.scene = *change.scene;
     sceneRequested_ = true;
+    chosenSceneId_ = show_.sceneInfo[*change.scene].id;
   }
+  if (change.scene || change.master || change.speed || change.blackout) ++operations_;
   live_.master = change.master.value_or(live_.master);
   live_.speed = change.speed.value_or(live_.speed);
   live_.blackout = change.blackout.value_or(live_.blackout);
@@ -199,6 +212,7 @@ EditResult Controller::deleteFixture(uint32_t id) {
   }
   if (storage_ && !storage_->remove({StorageKind::Fixture, id})) return EditResult::StorageFailed;
 
+  ++operations_;  // saves nextId_, so that the id is not used again
   const std::lock_guard<std::mutex> lock(mutex_);
   for (size_t i = 0; i < show_.sceneCount; ++i) {
     if (!uses(show_.scenes[i], index)) continue;
@@ -257,6 +271,7 @@ EditResult Controller::deleteScene(uint32_t id) {
   if (index == Show::kNotFound) return EditResult::NotFound;
   if (storage_ && !storage_->remove({StorageKind::Scene, id})) return EditResult::StorageFailed;
 
+  ++operations_;  // saves nextId_, so that the id is not used again
   const std::lock_guard<std::mutex> lock(mutex_);
   const auto offset = static_cast<std::ptrdiff_t>(index);
   const auto count = static_cast<std::ptrdiff_t>(show_.sceneCount);
@@ -311,11 +326,15 @@ bool Controller::storeScene(const SceneInfo& info, const Scene& scene) {
   return store({StorageKind::Scene, info.id}, json);
 }
 
-bool Controller::storeLiveState(const LiveState& live) {
+uint32_t Controller::playingSceneId(const LiveState& live) const {
+  return live.scene < show_.sceneCount ? show_.sceneInfo[live.scene].id : 0;
+}
+
+bool Controller::storeLiveState(const LiveState& live, uint32_t sceneId) {
   JsonWriter json = writer();
   json.beginObject().key("scene");
-  if (live.scene < show_.sceneCount) {
-    json.value(show_.sceneInfo[live.scene].id);
+  if (sceneId != 0) {
+    json.value(sceneId);
   } else {
     json.null();
   }
@@ -328,29 +347,83 @@ bool Controller::storeLiveState(const LiveState& live) {
 }
 
 bool Controller::saveLiveState(uint32_t nowMs, bool force) {
+  if (!storage_) return true;
   const LiveState state = live();
+  if (policy_.quietMs > 0) {
+    if (operations_ != seenOperations_) {
+      seenOperations_ = operations_;
+      operatedAtMs_ = nowMs;
+    }
+    if (operations_ == savedOperations_) return true;
+    if (!force && nowMs - operatedAtMs_ < policy_.quietMs) return true;
+    operatedAtMs_ = nowMs;  // after a failure, wait as long again
+    if (!storeLiveState(state, chosenSceneId_)) return false;
+    savedOperations_ = operations_;
+    return true;
+  }
   if (state.revisions.any == savedRevision_) return true;
-  if (!force && nowMs - savedAtMs_ < kSaveIntervalMs) return true;
+  if (!force && nowMs - savedAtMs_ < policy_.intervalMs) return true;
   savedAtMs_ = nowMs;
-  if (!storeLiveState(state)) return false;
+  if (!storeLiveState(state, playingSceneId(state))) return false;
   savedRevision_ = state.revisions.any;
   return true;
 }
 
-bool Controller::open(Storage& storage) {
+bool Controller::open(Storage& storage, const LiveSavePolicy& policy) {
+  storage_ = &storage;
+  policy_ = policy;
+  storageState_ = checkFormat();
+  if (storageState_ == StorageState::Ok && !loadStorage()) {
+    storageState_ = StorageState::Unreadable;
+  }
+  if (storageState_ != StorageState::Ok) {
+    storage_ = nullptr;
+    useSampleShow();
+    return false;
+  }
+  savedOperations_ = seenOperations_ = operations_;
+  return true;
+}
+
+StorageState Controller::checkFormat() {
+  size_t size = 0;
+  switch (storage_->read({StorageKind::Format}, text_.data(), kMaxJsonBytes, size)) {
+    case ReadResult::Missing:
+      return StorageState::Ok;  // version 1
+    case ReadResult::Failed:
+      return StorageState::Unreadable;
+    case ReadResult::TooLarge:
+      return StorageState::Newer;
+    case ReadResult::Ok:
+      break;
+  }
+  const auto document = std::make_unique<JsonDocument>();
+  uint32_t format = 0;
+  // Only newer versions write this document, so whatever it contains is newer.
+  const bool known = document->parse({text_.data(), size}) == JsonError::None &&
+                     document->root()["format"].get(format) && format > 0 &&
+                     format <= kStorageFormat;
+  return known ? StorageState::Ok : StorageState::Newer;
+}
+
+bool Controller::loadStorage() {
   std::array<uint32_t, 1> ids{};
   size_t fixtures = 0;
   size_t scenes = 0;
   size_t size = 0;
   // More than one document is "too many" here, but also means "not empty".
-  const bool noFixtures = storage.list(StorageKind::Fixture, ids.data(), 1, fixtures) && fixtures == 0;
-  const bool noScenes = storage.list(StorageKind::Scene, ids.data(), 1, scenes) && scenes == 0;
+  const bool noFixtures =
+      storage_->list(StorageKind::Fixture, ids.data(), 1, fixtures) && fixtures == 0;
+  const bool noScenes = storage_->list(StorageKind::Scene, ids.data(), 1, scenes) && scenes == 0;
   const ReadResult settings =
-      storage.read({StorageKind::Settings}, text_.data(), kMaxJsonBytes, size);
-  storage_ = &storage;
-  if (!noFixtures || !noScenes || settings != ReadResult::Missing) return loadShow();
+      storage_->read({StorageKind::Settings}, text_.data(), kMaxJsonBytes, size);
+  if (settings != ReadResult::Missing) return loadShow();
+  const bool isEmpty = noFixtures && noScenes;
+  return isEmpty || isUnfinishedSampleShow() ? saveSampleShow() : loadShow();
+}
 
-  // First start: save the sample show that is already there.
+// Settings and live state come last, see isUnfinishedSampleShow().
+bool Controller::saveSampleShow() {
   bool ok = true;
   for (size_t i = 0; i < show_.patch.size(); ++i) {
     JsonWriter json = writer();
@@ -362,7 +435,48 @@ bool Controller::open(Storage& storage) {
   }
   JsonWriter json = writer();
   writeSettings(json, show_.config, live_.revisions.settings);
-  return ok && store({StorageKind::Settings}, json) && storeLiveState(live_);
+  return ok && store({StorageKind::Settings}, json) &&
+         storeLiveState(live_, playingSceneId(live_));
+}
+
+// True if the power failed while the sample show was saved for the first time.
+// Then there are no settings yet, and all documents are still the original ones.
+bool Controller::isUnfinishedSampleShow() {
+  size_t size = 0;
+  if (storage_->read({StorageKind::Live}, text_.data(), kMaxJsonBytes, size) !=
+      ReadResult::Missing) {
+    return false;
+  }
+  std::array<uint32_t, kMaxFixtures> ids{};
+  size_t count = 0;
+  if (!storage_->list(StorageKind::Fixture, ids.data(), ids.size(), count)) return false;
+  for (size_t i = 0; i < count; ++i) {
+    const size_t index = show_.findFixture(ids[i]);
+    if (index == Show::kNotFound) return false;
+    JsonWriter json = writer();
+    writeFixture(json, show_, index);
+    if (!isStored({StorageKind::Fixture, ids[i]}, json)) return false;
+  }
+  if (!storage_->list(StorageKind::Scene, ids.data(), ids.size(), count)) return false;
+  for (size_t i = 0; i < count; ++i) {
+    const size_t index = show_.findScene(ids[i]);
+    if (index == Show::kNotFound) return false;
+    JsonWriter json = writer();
+    writeScene(json, show_, show_.sceneInfo[index], show_.scenes[index]);
+    if (!isStored({StorageKind::Scene, ids[i]}, json)) return false;
+  }
+  return true;
+}
+
+// The expected text is at the start of the buffer. The rest has room for the
+// stored one, because the documents of the sample show are small.
+bool Controller::isStored(StorageKey key, const JsonWriter& expected) {
+  const std::string_view text = expected.text();
+  char* const buffer = text_.data() + text.size();
+  size_t size = 0;
+  return expected.ok() &&
+         storage_->read(key, buffer, text_.size() - text.size(), size) == ReadResult::Ok &&
+         std::string_view(buffer, size) == text;
 }
 
 // Calls read() with the content of a document. A damaged document, also one
@@ -441,6 +555,7 @@ bool Controller::loadLiveState(JsonDocument& document) {
   const size_t first = show_.sceneCount > 0 ? 0 : Engine::kNoScene;
   live_.scene = first;
   sceneRequested_ = first != Engine::kNoScene;
+  chosenSceneId_ = playingSceneId(live_);
   return loadDocument({StorageKind::Live}, document, [&](const JsonValue& value) {
     double master = 0.0;
     double speed = 0.0;
