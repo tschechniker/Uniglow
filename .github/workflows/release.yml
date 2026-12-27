@@ -1,0 +1,115 @@
+name: Release
+
+# Started by hand: Actions > Release > Run workflow. The version follows from
+# the commits since the last release, see cliff.toml. Nothing is changed in the
+# repository before all checks have passed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Version and changelog
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Only release from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are only possible from main."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: scripts/install_git_cliff.sh "$RUNNER_TEMP/git-cliff"
+      - name: Find the next version
+        id: version
+        run: |
+          tag=$("$RUNNER_TEMP/git-cliff/git-cliff" --bumped-version)
+          if git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
+            echo "::error::Nothing to release since $tag."
+            exit 1
+          fi
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "Next version: $tag" >> "$GITHUB_STEP_SUMMARY"
+      - name: Write the changelog
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          "$RUNNER_TEMP/git-cliff/git-cliff" --unreleased --tag "v$VERSION" --output changes.md
+          sed "s/@VERSION@/$VERSION/g" .github/release-notes.md | cat - changes.md > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+
+  build:
+    name: Build
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    name: Publish
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    # Holds the deploy key and is only available to main.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/files
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes
+      - name: Add license and checksums
+        run: |
+          cp LICENSE "$RUNNER_TEMP/files/"
+          cd "$RUNNER_TEMP/files"
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+          cat SHA256SUMS
+      - name: Push the version and the tag to main
+        run: |
+          if git ls-remote --exit-code origin "refs/tags/v$VERSION" > /dev/null; then
+            echo "The tag exists already, probably from an earlier attempt."
+            exit 0
+          fi
+          scripts/set_version.py "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The source code may contain the version already, as for 0.1.0.
+          git commit --allow-empty --all --message "chore: release $VERSION"
+          git tag "v$VERSION"
+          # Both or nothing. Fails if main has changed since the start.
+          if ! git push --atomic origin HEAD:refs/heads/main "refs/tags/v$VERSION"; then
+            echo "::error::Push rejected. Did main change, or may the deploy key not bypass the ruleset? See the output above."
+            exit 1
+          fi
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --verify-tag --title "Uniglow $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes/notes.md" "$RUNNER_TEMP"/files/*
