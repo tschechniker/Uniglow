@@ -21,7 +21,7 @@ WLED wird nur als Inspiration genannt. Uniglow darf nicht wie ein offizieller Ab
 ## Architektur
 
 - Der Kern (Fixtures, Effekte, Szenen, Kanalberechnung, Audioanalyse) ist portables C++17 ohne Aufrufe von ESP-IDF, FreeRTOS, POSIX oder Linux.
-- Der Kern greift nur über schmale Interfaces auf Hardware zu: DMX-Ausgabe, Audio-Eingang, Uhr, Speicher, WLAN-Verwaltung.
+- Der Kern greift nur über schmale Interfaces auf Hardware zu: DMX-Ausgabe, Audio-Eingang, Uhr, Speicher.
 - Abhängigkeiten zeigen nur nach innen: Plattformcode kennt den Kern, der Kern kennt keine Plattform.
 - Zeit wird immer als Parameter übergeben. Im Kern gibt es keine Systemuhr und keinen unkontrollierten Zufall. Zufallseffekte bekommen einen Seed.
 - Effekte rechnen mit einer fortlaufenden Phase, nicht mit `Zeit * Geschwindigkeit`. So darf sich die Geschwindigkeit jederzeit ändern, ohne dass Licht oder Bewegung springt.
