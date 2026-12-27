@@ -13,17 +13,18 @@
 
 namespace uniglow {
 
-// The body points into the Api object and is valid until the next call.
+// The body points into the text buffer of the controller. It is valid until the
+// next call of the Api or until the controller saves something.
 struct ApiResponse {
   uint16_t status = 200;
   std::string_view body;  // JSON
 };
 
 // Answers requests below /api/, independent of the server that receives them.
-// Must only be used by the API thread. Takes about 80 KB.
+// Must only be used by the API thread. Takes about 40 KB.
 class Api {
  public:
-  static constexpr size_t kMaxResponseBytes = 32 * 1024;
+  static constexpr size_t kMaxResponseBytes = Controller::kTextBytes;
 
   explicit Api(Controller& controller) : controller_(controller) {}
 
@@ -60,14 +61,13 @@ class Api {
   ApiResponse editError(EditResult result);
   ApiResponse done();
   bool parseBody(const HttpRequest& request, std::string_view body, ApiResponse& problem);
-  JsonWriter writer() { return JsonWriter(response_.data(), response_.size()); }
+  JsonWriter writer() { return JsonWriter(controller_.textBuffer(), kMaxResponseBytes); }
 
   Controller& controller_;
   JsonDocument document_;
   FrameSnapshot frame_;
   FixtureDraft fixtureDraft_;
   Scene sceneDraft_;
-  std::array<char, kMaxResponseBytes> response_{};
 };
 
 }  // namespace uniglow

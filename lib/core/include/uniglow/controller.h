@@ -105,6 +105,11 @@ class Controller {
   void copyFrame(FrameSnapshot& frame) const;
   const Show& show() const { return show_; }
 
+  // Working memory for texts, shared with the Api to save memory. Everything
+  // that saves something overwrites the content.
+  static constexpr size_t kTextBytes = 32 * 1024;
+  char* textBuffer() { return text_.data(); }
+
   // Changes are saved first and only then become active. An id of 0 creates a
   // new entry, otherwise the revision must match. The id of the result is
   // returned in id.
@@ -130,7 +135,7 @@ class Controller {
   template <typename Read>
   bool loadDocument(StorageKey key, JsonDocument& document, Read read);
   bool store(StorageKey key, const JsonWriter& json);
-  JsonWriter writer() { return JsonWriter(text_.data(), text_.size()); }
+  JsonWriter writer() { return JsonWriter(text_.data(), kMaxJsonBytes); }
   bool storeScene(const SceneInfo& info, const Scene& scene);
   bool storeLiveState(const LiveState& live);
 
@@ -154,7 +159,7 @@ class Controller {
   uint32_t savedRevision_ = 0;
   uint32_t savedAtMs_ = 0;
   Scene draft_;
-  std::array<char, kMaxJsonBytes> text_{};
+  std::array<char, kTextBytes> text_{};
 
   // Render thread only.
   Patch patch_;
