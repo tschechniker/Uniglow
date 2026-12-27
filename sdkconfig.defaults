@@ -1,13 +1,20 @@
 # 1 ms ticks, so that the 25 ms DMX frame period can be scheduled exactly.
 CONFIG_FREERTOS_HZ=1000
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
-CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
-# The board without PSRAM has little memory left for Wi-Fi. A web interface does
-# not need the speed that these options would give.
+# All supported boards have 8 MB of octal PSRAM. Only variables marked with
+# EXT_RAM_BSS_ATTR and allocations of 16 KB or more go there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# Wi-Fi uses the internal memory. A web interface does not need the speed that
+# more memory would give.
 CONFIG_ESP_WIFI_IRAM_OPT=n
 CONFIG_ESP_WIFI_RX_IRAM_OPT=n
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6

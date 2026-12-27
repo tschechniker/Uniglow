@@ -38,13 +38,25 @@ tar -xzf uniglow-*-linux-x86_64.tar.gz
 
 Then open <http://localhost:8080>.
 
-**ESP32-S3-DevKitC-1:** write the complete image with [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/). This also erases settings stored on the board.
+**ESP32:** three boards are supported. All have an ESP32-S3, 16 MB of flash and 8 MB of PSRAM.
+
+| Board | `<board>` | Tested |
+|---|---|---|
+| ESP32-S3-DevKitC-1 N16R8 | `esp32s3_n16r8` | briefly |
+| LOLIN S3 | `lolin_s3` | not on a real board |
+| Arduino Nano ESP32 | `arduino_nano_esp32` | not on a real board |
+
+> **PSRAM is required:** the ESP32-S3-DevKitC-1 is sold in several variants. Only the one with N16R8 works, the firmware does not start on boards without PSRAM.
+
+Write the complete image for your board with [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/). This also erases settings stored on the board.
 
 ```sh
-esptool --chip esp32s3 write-flash 0x0 uniglow-*-esp32s3-full.bin
+esptool --chip esp32s3 write-flash 0x0 uniglow-*-<board>-full.bin
 ```
 
-The firmware has been tested briefly on an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM (N16R8) and an iPhone. Not tested yet: Android, three browsers at the same time and running for a long time.
+**Arduino Nano ESP32:** before the first installation, connect the pins `B1` and `GND`, press the reset button and remove the connection. The board is then ready for esptool. Press reset again after writing. Uniglow replaces the bootloader of Arduino. To use Arduino sketches again, follow [Arduino's instructions](https://support.arduino.cc/hc/en-us/articles/9810414060188-Reset-the-Arduino-bootloader-on-the-Nano-ESP32).
+
+Not tested yet: Android, three browsers at the same time and running for a long time.
 
 ### Connect to the ESP32
 
@@ -100,16 +112,16 @@ Use `--fast` to skip the waiting and `--seconds N` to change the length.
 
 ## Build the firmware
 
-The target board is the ESP32-S3-DevKitC-1 with at least 8 MB of flash.
+Use the name of your board: `esp32s3_n16r8`, `lolin_s3` or `arduino_nano_esp32`. The Arduino Nano ESP32 needs the [preparation above](#install-a-release) before the first upload.
 
 ```sh
-pio run -e esp32s3
-pio run -e esp32s3 -t upload -t monitor
+pio run -e esp32s3_n16r8
+pio run -e esp32s3_n16r8 -t upload -t monitor
 ```
 
-The firmware does not use PSRAM, so it is the same for all variants of the board. Every ten seconds, it logs the free memory, the longest time for a frame and the number of late frames.
+The large buffers are in PSRAM. This keeps the internal memory free for Wi-Fi and, later, DMX output and audio. Every ten seconds, it logs the free memory, the longest time for a frame and the number of late frames.
 
-After changes to `sdkconfig.defaults`, delete `sdkconfig.esp32s3` before the next build.
+After changes to `sdkconfig.defaults`, delete the files `sdkconfig.<board>` before the next build.
 
 ## How it works
 

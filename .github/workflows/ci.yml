@@ -125,9 +125,14 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  esp32s3:
-    name: ESP32-S3 firmware
+  esp32:
+    name: ESP32 firmware (${{ matrix.board }})
+    strategy:
+      matrix:
+        board: [esp32s3_n16r8, lolin_s3, arduino_nano_esp32]
     runs-on: ubuntu-24.04
+    env:
+      BOARD: ${{ matrix.board }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,15 +147,18 @@ jobs:
       - run: pip install "platformio==$PLATFORMIO_VERSION"
       - if: inputs.version
         run: scripts/set_version.py "$VERSION"
-      - run: pio run -e esp32s3
+      - run: pio run -e "$BOARD"
       # The list needs the build directory and ESP-IDF, the check only the list.
+      # All boards have the same configuration, so one list is enough.
       - name: List the components of the firmware
+        if: matrix.board == 'esp32s3_n16r8'
         run: |
           python -m venv "$RUNNER_TEMP/sbom"
           "$RUNNER_TEMP/sbom/bin/pip" install "esp-idf-sbom==$ESP_IDF_SBOM_VERSION"
           "$RUNNER_TEMP/sbom/bin/esp-idf-sbom" create --rem-config --rem-unused \
-            --output-file firmware.spdx .pio/build/esp32s3/project_description.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+            --output-file firmware.spdx ".pio/build/$BOARD/project_description.json"
+      - if: matrix.board == 'esp32s3_n16r8'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware-components
           path: firmware.spdx
@@ -158,27 +166,27 @@ jobs:
       - name: Pack the firmware
         if: inputs.version
         run: |
-          build=.pio/build/esp32s3
-          name="uniglow-$VERSION-esp32s3"
+          build=".pio/build/$BOARD"
+          name="uniglow-$VERSION-$BOARD"
           mkdir dist
           cp "$build/firmware.bin" "dist/$name-app.bin"
           # Same offsets and settings as "pio run -t upload".
           ~/.platformio/packages/tool-esptool/esptool --chip esp32s3 merge-bin \
             --output "dist/$name-full.bin" \
-            --flash-mode dio --flash-freq 80m --flash-size 8MB \
+            --flash-mode dio --flash-freq 80m --flash-size 16MB \
             0x0 "$build/bootloader.bin" \
             0x8000 "$build/partitions.bin" \
             0x10000 "$build/firmware.bin"
       - if: inputs.version
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-esp32s3
+          name: release-${{ matrix.board }}
           path: dist/*.bin
           if-no-files-found: error
 
   vulnerabilities:
     name: Known vulnerabilities in the firmware
-    needs: esp32s3
+    needs: esp32
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

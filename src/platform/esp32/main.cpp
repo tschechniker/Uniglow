@@ -4,6 +4,7 @@
 #include <csignal>
 #include <string>
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -17,6 +18,10 @@
 #include "platform/sockets/web_server.h"
 #include "uniglow/controller.h"
 #include "uniglow/version.h"
+
+#ifndef CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
+#error "Uniglow needs PSRAM. Delete the outdated sdkconfig.<environment> and build again."
+#endif
 
 namespace {
 
@@ -44,7 +49,8 @@ std::atomic<uint32_t> longestFrameUs{0};
 std::atomic<uint32_t> lateFrames{0};
 
 uniglow::Controller& controller() {
-  static uniglow::Controller instance;
+  // Too large for the internal memory, which Wi-Fi, stacks and DMA need.
+  EXT_RAM_BSS_ATTR static uniglow::Controller instance;
   return instance;
 }
 
@@ -67,11 +73,12 @@ void monitorTask(void*) {
     vTaskDelay(pdMS_TO_TICKS(kMonitorIntervalMs));
     constexpr uint32_t kCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
     ESP_LOGI(kTag,
-             "heap: %u free, %u lowest, %u largest block; frames: longest %" PRIu32
+             "heap: %u free, %u lowest, %u largest block; PSRAM: %u free; frames: longest %" PRIu32
              " us, %" PRIu32 " late",
              static_cast<unsigned>(heap_caps_get_free_size(kCaps)),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(kCaps)),
              static_cast<unsigned>(heap_caps_get_largest_free_block(kCaps)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
              longestFrameUs.load(), lateFrames.load());
   }
 }
@@ -89,7 +96,7 @@ bool openFlashStorage() {
 
 [[noreturn]] void serverTask() {
   static const uniglow::WebFiles files;
-  static uniglow::WebServer server(controller(), files, espClock, kServerLimits);
+  EXT_RAM_BSS_ATTR static uniglow::WebServer server(controller(), files, espClock, kServerLimits);
   static uniglow::HostPolicy hosts(80, false);
   static const volatile std::sig_atomic_t never = 0;
   static uniglow::DnsResponder dns;
