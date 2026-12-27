@@ -93,10 +93,18 @@ function showConnection() {
 
 // --- State and show ---
 
+// Says that changes are lost, and why.
+function showStorage() {
+  if (!app.state) return;
+  const { savesShow, storage } = app.state;
+  page.unsaved.hidden = savesShow;
+  page.unsaved.textContent = t(`storage.${storage}`);
+}
+
 function showState(state) {
   if (app.state && state.revision < app.state.revision) return; // an old answer
   app.state = state;
-  page.unsaved.hidden = state.savesShow;
+  showStorage();
   page.blackout.setAttribute('aria-pressed', state.blackout);
   page.blackout.textContent = t(state.blackout ? 'blackout.on' : 'blackout.off');
   view?.showState?.(state);
@@ -204,7 +212,7 @@ function showTexts() {
   page.theme.ariaLabel = page.theme.title = t('theme.switch');
   page.blackout.textContent = t(app.state?.blackout ? 'blackout.on' : 'blackout.off');
   page.navigation.ariaLabel = t('nav.label');
-  page.unsaved.textContent = t('show.unsaved');
+  showStorage();
   for (const text of page.navigation.querySelectorAll('[data-text]')) {
     text.textContent = t(text.dataset.text);
   }

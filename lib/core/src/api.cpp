@@ -67,6 +67,20 @@ void writeChannelFunction(JsonWriter& json, const FixtureProfile& profile, size_
 
 float percent(float value) { return std::round(value * 100.0F) / 100.0F; }
 
+std::string_view storageName(StorageState state) {
+  switch (state) {
+    case StorageState::None:
+      return "none";
+    case StorageState::Ok:
+      return "ok";
+    case StorageState::Unreadable:
+      return "unreadable";
+    case StorageState::Newer:
+      break;
+  }
+  return "newer";
+}
+
 }  // namespace
 
 // --- Responses ---
@@ -395,6 +409,7 @@ void Api::writeState(JsonWriter& json) const {
   json.beginObject()
       .member("version", version())
       .member("savesShow", controller_.savesShow())
+      .member("storage", storageName(controller_.storageState()))
       .member("revision", live.revisions.any);
   json.key("revisions")
       .beginObject()

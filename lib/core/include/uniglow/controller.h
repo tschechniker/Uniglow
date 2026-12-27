@@ -68,6 +68,27 @@ enum class EditResult : uint8_t {
   StorageFailed,
 };
 
+// The version of the stored documents. Must grow with every change that older
+// versions of Uniglow cannot read, which includes new members: they treat these
+// as damage. The document "format" then contains {"format": <version>}. Without
+// it, the version is 1.
+constexpr uint32_t kStorageFormat = 1;
+
+enum class StorageState : uint8_t {
+  None,  // there is no storage
+  Ok,
+  Unreadable,
+  Newer,  // written by a newer version of Uniglow
+};
+
+// When the live state is saved. Shows are always saved at once.
+struct LiveSavePolicy {
+  uint32_t intervalMs = 2000;  // at least this long between two saves
+  // For storage that wears out: wait until nobody has operated Uniglow for
+  // this long. Scene changes by the music are then not saved. 0 turns it off.
+  uint32_t quietMs = 0;
+};
+
 // Connects the two threads of Uniglow. The render thread computes frames and
 // never waits: if the other thread holds the lock, it continues with what it
 // has and picks up changes in a later frame. The API thread is the only one
@@ -86,10 +107,14 @@ class Controller {
   Controller& operator=(const Controller&) = delete;
 
   // Loads the show or, if the storage is empty, saves the sample show. Damaged
-  // documents are set aside. Returns false if the storage does not work; then
-  // the program should not continue, or it could overwrite data. Must be called
-  // before the threads start.
-  bool open(Storage& storage);
+  // documents are set aside. Returns false if the storage does not work or
+  // belongs to a newer version. The sample show then runs without being saved,
+  // and nothing in the storage is overwritten. Must be called before the
+  // threads start.
+  bool open(Storage& storage, const LiveSavePolicy& policy = {});
+
+  // For a storage that could not even be opened.
+  void setStorageUnreadable() { storageState_ = StorageState::Unreadable; }
 
   // --- Render thread ---
 
@@ -106,6 +131,7 @@ class Controller {
   const Show& show() const { return show_; }
   // False without storage: changes are lost when the program ends.
   bool savesShow() const { return storage_ != nullptr; }
+  StorageState storageState() const { return storageState_; }
 
   // Working memory for texts, shared with the Api to save memory. Everything
   // that saves something overwrites the content.
@@ -122,16 +148,19 @@ class Controller {
   EditResult deleteScene(uint32_t id);
   EditResult saveSettings(uint32_t revision, const EngineConfig& config);
 
-  // Saves the live state if it has changed, but not more often than every two
-  // seconds. Call regularly, and with force before the program ends.
+  // Saves the live state if it has changed and the policy allows it. Call regularly, and with force before the program ends.
   bool saveLiveState(uint32_t nowMs, bool force = false);
 
  private:
-  static constexpr uint32_t kSaveIntervalMs = 2000;
-
   void takeChanges();
   void publish();
 
+  void useSampleShow();
+  bool saveSampleShow();
+  bool isUnfinishedSampleShow();
+  bool isStored(StorageKey key, const JsonWriter& expected);
+  StorageState checkFormat();
+  bool loadStorage();
   bool loadShow();
   bool loadLiveState(JsonDocument& document);
   template <typename Read>
@@ -139,7 +168,8 @@ class Controller {
   bool store(StorageKey key, const JsonWriter& json);
   JsonWriter writer() { return JsonWriter(text_.data(), kMaxJsonBytes); }
   bool storeScene(const SceneInfo& info, const Scene& scene);
-  bool storeLiveState(const LiveState& live);
+  bool storeLiveState(const LiveState& live, uint32_t sceneId);
+  uint32_t playingSceneId(const LiveState& live) const;
 
   // Written by the API thread, with the lock.
   Show show_;
@@ -158,8 +188,16 @@ class Controller {
   // API thread only.
   Storage* storage_ = nullptr;
   uint32_t nextId_ = 1;
+  StorageState storageState_ = StorageState::None;
+  LiveSavePolicy policy_;
   uint32_t savedRevision_ = 0;
   uint32_t savedAtMs_ = 0;
+  // Counts what a user does, unlike the revisions, which also count the music.
+  uint32_t operations_ = 0;
+  uint32_t seenOperations_ = 0;
+  uint32_t savedOperations_ = 0;
+  uint32_t operatedAtMs_ = 0;
+  uint32_t chosenSceneId_ = 0;  // by a user, 0 for none
   Scene draft_;
   std::array<char, kTextBytes> text_{};
 

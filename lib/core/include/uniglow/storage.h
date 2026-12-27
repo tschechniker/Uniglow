@@ -7,9 +7,9 @@
 
 namespace uniglow {
 
-enum class StorageKind : uint8_t { Fixture, Scene, Settings, Live };
+enum class StorageKind : uint8_t { Fixture, Scene, Settings, Live, Format };
 
-// Identifies a stored document. The id is 0 for settings and live state.
+// Identifies a stored document. Only fixtures and scenes have an id other than 0.
 struct StorageKey {
   StorageKind kind;
   uint32_t id = 0;
