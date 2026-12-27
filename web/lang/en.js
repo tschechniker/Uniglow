@@ -4,6 +4,8 @@ export default {
   'connection.on': 'Connected',
   'connection.off': 'Offline',
   'connection.lost': 'No connection to Uniglow. Trying again …',
+  'connection.full': 'Too many browsers are connected to Uniglow. Close another one to continue here.',
+  'show.unsaved': 'Changes to the show are lost when the device restarts.',
   'language.switch': 'Auf Deutsch umschalten',
   'theme.switch': 'Switch between dark and light',
   'blackout.on': 'Blackout is on – turn light back on',

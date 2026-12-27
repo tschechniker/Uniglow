@@ -11,7 +11,7 @@ import { createSceneEditor, createSceneList } from './views/scenes.js';
 
 const MESSAGE_MS = 5000;
 const page = Object.fromEntries(
-  ['view', 'connection', 'lost', 'language', 'theme', 'blackout', 'navigation', 'message']
+  ['view', 'connection', 'lost', 'unsaved', 'language', 'theme', 'blackout', 'navigation', 'message']
     .map((id) => [id, document.getElementById(id)]));
 
 // Each view returns its element and, if needed, showState(), showFrame(),
@@ -25,6 +25,7 @@ const views = {
 };
 
 let connection = 'connecting';
+let isFull = false; // too many browsers
 let view = null;
 let route = null; // the address of the visible view
 let opening = 0; // counts attempts, so that only the latest one is shown
@@ -82,7 +83,7 @@ function showConnection() {
   const online = connection === 'on';
   document.body.classList.toggle('offline', !online);
   page.connection.textContent = t(`connection.${connection === 'lost' ? 'off' : connection}`);
-  page.lost.textContent = t('connection.lost');
+  page.lost.textContent = t(isFull ? 'connection.full' : 'connection.lost');
   page.lost.hidden = connection !== 'lost';
   // Nothing may look as if it still worked.
   page.view.inert = !online;
@@ -95,6 +96,7 @@ function showConnection() {
 function showState(state) {
   if (app.state && state.revision < app.state.revision) return; // an old answer
   app.state = state;
+  page.unsaved.hidden = state.savesShow;
   page.blackout.setAttribute('aria-pressed', state.blackout);
   page.blackout.textContent = t(state.blackout ? 'blackout.on' : 'blackout.off');
   view?.showState?.(state);
@@ -202,6 +204,7 @@ function showTexts() {
   page.theme.ariaLabel = page.theme.title = t('theme.switch');
   page.blackout.textContent = t(app.state?.blackout ? 'blackout.on' : 'blackout.off');
   page.navigation.ariaLabel = t('nav.label');
+  page.unsaved.textContent = t('show.unsaved');
   for (const text of page.navigation.querySelectorAll('[data-text]')) {
     text.textContent = t(text.dataset.text);
   }
@@ -221,7 +224,8 @@ events.addEventListener('connected', async () => {
   showConnection();
   await refreshView();
 });
-events.addEventListener('lost', () => {
+events.addEventListener('lost', ({ detail }) => {
+  isFull = detail.isFull;
   connection = 'lost';
   showConnection();
 });

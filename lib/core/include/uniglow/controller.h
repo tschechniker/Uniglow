@@ -104,6 +104,8 @@ class Controller {
   LiveState live() const;
   void copyFrame(FrameSnapshot& frame) const;
   const Show& show() const { return show_; }
+  // False without storage: changes are lost when the program ends.
+  bool savesShow() const { return storage_ != nullptr; }
 
   // Working memory for texts, shared with the Api to save memory. Everything
   // that saves something overwrites the content.

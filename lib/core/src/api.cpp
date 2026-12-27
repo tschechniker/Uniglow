@@ -392,7 +392,10 @@ ApiResponse Api::listFixtures() {
 
 void Api::writeState(JsonWriter& json) const {
   const LiveState live = controller_.live();
-  json.beginObject().member("version", version()).member("revision", live.revisions.any);
+  json.beginObject()
+      .member("version", version())
+      .member("savesShow", controller_.savesShow())
+      .member("revision", live.revisions.any);
   json.key("revisions")
       .beginObject()
       .member("scenes", live.revisions.scenes)

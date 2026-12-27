@@ -42,6 +42,9 @@ static void test_reads_the_state() {
   TEST_ASSERT_TRUE(json.root()["scene"].get(scene));
   TEST_ASSERT_EQUAL_UINT32(1, scene);
   TEST_ASSERT_TRUE(json.root()["version"].is(JsonType::String));
+  bool savesShow = true;
+  TEST_ASSERT_TRUE(json.root()["savesShow"].get(savesShow));
+  TEST_ASSERT_FALSE(savesShow);  // there is no storage in this test
 }
 
 static void test_changes_the_state() {

@@ -60,6 +60,22 @@ export function createSender(send, onError) {
   };
 }
 
+// True if the server allows no more live connections. An EventSource does not
+// tell why it failed.
+async function isRefused(path) {
+  const attempt = new AbortController();
+  try {
+    const { status } = await fetch(path, {
+      signal: AbortSignal.any([attempt.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+    });
+    return status === 503;
+  } catch {
+    return false;
+  } finally {
+    attempt.abort();
+  }
+}
+
 // Receives live events and reconnects on its own. Closes the connection while
 // the page is hidden, because browsers only allow about six per server.
 export class LiveEvents extends EventTarget {
@@ -97,6 +113,7 @@ export class LiveEvents extends EventTarget {
 
   #open() {
     const source = new EventSource(this.#path);
+    let wasOpen = false;
     this.#source = source;
     this.#expectData();
     for (const name of this.#names) {
@@ -105,8 +122,14 @@ export class LiveEvents extends EventTarget {
         this.#emit(name, JSON.parse(event.data));
       });
     }
-    source.addEventListener('open', () => this.#emit('connected'));
-    source.addEventListener('error', () => this.#lost());
+    source.addEventListener('open', () => {
+      wasOpen = true;
+      this.#emit('connected');
+    });
+    source.addEventListener('error', async () => {
+      const isFull = !wasOpen && await isRefused(this.#path);
+      if (source === this.#source) this.#lost(isFull);
+    });
   }
 
   #expectData() {
@@ -114,9 +137,9 @@ export class LiveEvents extends EventTarget {
     this.#watchdog = setTimeout(() => this.#lost(), SILENCE_MS);
   }
 
-  #lost() {
+  #lost(isFull = false) {
     this.#close();
-    this.#emit('lost');
+    this.#emit('lost', { isFull });
     this.#retry = setTimeout(() => this.#open(), RETRY_MS);
   }
 
