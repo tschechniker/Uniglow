@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "uniglow/audio.h"
+#include "uniglow/beat.h"
 #include "uniglow/dmx.h"
 #include "uniglow/fixtures.h"
 #include "uniglow/reactions.h"
@@ -53,7 +54,8 @@ class Engine {
   // invalid. Selecting the active scene again also changes nothing.
   bool selectScene(size_t index);
 
-  // Speed of all effects without music, 0..kMaxBaseSpeed. 0 stops them.
+  // Speed of all effects without music, 0..kMaxBaseSpeed. 0 stops them. Effects
+  // that are set to beats ignore it while the music has a clear tempo.
   void setBaseSpeed(float speed);
 
   // Scales the brightness of all fixtures, 0..1.
@@ -78,11 +80,13 @@ class Engine {
 
  private:
   void selectNextScene();
+  uint32_t fadeMs(const Scene& scene) const;
 
   const Patch& patch_;
   const Scene* scenes_;
   size_t sceneCount_;
   EngineConfig config_;
+  BeatClock beatClock_;
   TempoSpeedRule tempoRule_;
   BeatSceneRule beatRule_;
   SceneMixer mixer_;

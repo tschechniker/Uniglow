@@ -12,6 +12,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Fixtures: dimmer, RGB, white/amber/UV, 8/16-bit pan/tilt, color wheel, gobo, shutter | works |
 | Effects: color gradient, circle movement | works |
 | Scenes with crossfade | works |
+| Colors, movements and fades in time with the beat | works, with simulated music |
 | Reactions: speed follows the tempo, scene changes after a number of beats | works, with simulated music |
 | DMX output over RS485 | planned |
 | Analysis of a line input | planned |
@@ -83,6 +84,7 @@ audio input -> analysis -> features -> reaction rules
 - `src/platform` connects the core to the ESP32 and to Linux.
 - Effects work with capabilities such as "RGB" or "pan/tilt" instead of channel numbers.
 - Effects run on a continuous phase. The speed can change at any time without a jump in light or movement.
+- Effects can also follow the beat: each color, circle or fade takes a chosen number of beats and ends on one.
 
 ### Safety
 

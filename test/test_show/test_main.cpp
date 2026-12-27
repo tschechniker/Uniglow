@@ -125,11 +125,13 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
   auto scene = std::make_unique<Scene>();
   scene->name.set(std::string(Name::kMaxBytes, '"'));
   scene->fadeMs = 59999;
+  scene->fadeBeats = 64;
   scene->gradientCount = scene->movementCount = kMaxSceneEffects;
   for (size_t i = 0; i < kMaxSceneEffects; ++i) {
     scene->gradients[i].colorCount = kMaxGradientColors;
     scene->gradients[i].cyclesPerSecond = -0.12345678F;
-    scene->movements[i] = {{12345, 54321}, 23456, 34567, -0.12345678F};
+    scene->gradients[i].beatsPerColor = 64;
+    scene->movements[i] = {{12345, 54321}, 23456, 34567, -0.12345678F, 256};
   }
   scene->assignmentCount = kMaxFixtures;
   for (uint8_t i = 0; i < kMaxFixtures; ++i) {
@@ -229,6 +231,11 @@ static void test_rejects_invalid_scenes() {
   const std::pair<const char*, const char*> changes[] = {
       {"\"fadeMs\":2000", "\"fadeMs\":60001"},
       {"\"fadeMs\":2000", "\"fadeMs\":-1"},
+      {"\"fadeBeats\":4", "\"fadeBeats\":65"},
+      {"\"beatsPerColor\":4", "\"beatsPerColor\":65"},
+      {"\"beatsPerColor\":4", "\"beatsPerColor\":0.5"},
+      {"\"beatsPerCycle\":16", "\"beatsPerCycle\":257"},
+      {"\"beatsPerCycle\":16", "\"beatsPerCycle\":null"},
       {"\"followsTempo\":true", "\"followsTempo\":1"},
       {"\"colors\":[\"#ff1800\",\"#ff8400\"]", "\"colors\":[]"},
       {"\"#ff1800\"", "\"ff1800\""},
@@ -251,6 +258,21 @@ static void test_rejects_invalid_scenes() {
     TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
   }
   TEST_ASSERT_TRUE(reads(replaced(good, "\"id\":2,\"base\"", "\"id\":99,\"base\""), true));
+}
+
+static void test_scenes_from_older_versions_stay_free_of_beats() {
+  std::string text = storage.scene(1);
+  for (const char* member : {",\"fadeBeats\":4", ",\"beatsPerColor\":4", ",\"beatsPerCycle\":16"}) {
+    text = replaced(text, member, "");
+  }
+  JsonDocument document;
+  JsonProblem problem;
+  auto scene = std::make_unique<Scene>(controller->show().scenes[0]);
+  TEST_ASSERT_TRUE(document.parse(text) == JsonError::None);
+  TEST_ASSERT_TRUE(readScene(document.root(), controller->show(), false, *scene, problem));
+  TEST_ASSERT_EQUAL_UINT8(0, scene->fadeBeats);
+  TEST_ASSERT_EQUAL_UINT8(0, scene->gradients[0].beatsPerColor);
+  TEST_ASSERT_EQUAL_UINT16(0, scene->movements[0].beatsPerCycle);
 }
 
 static void test_rejects_invalid_settings() {
@@ -458,6 +480,7 @@ int main() {
   RUN_TEST(test_every_16_bit_value_survives);
   RUN_TEST(test_rejects_invalid_fixtures);
   RUN_TEST(test_rejects_invalid_scenes);
+  RUN_TEST(test_scenes_from_older_versions_stay_free_of_beats);
   RUN_TEST(test_rejects_invalid_settings);
   RUN_TEST(test_fixture_edits);
   RUN_TEST(test_deleted_fixture_leaves_all_scenes);

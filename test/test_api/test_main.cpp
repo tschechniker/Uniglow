@@ -84,7 +84,7 @@ static void test_rejects_invalid_states() {
 static void test_lists_scenes_and_fixtures() {
   TEST_ASSERT_EQUAL_size_t(
       0, send(HttpMethod::Get, "/api/scenes")
-             .body.find(R"([{"id":1,"name":"Sunset","fadeMs":2000,"fixtures":[1,2,3,4]},)"));
+             .body.find(R"([{"id":1,"name":"Sunset","fadeMs":2000,"fadeBeats":4,"fixtures":[1,2,3,4]},)"));
   const std::string fixtures(send(HttpMethod::Get, "/api/fixtures").body);
   TEST_ASSERT_TRUE(
       fixtures.find(R"({"id":2,"name":"Spot 2","address":5,"footprint":4,)"

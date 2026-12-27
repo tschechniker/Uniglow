@@ -27,10 +27,27 @@ Engine::Engine(const Patch& patch, const Scene* scenes, size_t sceneCount,
       tempoRule_(config.tempoSpeed),
       beatRule_(config.beatScene) {}
 
+// Fades that are counted in beats end on a beat, even if they start between two.
+uint32_t Engine::fadeMs(const Scene& scene) const {
+  if (scene.fadeBeats == 0) return scene.fadeMs;
+  const BeatTime& time = beatClock_.time();
+  float bpm = config_.tempoSpeed.referenceBpm;
+  float beats = static_cast<float>(scene.fadeBeats);
+  if (beatClock_.followsMusic()) {
+    const float phase = static_cast<float>(time.position % BeatTime::kBeat) /
+                        static_cast<float>(BeatTime::kBeat);
+    bpm = time.bpm;
+    beats += std::round(phase) - phase;
+  }
+  constexpr float kLongestMs = 600000.0F;
+  const float ms = beats * 60000.0F / bpm;
+  return ms > 0.0F && ms < kLongestMs ? static_cast<uint32_t>(ms) : scene.fadeMs;
+}
+
 bool Engine::selectScene(size_t index) {
   if (index >= sceneCount_ || !scenes_[index].isValid(patch_.size())) return false;
   if (active_ && index == sceneIndex_) return true;
-  mixer_.start(scenes_[index]);
+  mixer_.start(scenes_[index], fadeMs(scenes_[index]), beatClock_.time());
   beatRule_.restart();
   sceneIndex_ = index;
   active_ = true;
@@ -50,7 +67,9 @@ void Engine::setScenes(const Scene* scenes, size_t sceneCount, size_t activeScen
 }
 
 void Engine::refreshScene() {
-  if (active_ && scenes_[sceneIndex_].isValid(patch_.size())) mixer_.replace(scenes_[sceneIndex_]);
+  if (active_ && scenes_[sceneIndex_].isValid(patch_.size())) {
+    mixer_.replace(scenes_[sceneIndex_], beatClock_.time());
+  }
 }
 
 void Engine::setConfig(const EngineConfig& config) {
@@ -80,7 +99,9 @@ void Engine::update(uint32_t nowMs, const AudioFeatures& features, bool scenesAv
 
   const Scene& active = mixer_.scene();
   tempoRule_.update(features, elapsedMs, active_ && active.followsTempo);
-  mixer_.advance(elapsedMs, speed(), config_.maxFlashHz);
+  beatClock_.update(features, elapsedMs, config_.tempoSpeed.minConfidence,
+                    config_.tempoSpeed.referenceBpm * baseSpeed_);
+  mixer_.advance(elapsedMs, speed(), config_.maxFlashHz, beatClock_.time());
 
   // A fade always finishes before the music starts the next one.
   const bool mayChange = active_ && active.changesOnBeats && !mixer_.isFading();

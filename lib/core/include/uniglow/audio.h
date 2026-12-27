@@ -28,6 +28,7 @@ struct AudioFeatures {
   // Counts all beats so far and wraps around. A counter instead of a flag,
   // because the analysis and the light run at different rates.
   uint32_t beatCount = 0;
+  float beatPhase = 0.0F;  // 0 on a beat, just below 1 right before the next
   float bpm = 0.0F;
   float bpmConfidence = 0.0F;  // 0..1
   bool silence = true;

@@ -10,6 +10,8 @@ namespace {
 
 constexpr float kMaxCyclesPerSecond = 5.0F;
 constexpr uint32_t kMaxFadeMs = 60000;
+constexpr uint32_t kMaxBeats = 64;  // per color and per fade
+constexpr uint32_t kMaxBeatsPerCycle = 256;
 constexpr double kCycle = 4294967296.0;  // 2^32
 constexpr size_t kNameBuffer = Name::kMaxBytes;
 
@@ -41,6 +43,15 @@ bool readWhole(const JsonValue& value, uint32_t low, uint32_t high, uint32_t& re
   uint32_t number = 0;
   if (!value.get(number) || number < low || number > high) return false;
   result = number;
+  return true;
+}
+
+// Beats are missing in scenes from older versions. That means 0.
+template <typename T>
+bool readBeats(const JsonValue& value, uint32_t high, T& result) {
+  uint32_t number = 0;
+  if (value.exists() && !readWhole(value, 0, high, number)) return false;
+  result = static_cast<T>(number);
   return true;
 }
 
@@ -121,7 +132,7 @@ bool readPair(const JsonValue& value, uint16_t& pan, uint16_t& tilt) {
 }
 
 bool readGradient(const JsonValue& value, ColorGradient& gradient) {
-  if (!hasOnlyMembers(value, {"colors", "cyclesPerSecond"})) return false;
+  if (!hasOnlyMembers(value, {"colors", "cyclesPerSecond", "beatsPerColor"})) return false;
   const JsonValue colors = value["colors"];
   if (!colors.is(JsonType::Array)) return false;
   gradient = ColorGradient();
@@ -131,15 +142,17 @@ bool readGradient(const JsonValue& value, ColorGradient& gradient) {
     ++gradient.colorCount;
   }
   return gradient.colorCount > 0 && readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond,
-                                              kMaxCyclesPerSecond, gradient.cyclesPerSecond);
+                                              kMaxCyclesPerSecond, gradient.cyclesPerSecond) &&
+         readBeats(value["beatsPerColor"], kMaxBeats, gradient.beatsPerColor);
 }
 
 bool readMovement(const JsonValue& value, CircleMovement& movement) {
-  if (!hasOnlyMembers(value, {"center", "radius", "cyclesPerSecond"})) return false;
+  if (!hasOnlyMembers(value, {"center", "radius", "cyclesPerSecond", "beatsPerCycle"})) return false;
   return readPair(value["center"], movement.center.pan, movement.center.tilt) &&
          readPair(value["radius"], movement.panRadius, movement.tiltRadius) &&
          readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond, kMaxCyclesPerSecond,
-                   movement.cyclesPerSecond);
+                   movement.cyclesPerSecond) &&
+         readBeats(value["beatsPerCycle"], kMaxBeatsPerCycle, movement.beatsPerCycle);
 }
 
 bool readBase(const JsonValue& value, FixtureState& state) {
@@ -296,6 +309,7 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
       .member("revision", info.revision)
       .member("name", scene.name.view())
       .member("fadeMs", scene.fadeMs)
+      .member("fadeBeats", uint32_t{scene.fadeBeats})
       .member("followsTempo", scene.followsTempo)
       .member("changesOnBeats", scene.changesOnBeats);
 
@@ -304,7 +318,10 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
     const ColorGradient& gradient = scene.gradients[i];
     json.beginObject().key("colors").beginArray();
     for (size_t k = 0; k < gradient.colorCount; ++k) writeColor(json, gradient.colors[k]);
-    json.endArray().member("cyclesPerSecond", gradient.cyclesPerSecond).endObject();
+    json.endArray()
+        .member("cyclesPerSecond", gradient.cyclesPerSecond)
+        .member("beatsPerColor", uint32_t{gradient.beatsPerColor})
+        .endObject();
   }
   json.endArray().key("movements").beginArray();
   for (size_t i = 0; i < scene.movementCount; ++i) {
@@ -312,7 +329,9 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
     json.beginObject();
     writePair(json, "center", movement.center.pan, movement.center.tilt);
     writePair(json, "radius", movement.panRadius, movement.tiltRadius);
-    json.member("cyclesPerSecond", movement.cyclesPerSecond).endObject();
+    json.member("cyclesPerSecond", movement.cyclesPerSecond)
+        .member("beatsPerCycle", uint32_t{movement.beatsPerCycle})
+        .endObject();
   }
 
   json.endArray().key("fixtures").beginArray();
@@ -341,13 +360,14 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
 
 bool readScene(const JsonValue& value, const Show& show, bool skipUnknownFixtures, Scene& scene,
                JsonProblem& problem) {
-  if (!hasOnlyMembers(value, {"id", "revision", "name", "fadeMs", "followsTempo", "changesOnBeats",
-                              "gradients", "movements", "fixtures"})) {
+  if (!hasOnlyMembers(value, {"id", "revision", "name", "fadeMs", "fadeBeats", "followsTempo",
+                              "changesOnBeats", "gradients", "movements", "fixtures"})) {
     return fail(problem, {}, "unknown_field");
   }
   scene.assignmentCount = scene.gradientCount = scene.movementCount = 0;
   if (!readName(value["name"], scene.name)) return fail(problem, "name");
   if (!readWhole(value["fadeMs"], 0, kMaxFadeMs, scene.fadeMs)) return fail(problem, "fadeMs");
+  if (!readBeats(value["fadeBeats"], kMaxBeats, scene.fadeBeats)) return fail(problem, "fadeBeats");
   if (!value["followsTempo"].get(scene.followsTempo)) return fail(problem, "followsTempo");
   if (!value["changesOnBeats"].get(scene.changesOnBeats)) return fail(problem, "changesOnBeats");
 

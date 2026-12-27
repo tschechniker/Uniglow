@@ -38,6 +38,9 @@ struct ColorGradient {
   std::array<Rgb, kMaxGradientColors> colors{};
   uint8_t colorCount = 0;  // 1..kMaxGradientColors
   float cyclesPerSecond = 0.1F;
+  // Not 0: follows the music. Every color is reached on a beat, and only the
+  // sign of cyclesPerSecond matters.
+  uint8_t beatsPerColor = 0;
 
   bool isValid() const;
   Rgb sample(Phase phase) const;
@@ -59,6 +62,8 @@ struct CircleMovement {
   uint16_t panRadius = 8192;
   uint16_t tiltRadius = 8192;
   float cyclesPerSecond = 0.1F;
+  // Not 0: follows the music, and only the sign of cyclesPerSecond matters.
+  uint16_t beatsPerCycle = 0;
 
   bool isValid() const;
   PanTilt sample(Phase phase) const;

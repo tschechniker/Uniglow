@@ -47,6 +47,7 @@ AudioFeatures SimulatedFeatures::update(uint32_t nowMs) {
     features.level = (features.bass + features.mid + features.treble) / 3.0F;
     features.bpm = static_cast<float>(milliBpm_) / 1000.0F;
     features.bpmConfidence = milliBpm_ == 0 ? 0.0F : confidence_;
+    features.beatPhase = static_cast<float>(position_) / static_cast<float>(kBeatLength);
     features.silence = false;
   }
   features.beatCount = beatCount_;

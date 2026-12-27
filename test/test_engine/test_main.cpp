@@ -345,8 +345,147 @@ static void test_config_can_change() {
   TEST_ASSERT_EQUAL_size_t(1, engine.sceneIndex());
 }
 
+// One fixture that shows a gradient from black to red and back.
+struct BeatFixture : Fixture {
+  SimulatedFeatures source;
+  uint32_t now = 0;
+
+  BeatFixture() {
+    config.beatScene.enabled = false;
+    for (Scene& scene : scenes) {
+      scene.fadeMs = 0;
+      scene.gradientCount = 1;
+      scene.gradients[0].colorCount = 2;
+      scene.gradients[0].colors[1].red = kFullValue;
+      scene.gradients[0].beatsPerColor = 1;
+      scene.assignments[0].gradient = 0;
+      scene.movements[0].beatsPerCycle = 4;
+    }
+  }
+  void run(Engine& engine, uint32_t durationMs) {
+    for (const uint32_t end = now + durationMs; now != end; now += 5) {
+      engine.update(now, source.update(now));
+    }
+  }
+};
+
+static int red(const Engine& engine) { return engine.states()[0].get(Capability::Red); }
+
+static void test_colors_are_reached_on_the_beat_at_any_tempo() {
+  BeatFixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  for (const float bpm : {120.0F, 75.0F, 180.0F, 240.0F}) {
+    f.source.setBpm(bpm);
+    f.run(engine, 5000);  // time to find the beat
+    int beats = 0;
+    bool wasRed = false;
+    AudioFeatures features = f.source.update(f.now);
+    for (uint32_t beat = features.beatCount; beats < 8; f.now += 5) {
+      features = f.source.update(f.now);
+      engine.update(f.now, features);
+      if (features.beatCount == beat) continue;
+      beat = features.beatCount;
+      const bool isRed = red(engine) > kFullValue / 2;
+      TEST_ASSERT_INT_WITHIN(4000, isRed ? kFullValue : 0, red(engine));
+      if (beats++ > 0) TEST_ASSERT_TRUE(isRed != wasRed);
+      wasRed = isRed;
+    }
+  }
+}
+
+static void test_movement_takes_the_chosen_number_of_beats() {
+  for (const float bpm : {60.0F, 120.0F, 240.0F}) {
+    BeatFixture f;
+    f.source.setBpm(bpm);
+    Engine engine(f.patch, f.scenes, 3, f.config);
+    engine.setBaseSpeed(3.0F);  // does not matter with a clear tempo
+    engine.selectScene(0);
+    const auto roundMs = static_cast<uint32_t>(4.0F * 60000.0F / bpm);
+    f.run(engine, roundMs / 2 + 5);
+    TEST_ASSERT_INT_WITHIN(100, 32768 - 8192, pan(engine));
+    f.run(engine, roundMs / 2);
+    TEST_ASSERT_INT_WITHIN(100, 32768 + 8192, pan(engine));
+  }
+}
+
+static void test_effects_on_beats_continue_in_silence() {
+  BeatFixture f;
+  f.source.setSilence(true);
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.setBaseSpeed(2.0F);  // 2 * 120 BPM: a round takes one second
+  engine.selectScene(0);
+  f.run(engine, 505);
+  TEST_ASSERT_INT_WITHIN(200, 32768 - 8192, pan(engine));
+}
+
+static void test_effects_on_beats_do_not_jump() {
+  BeatFixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  f.run(engine, 5);
+  int lastPan = pan(engine);
+  int lastRed = red(engine);
+  for (uint32_t frame = 1; frame < 40000; ++frame) {
+    if (frame % 370 == 0) f.source.setBpm(static_cast<float>(60 + frame % 180));
+    if (frame % 2900 == 0) f.source.setSilence(frame % 5800 == 0);
+    f.run(engine, 5);
+    // At most 240 BPM and 12.5 % for catching up: 0.0225 beats per frame.
+    TEST_ASSERT_INT_WITHIN(300, lastPan, pan(engine));
+    TEST_ASSERT_INT_WITHIN(1500, lastRed, red(engine));
+    lastPan = pan(engine);
+    lastRed = red(engine);
+  }
+}
+
+static void test_flash_limit_applies_to_beats() {
+  BeatFixture f;
+  f.config.maxFlashHz = 0.5F;  // one color change per second
+  f.source.setBpm(240.0F);
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  int changes = 0;
+  bool wasRed = false;
+  for (int i = 0; i < 20000 / 5; ++i) {
+    f.run(engine, 5);
+    const bool isRed = red(engine) > kFullValue / 2;
+    if (isRed != wasRed) ++changes;
+    wasRed = isRed;
+  }
+  TEST_ASSERT_INT_WITHIN(5, 15, changes);  // at most 20, but not stopped
+}
+
+static void test_fade_in_beats_ends_on_a_beat() {
+  BeatFixture f;
+  f.scenes[1].fadeBeats = 2;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  for (const uint32_t offset : {100U, 400U}) {  // 0.2 and 0.8 beats
+    engine.selectScene(0);
+    f.run(engine, (500 - f.now % 500) % 500 + offset + 5000);
+    engine.selectScene(1);
+    TEST_ASSERT_TRUE(engine.isFading());
+    while (engine.isFading()) f.run(engine, 5);
+    const uint32_t beatError = (f.now + 250) % 500;
+    TEST_ASSERT_UINT32_WITHIN(25, 250, beatError);
+  }
+}
+
+static void test_fade_in_beats_ends_without_music() {
+  BeatFixture f;
+  f.scenes[0].fadeBeats = 2;
+  f.source.setSilence(true);
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.setBaseSpeed(0.0F);
+  engine.selectScene(0);
+  f.run(engine, 900);
+  TEST_ASSERT_TRUE(engine.isFading());
+  f.run(engine, 200);
+  TEST_ASSERT_FALSE(engine.isFading());
+}
+
 static void test_update_does_not_allocate() {
-  Fixture f;
+  BeatFixture f;
   Engine engine(f.patch, f.scenes, 3, f.config);
   SimulatedFeatures source;
   engine.selectScene(0);
@@ -354,6 +493,8 @@ static void test_update_does_not_allocate() {
   TEST_ASSERT_GREATER_THAN_INT(0, allocations);  // the counter works
   const int before = allocations;
   for (uint32_t now = 0; now < 20000; now += 25) engine.update(now, source.update(now));
+  engine.refreshScene();
+  engine.selectScene(1);
   TEST_ASSERT_EQUAL_INT(before, allocations);
 }
 
@@ -375,6 +516,13 @@ int main() {
   RUN_TEST(test_edited_scene_does_not_jump);
   RUN_TEST(test_moved_fixture_leaves_no_values_behind);
   RUN_TEST(test_config_can_change);
+  RUN_TEST(test_colors_are_reached_on_the_beat_at_any_tempo);
+  RUN_TEST(test_movement_takes_the_chosen_number_of_beats);
+  RUN_TEST(test_effects_on_beats_continue_in_silence);
+  RUN_TEST(test_effects_on_beats_do_not_jump);
+  RUN_TEST(test_flash_limit_applies_to_beats);
+  RUN_TEST(test_fade_in_beats_ends_on_a_beat);
+  RUN_TEST(test_fade_in_beats_ends_without_music);
   RUN_TEST(test_update_does_not_allocate);
   return UNITY_END();
 }

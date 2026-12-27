@@ -53,6 +53,8 @@ static void test_bass_is_loudest_on_the_beat() {
   SimulatedFeatures source;
   const AudioFeatures onBeat = source.update(0);
   const AudioFeatures offBeat = source.update(400);
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, onBeat.beatPhase);
+  TEST_ASSERT_EQUAL_FLOAT(0.8F, offBeat.beatPhase);
   TEST_ASSERT_EQUAL_FLOAT(1.0F, onBeat.bass);
   TEST_ASSERT_TRUE(offBeat.bass < 0.1F);
   TEST_ASSERT_TRUE(offBeat.level < onBeat.level);

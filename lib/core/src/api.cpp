@@ -288,6 +288,7 @@ ApiResponse Api::listScenes() {
         .member("id", show.sceneInfo[i].id)
         .member("name", scene.name.view())
         .member("fadeMs", scene.fadeMs)
+        .member("fadeBeats", uint32_t{scene.fadeBeats})
         .key("fixtures")
         .beginArray();
     for (size_t k = 0; k < scene.assignmentCount; ++k) {

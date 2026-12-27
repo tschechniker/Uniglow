@@ -81,6 +81,12 @@ Scene& addScene(Show& show, const char* name, Rgb first, Rgb second, uint16_t ra
   return scene;
 }
 
+void followBeats(Scene& scene, uint8_t beatsPerColor, uint16_t beatsPerCycle) {
+  scene.fadeBeats = 4;
+  scene.gradients[0].beatsPerColor = beatsPerColor;
+  scene.movements[0].beatsPerCycle = beatsPerCycle;
+}
+
 }  // namespace
 
 void fillSampleShow(Show& show) {
@@ -93,8 +99,8 @@ void fillSampleShow(Show& show) {
   addFixture(show, head, 11, "Head 1");
   addFixture(show, head, 21, "Head 2");
 
-  addScene(show, "Sunset", color(0xFF1800), color(0xFF8400), 8000, 0.1F);
-  addScene(show, "Ocean", color(0x0020FF), color(0x00D6A4), 16000, 0.2F);
+  followBeats(addScene(show, "Sunset", color(0xFF1800), color(0xFF8400), 8000, 0.1F), 4, 16);
+  followBeats(addScene(show, "Ocean", color(0x0020FF), color(0x00D6A4), 16000, 0.2F), 2, 8);
   Scene& white =
       addScene(show, "Warm white", color(0xFFAC4E), color(0xFFAC4E), 4000, 0.05F);
   white.followsTempo = false;

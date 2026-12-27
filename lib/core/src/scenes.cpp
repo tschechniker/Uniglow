@@ -2,12 +2,17 @@
 #include "uniglow/scenes.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace uniglow {
 
 namespace {
 
 constexpr uint32_t kFadeEnd = 65536;
+
+Phase phaseOf(const BeatCycle& cycle, float direction) {
+  return Phase(direction < 0.0F ? 0U - cycle.value() : cycle.value());
+}
 
 FixtureState blend(const FixtureState& from, const FixtureState& to, uint32_t progress) {
   FixtureState result;
@@ -49,20 +54,52 @@ bool Scene::isValid(size_t fixtureCount) const {
   return true;
 }
 
-void ScenePlayer::start(const Scene& scene) {
+void ScenePlayer::start(const Scene& scene, const BeatTime& time) {
   scene_ = scene;
   gradientPhases_.fill(Phase());
   movementPhases_.fill(Phase());
+  for (BeatCycle& cycle : gradientBeats_) cycle.start(time);
+  for (BeatCycle& cycle : movementBeats_) cycle.start(time);
 }
 
-void ScenePlayer::advance(uint32_t elapsedMs, float speed, float maxFlashHz) {
+void ScenePlayer::replace(const Scene& scene, const BeatTime& time) {
+  // Effects that are new or now take another number of beats begin on a beat.
+  for (size_t i = 0; i < kMaxSceneEffects; ++i) {
+    if (i >= scene_.gradientCount ||
+        scene_.gradients[i].beatsPerColor != scene.gradients[i].beatsPerColor) {
+      gradientBeats_[i].start(time);
+    }
+    if (i >= scene_.movementCount ||
+        scene_.movements[i].beatsPerCycle != scene.movements[i].beatsPerCycle) {
+      movementBeats_[i].start(time);
+    }
+  }
+  scene_ = scene;
+}
+
+void ScenePlayer::advance(uint32_t elapsedMs, float speed, float maxFlashHz,
+                          const BeatTime& time) {
   for (size_t i = 0; i < scene_.gradientCount; ++i) {
     const ColorGradient& gradient = scene_.gradients[i];
+    if (gradient.beatsPerColor > 0) {
+      // One flash takes two color changes: on and off.
+      gradientBeats_[i].advance(time, gradient.beatsPerColor, gradient.colorCount,
+                                maxFlashHz * 2.0F);
+      gradientPhases_[i] = phaseOf(gradientBeats_[i], gradient.cyclesPerSecond);
+      continue;
+    }
     gradientPhases_[i].advance(
         elapsedMs, gradient.limitedSpeed(gradient.cyclesPerSecond * speed, maxFlashHz));
   }
   for (size_t i = 0; i < scene_.movementCount; ++i) {
-    movementPhases_[i].advance(elapsedMs, scene_.movements[i].cyclesPerSecond * speed);
+    const CircleMovement& movement = scene_.movements[i];
+    if (movement.beatsPerCycle > 0) {
+      movementBeats_[i].advance(time, movement.beatsPerCycle, 1,
+                                std::numeric_limits<float>::infinity());
+      movementPhases_[i] = phaseOf(movementBeats_[i], movement.cyclesPerSecond);
+    } else {
+      movementPhases_[i].advance(elapsedMs, movement.cyclesPerSecond * speed);
+    }
   }
 }
 
@@ -89,36 +126,37 @@ void ScenePlayer::render(FixtureStates& states) const {
   }
 }
 
-void SceneMixer::start(const Scene& scene) {
+void SceneMixer::start(const Scene& scene, uint32_t fadeMs, const BeatTime& time) {
   fromFrozen_ = !hasScene_ || isFading();
   if (fromFrozen_) {
     frozen_ = output_;
   } else {
     previous_ = current_;
   }
-  current_.start(scene);
+  current_.start(scene, time);
   hasScene_ = true;
-  fadeMs_ = scene.fadeMs;
+  fadeMs_ = fadeMs;
   elapsedMs_ = 0;
   render();
 }
 
-void SceneMixer::replace(const Scene& scene) {
+void SceneMixer::replace(const Scene& scene, const BeatTime& time) {
   frozen_ = output_;
   fromFrozen_ = true;
-  current_.replace(scene);
+  current_.replace(scene, time);
   hasScene_ = true;
   fadeMs_ = kReplaceFadeMs;
   elapsedMs_ = 0;
   render();
 }
 
-void SceneMixer::advance(uint32_t elapsedMs, float speed, float maxFlashHz) {
+void SceneMixer::advance(uint32_t elapsedMs, float speed, float maxFlashHz,
+                         const BeatTime& time) {
   if (isFading()) {
     elapsedMs_ += std::min(elapsedMs, fadeMs_ - elapsedMs_);  // cannot overflow
-    if (!fromFrozen_) previous_.advance(elapsedMs, speed, maxFlashHz);
+    if (!fromFrozen_) previous_.advance(elapsedMs, speed, maxFlashHz, time);
   }
-  current_.advance(elapsedMs, speed, maxFlashHz);
+  current_.advance(elapsedMs, speed, maxFlashHz, time);
   render();
 }
 
