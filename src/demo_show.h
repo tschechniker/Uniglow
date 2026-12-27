@@ -8,8 +8,7 @@
 
 namespace uniglow {
 
-// Example fixtures, scenes and music. Used by the native demo and, until there
-// is a configuration, by the ESP32 firmware.
+// Example fixtures, scenes and music for the demo on the console.
 class DemoShow {
  public:
   static constexpr uint32_t kFrameMs = 25;  // 40 frames per second

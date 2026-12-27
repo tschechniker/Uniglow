@@ -1,5 +1,9 @@
+# scripts/embed_hook.py writes the web interface into the "generated" folder.
 idf_component_register(
-    SRCS "demo_show.cpp" "platform/esp32/main.cpp"
-    INCLUDE_DIRS "."
-    PRIV_REQUIRES esp_timer
+    SRCS "platform/esp32/access_point.cpp"
+         "platform/esp32/main.cpp"
+         "platform/sockets/web_files.cpp"
+         "platform/sockets/web_server.cpp"
+    INCLUDE_DIRS "." "${CMAKE_BINARY_DIR}/generated"
+    PRIV_REQUIRES esp_event esp_netif esp_timer esp_wifi lwip nvs_flash
 )
