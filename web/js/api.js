@@ -3,7 +3,7 @@
 
 const REQUEST_TIMEOUT_MS = 5000;
 const RETRY_MS = 1000;
-const SILENCE_MS = 3000; // events arrive 20 times per second
+const SILENCE_MS = 3000; // events arrive many times per second
 
 export class ApiError extends Error {
   constructor(code, status = 0, field = '') {
@@ -54,30 +54,40 @@ export function createSender(send, onError) {
     busy = false;
   }
 
-  return {
-    push(change) {
-      waiting = { ...waiting, ...change };
-      if (!busy) run();
-    },
-    get busy() {
-      return busy;
-    },
+  return (change) => {
+    waiting = { ...waiting, ...change };
+    if (!busy) run();
   };
 }
 
 // Receives live events and reconnects on its own. Closes the connection while
 // the page is hidden, because browsers only allow about six per server.
 export class LiveEvents extends EventTarget {
+  #path;
+  #names;
   #source = null;
   #retry = 0;
   #watchdog = 0;
+  #stop = new AbortController();
+
+  constructor(path, names) {
+    super();
+    this.#path = path;
+    this.#names = names;
+  }
 
   start() {
-    document.addEventListener('visibilitychange', () => this.#update());
+    const { signal } = this.#stop;
+    document.addEventListener('visibilitychange', () => this.#update(), { signal });
     // Pages can return from the back/forward cache with a dead connection.
-    addEventListener('pageshow', (event) => event.persisted && this.#update());
-    addEventListener('pagehide', () => this.#close());
+    addEventListener('pageshow', (event) => event.persisted && this.#update(), { signal });
+    addEventListener('pagehide', () => this.#close(), { signal });
     this.#update();
+  }
+
+  stop() {
+    this.#stop.abort();
+    this.#close();
   }
 
   #update() {
@@ -86,10 +96,10 @@ export class LiveEvents extends EventTarget {
   }
 
   #open() {
-    const source = new EventSource('api/events');
+    const source = new EventSource(this.#path);
     this.#source = source;
     this.#expectData();
-    for (const name of ['state', 'frame']) {
+    for (const name of this.#names) {
       source.addEventListener(name, (event) => {
         this.#expectData();
         this.#emit(name, JSON.parse(event.data));

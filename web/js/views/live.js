@@ -4,21 +4,21 @@ import { formatNumber, t } from '../i18n.js';
 import { createSlider } from '../slider.js';
 import { createStage } from '../stage.js';
 
-export function createLiveView({ scenes, fixtures, change }) {
+export function createLiveView(app) {
+  const { scenes, fixtures } = app;
   const stage = createStage(fixtures);
   const buttons = new Map(scenes.map((scene) => [scene.id, el('button', {
     type: 'button',
     className: 'scene',
-    onclick: () => change({ scene: scene.id }),
+    onclick: () => app.change({ scene: scene.id }),
   }, scene.name)]));
 
   const master = createSlider({
     label: t('live.master'),
     min: 0,
     max: 100,
-    step: 1,
     format: (value) => `${formatNumber(value)} %`,
-    onInput: (value) => change({ master: value / 100 }),
+    onInput: (value) => app.change({ master: value / 100 }),
   });
   const speed = createSlider({
     label: t('live.speed'),
@@ -26,19 +26,19 @@ export function createLiveView({ scenes, fixtures, change }) {
     max: 4,
     step: 0.05,
     format: (value) => `${formatNumber(value, 2)}×`,
-    onInput: (value) => change({ speed: value }),
+    onInput: (value) => app.change({ speed: value }),
   });
   let baseSpeed = 1;
 
-  const element = el('div', { className: 'live' },
-    el('h2', { className: 'visually-hidden' }, t('live.title')),
-    fixtures.length > 0 ? stage.element : el('p', {}, t('live.noFixtures')),
+  const element = el('div', { className: 'stack' },
+    el('h2', { className: 'visually-hidden' }, t('nav.live')),
+    fixtures.length > 0 ? stage.element : el('p', { className: 'empty' }, t('fixtures.none')),
     el('section', {},
-      el('h3', {}, t('live.scenes')),
+      el('h3', {}, t('nav.scenes')),
       scenes.length > 0
         ? el('div', { className: 'scenes' }, ...buttons.values())
-        : el('p', {}, t('live.noScenes'))),
-    el('section', { className: 'panel' }, master.element, speed.element));
+        : el('p', { className: 'empty' }, t('scenes.none'))),
+    el('section', { className: 'panel columns' }, master.element, speed.element));
 
   return {
     element,

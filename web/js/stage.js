@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The stage preview: shows color, brightness and position of all fixtures.
 import { el } from './dom.js';
+import { CAPABILITIES, capabilitiesOf, EMITTERS, hasLight, lastChannel } from './fixture-model.js';
 import { formatNumber, t } from './i18n.js';
-
-// Order of the values in a frame, after the fixture id.
-const ORDER = ['dimmer', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'pan', 'tilt', 'colorWheel',
-  'gobo', 'shutter'];
 
 // Approximate screen colors of the light sources, 0..1.
 const SOURCES = {
@@ -20,7 +17,7 @@ const SOURCES = {
 // Returns the color at full brightness and the brightness, 0..1.
 function mixLight(capabilities, values) {
   const light = [0, 0, 0];
-  const emitters = capabilities.filter((name) => name in SOURCES);
+  const emitters = capabilities.filter((name) => EMITTERS.includes(name));
   // Without colored light sources there is only a lamp, seen as white.
   if (emitters.length === 0) light.fill(1);
   for (const name of emitters) {
@@ -28,8 +25,7 @@ function mixLight(capabilities, values) {
   }
   const peak = Math.max(...light);
   const open = capabilities.includes('shutter') && values.shutter === 0 ? 0 : 1;
-  const hasDimmer = capabilities.includes('dimmer') || emitters.length > 0;
-  const dimmer = hasDimmer ? values.dimmer / 255 : 1;
+  const dimmer = hasLight(capabilities) ? values.dimmer / 255 : 1;
   return {
     color: peak > 0 ? light.map((part) => Math.round(part / peak * 255)) : [0, 0, 0],
     level: Math.min(peak, 1) * dimmer * open,
@@ -37,18 +33,18 @@ function mixLight(capabilities, values) {
 }
 
 function createTile(fixture) {
-  const moves = fixture.capabilities.includes('pan') || fixture.capabilities.includes('tilt');
+  const capabilities = capabilitiesOf(fixture);
+  const moves = capabilities.includes('pan') || capabilities.includes('tilt');
   const lamp = el('div', { className: 'lamp' });
   const field = el('div', { className: moves ? 'field moving' : 'field', ariaHidden: 'true' }, lamp);
   const level = el('span', { className: 'level' });
-  const last = fixture.address + fixture.footprint - 1;
-  const tile = el('li', { title: t('live.channels', { first: fixture.address, last }) }, field,
-    el('span', { className: 'name' }, fixture.name), level);
+  const range = t('fixtures.channels', { first: fixture.address, last: lastChannel(fixture) });
+  const tile = el('li', { title: range }, field, el('span', { className: 'name' }, fixture.name), level);
 
   return {
     tile,
     update(values) {
-      const { color, level: brightness } = mixLight(fixture.capabilities, values);
+      const { color, level: brightness } = mixLight(capabilities, values);
       lamp.style.setProperty('--light', `rgb(${color.join(' ')})`);
       // The eye sees half the light as much brighter than half.
       lamp.style.setProperty('--level', Math.sqrt(brightness).toFixed(3));
@@ -57,7 +53,7 @@ function createTile(fixture) {
         lamp.style.top = `${100 - values.tilt / 65535 * 100}%`;
       }
       let text = `${formatNumber(brightness * 100)} %`;
-      if (fixture.capabilities.includes('colorWheel')) {
+      if (capabilities.includes('colorWheel')) {
         text += ` · ${t('live.colorWheel', { value: values.colorWheel })}`;
       }
       if (level.textContent !== text) level.textContent = text;
@@ -73,7 +69,7 @@ export function createStage(fixtures) {
     element,
     update(frame) {
       for (const [id, ...numbers] of frame.fixtures) {
-        const values = Object.fromEntries(ORDER.map((name, i) => [name, numbers[i]]));
+        const values = Object.fromEntries(CAPABILITIES.map((name, i) => [name, numbers[i]]));
         tiles.get(id)?.update(values);
       }
     },

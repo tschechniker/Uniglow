@@ -5,7 +5,7 @@ const HOLD_MS = 500; // answers to older movements may still arrive
 
 // A labeled slider. onInput is called while it moves. set() shows a value from
 // the server. While someone is moving the slider, that value waits.
-export function createSlider({ label, min, max, step, format, onInput }) {
+export function createSlider({ label, min, max, step = 1, format, onInput }) {
   let holdTimer = 0;
   let waiting = null;
   const output = el('output');

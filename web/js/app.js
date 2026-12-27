@@ -1,100 +1,244 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createSender, LiveEvents, request } from './api.js';
+import { ask } from './controls.js';
 import { language, setLanguage, t } from './i18n.js';
 import { savePreference } from './storage.js';
+import { createAudioView } from './views/audio.js';
+import { createDmxView } from './views/dmx.js';
+import { createFixtureEditor, createFixtureList } from './views/fixtures.js';
 import { createLiveView } from './views/live.js';
+import { createSceneEditor, createSceneList } from './views/scenes.js';
 
-const page = {
-  body: document.body,
-  view: document.getElementById('view'),
-  connection: document.getElementById('connection'),
-  lost: document.getElementById('lost'),
-  language: document.getElementById('language'),
-  theme: document.getElementById('theme'),
-  blackout: document.getElementById('blackout'),
+const MESSAGE_MS = 5000;
+const page = Object.fromEntries(
+  ['view', 'connection', 'lost', 'language', 'theme', 'blackout', 'navigation', 'message']
+    .map((id) => [id, document.getElementById(id)]));
+
+// Each view returns its element and, if needed, showState(), showFrame(),
+// isDirty() and destroy().
+const views = {
+  live: createLiveView,
+  scenes: (context, id) => (id ? createSceneEditor(context, id) : createSceneList(context)),
+  fixtures: (context, id) => (id ? createFixtureEditor(context, id) : createFixtureList(context)),
+  audio: createAudioView,
+  dmx: createDmxView,
 };
 
 let connection = 'connecting';
-let state = null;
-let show = null; // scenes and fixtures
 let view = null;
+let route = null; // the address of the visible view
+let opening = 0; // counts attempts, so that only the latest one is shown
+let loadedRevisions = '';
+let saving = 0; // own edits in progress
+let messageTimer = 0;
 
-const sender = createSender(
-  (change) => request('PATCH', 'api/state', change).then(showState),
-  (error) => {
-    showProblem(error);
-    if (state) showState(state);
+// What the views may use.
+const app = {
+  state: null,
+  scenes: [],
+  fixtures: [],
+  change: createSender((change) => request('PATCH', 'api/state', change).then(showState), showError),
+  showState,
+  showError,
+  navigate(hash) {
+    if (location.hash === hash) openView();
+    else location.hash = hash;
   },
-);
+  // Sends an edit. Returns the answer, or null after showing the problem.
+  async save(method, path, body) {
+    ++saving;
+    try {
+      const result = await request(method, path, body);
+      showMessage(t(method === 'DELETE' ? 'form.deleted' : 'form.saved'));
+      await loadShow();
+      return result;
+    } catch (error) {
+      if (error.code === 'conflict') await resolveConflict();
+      else showError(error);
+      return null;
+    } finally {
+      --saving;
+    }
+  },
+};
 
-function showProblem(error) {
-  const known = t(`error.${error.code}`);
-  page.lost.textContent = known === `error.${error.code}` ? t('error.unknown', { code: error.code }) : known;
-  page.lost.hidden = false;
-  clearTimeout(showProblem.timer);
-  showProblem.timer = setTimeout(showConnection, 4000);
+// --- Messages and connection ---
+
+function showMessage(text, isError = false) {
+  page.message.textContent = text;
+  page.message.classList.toggle('error', isError);
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { page.message.textContent = ''; }, MESSAGE_MS);
+}
+
+function showError(error) {
+  const key = `error.${error.code}`;
+  const text = t(key);
+  showMessage(text === key ? t('error.unknown', { code: error.code ?? error.message }) : text, true);
+  if (app.state) showState(app.state); // controls return to the real values
 }
 
 function showConnection() {
   const online = connection === 'on';
-  clearTimeout(showProblem.timer);
-  page.body.classList.toggle('offline', !online);
+  document.body.classList.toggle('offline', !online);
   page.connection.textContent = t(`connection.${connection === 'lost' ? 'off' : connection}`);
   page.lost.textContent = t('connection.lost');
   page.lost.hidden = connection !== 'lost';
   // Nothing may look as if it still worked.
   page.view.inert = !online;
+  page.navigation.inert = !online;
   page.blackout.disabled = !online;
 }
 
-function showState(newState) {
-  if (state && newState.revision < state.revision) return; // an old answer
-  state = newState;
+// --- State and show ---
+
+function showState(state) {
+  if (app.state && state.revision < app.state.revision) return; // an old answer
+  app.state = state;
   page.blackout.setAttribute('aria-pressed', state.blackout);
   page.blackout.textContent = t(state.blackout ? 'blackout.on' : 'blackout.off');
-  page.body.classList.toggle('blackout', state.blackout);
-  view?.showState(state);
+  view?.showState?.(state);
 }
 
-function render() {
-  page.language.textContent = language() === 'de' ? 'EN' : 'DE';
+async function loadShow() {
+  const [scenes, fixtures, state] = await Promise.all(
+    ['api/scenes', 'api/fixtures', 'api/state'].map((path) => request('GET', path)));
+  app.scenes = scenes;
+  app.fixtures = fixtures;
+  loadedRevisions = JSON.stringify(state.revisions);
+  showState(state);
+}
+
+// Someone, maybe in another browser, has edited the show.
+async function followEdits() {
+  if (connection !== 'on' || saving > 0 || JSON.stringify(app.state.revisions) === loadedRevisions) return;
+  loadedRevisions = JSON.stringify(app.state.revisions);
+  await loadShow();
+  await refreshView();
+}
+
+async function resolveConflict() {
+  const reload = await ask({
+    title: t('conflict.title'), text: t('conflict.text'), action: t('conflict.reload'),
+  });
+  if (!reload) return;
+  await loadShow();
+  await openView();
+}
+
+// --- Views ---
+
+const isDirty = () => Boolean(view?.isDirty?.());
+
+function parseRoute() {
+  const [, name, id] = location.hash.split('/');
+  if (!Object.hasOwn(views, name ?? '')) return { name: 'live', id: undefined };
+  return { name, id: id || undefined };
+}
+
+// Shows new data, but never at the cost of unsaved input.
+async function refreshView() {
+  if (!isDirty()) await openView(true);
+}
+
+async function openView(isRefresh = false) {
+  const attempt = ++opening;
+  const { name, id } = parseRoute();
+  let next;
+  try {
+    next = await views[name](app, id);
+  } catch (error) {
+    if (attempt !== opening) return;
+    showError(error);
+    if (id) location.replace(`#/${name}`);
+    return;
+  }
+  if (attempt !== opening || (isRefresh && isDirty())) {
+    next.destroy?.();
+    return;
+  }
+  view?.destroy?.();
+  view = next;
+  const isNewPlace = route !== location.hash;
+  route = location.hash;
+  page.view.replaceChildren(view.element);
+  if (app.state) view.showState?.(app.state);
+  for (const link of page.navigation.querySelectorAll('a')) {
+    if (link.hash === `#/${name}`) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  document.title = `${t(`nav.${name}`)} · Uniglow`;
+  if (isNewPlace) {
+    scrollTo(0, 0);
+    page.view.focus({ preventScroll: true });
+  }
+}
+
+const mayDiscard = async () => !isDirty() || ask({
+  title: t('discard.title'), text: t('discard.text'), action: t('discard.action'), danger: true,
+});
+
+addEventListener('hashchange', async () => {
+  if (location.hash === route) return;
+  const target = location.hash;
+  if (isDirty()) {
+    history.replaceState(null, '', route || '#/live');
+    if (!await mayDiscard()) return;
+    view = { ...view, isDirty: () => false };
+    history.replaceState(null, '', target);
+  }
+  await openView();
+});
+addEventListener('beforeunload', (event) => {
+  if (isDirty()) event.preventDefault();
+});
+
+// --- Start ---
+
+function showTexts() {
+  const isGerman = language() === 'de';
+  page.language.textContent = isGerman ? 'EN' : 'DE';
   page.language.ariaLabel = page.language.title = t('language.switch');
   page.theme.ariaLabel = page.theme.title = t('theme.switch');
-  page.blackout.textContent = t(state?.blackout ? 'blackout.on' : 'blackout.off');
+  page.blackout.textContent = t(app.state?.blackout ? 'blackout.on' : 'blackout.off');
+  page.navigation.ariaLabel = t('nav.label');
+  for (const text of page.navigation.querySelectorAll('[data-text]')) {
+    text.textContent = t(text.dataset.text);
+  }
   showConnection();
-  if (!show) return;
-  view = createLiveView({ ...show, change: (change) => sender.push(change) });
-  page.view.replaceChildren(view.element);
-  if (state) view.showState(state);
 }
 
-const events = new LiveEvents();
+const events = new LiveEvents('api/events', ['state', 'frame']);
 
 events.addEventListener('connected', async () => {
-  state = null; // the program may have been restarted
+  app.state = null; // the program may have been restarted
   try {
-    const [scenes, fixtures] = await Promise.all([
-      request('GET', 'api/scenes'), request('GET', 'api/fixtures')]);
-    show = { scenes, fixtures };
+    await loadShow();
   } catch {
     return; // the events report the lost connection
   }
   connection = 'on';
-  render();
+  showConnection();
+  await refreshView();
 });
 events.addEventListener('lost', () => {
   connection = 'lost';
   showConnection();
 });
-events.addEventListener('state', ({ detail }) => showState(detail));
-events.addEventListener('frame', ({ detail }) => view?.showFrame(detail));
+events.addEventListener('state', ({ detail }) => {
+  showState(detail);
+  followEdits().catch(showError);
+});
+events.addEventListener('frame', ({ detail }) => view?.showFrame?.(detail));
 
 page.blackout.addEventListener('click', () => {
-  if (state) sender.push({ blackout: !state.blackout });
+  if (app.state) app.change({ blackout: !app.state.blackout });
 });
-page.language.addEventListener('click', () => {
+page.language.addEventListener('click', async () => {
+  if (!await mayDiscard()) return;
   setLanguage(language() === 'de' ? 'en' : 'de');
-  render();
+  showTexts();
+  if (connection === 'on') await openView();
 });
 page.theme.addEventListener('click', () => {
   const root = document.documentElement;
@@ -102,5 +246,5 @@ page.theme.addEventListener('click', () => {
   savePreference('theme', root.dataset.theme);
 });
 
-render();
+showTexts();
 events.start();

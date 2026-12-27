@@ -16,13 +16,21 @@
     <p id="connection" role="status"></p>
     <button id="language" type="button" class="quiet"></button>
     <button id="theme" type="button" class="quiet">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path class="fill" d="M12 4a8 8 0 0 1 0 16z"/></svg>
     </button>
   </header>
   <div id="lost" role="alert" hidden></div>
   <main id="view" tabindex="-1"></main>
+  <div id="message" role="status"></div>
   <footer>
     <button id="blackout" type="button" aria-pressed="false"></button>
+    <nav id="navigation">
+      <a href="#/live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9zM9 8 4 20h16L15 8"/></svg><span data-text="nav.live"></span></a>
+      <a href="#/scenes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span data-text="nav.scenes"></span></a>
+      <a href="#/fixtures"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18M12 4v4M7 8h10v8H7zM9 20h6M10 16v4M14 16v4"/></svg><span data-text="nav.fixtures"></span></a>
+      <a href="#/audio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg><span data-text="nav.audio"></span></a>
+      <a href="#/dmx"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9M9 20V4M14 20v-8M19 20V7"/></svg><span data-text="nav.dmx"></span></a>
+    </nav>
   </footer>
   <noscript>Uniglow needs JavaScript.</noscript>
 </body>
