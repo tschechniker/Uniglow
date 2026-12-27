@@ -311,6 +311,7 @@ dialog p { margin: .75rem 0 1.25rem; }
 /* Audio */
 .simulation { border: 2px dashed var(--accent); }
 .tempo { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; min-height: 2.5rem; }
+.tempo a.badge { margin-left: auto; min-height: 2rem; display: inline-flex; align-items: center; text-decoration: none; }
 .tempo strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
 .beat { width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--accent); scale: .5; }
 .beat.hit { animation: beat .25s ease-out; }

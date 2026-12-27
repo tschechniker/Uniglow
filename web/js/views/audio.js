@@ -4,6 +4,7 @@ import { checkbox, field, numberInput, saveButton } from '../controls.js';
 import { el } from '../dom.js';
 import { formatNumber, t } from '../i18n.js';
 import { createSlider } from '../slider.js';
+import { createTempo } from '../tempo.js';
 
 function createMeter(name) {
   const bar = el('div', { className: 'meter', ariaHidden: 'true' });
@@ -44,10 +45,8 @@ export async function createAudioView(app) {
   // --- Display ---
 
   const meters = Object.fromEntries(['level', 'bass', 'mid', 'treble'].map((name) => [name, createMeter(name)]));
-  const beat = el('span', { className: 'beat', ariaHidden: 'true' });
-  const tempo = el('strong');
   const details = el('span', { className: 'muted' });
-  let beats = null;
+  const tempo = createTempo(details);
 
   // --- Rules ---
 
@@ -87,7 +86,7 @@ export async function createAudioView(app) {
       silence),
     el('section', { className: 'panel' },
       el('h3', {}, t('audio.analysis')),
-      el('p', { className: 'tempo' }, beat, tempo, details),
+      tempo.element,
       ...Object.values(meters).map((meter) => meter.element)),
     el('section', { className: 'panel' },
       el('h3', {}, t('audio.rules')),
@@ -125,13 +124,7 @@ export async function createAudioView(app) {
     },
     showFrame({ audio, speed }) {
       for (const [name, meter] of Object.entries(meters)) meter.set(audio[name]);
-      if (beats !== null && audio.beats !== beats) {
-        beat.classList.remove('hit');
-        void beat.offsetWidth; // restarts the animation
-        beat.classList.add('hit');
-      }
-      beats = audio.beats;
-      tempo.textContent = audio.silence ? t('audio.isSilent') : `${formatNumber(audio.bpm)} BPM`;
+      tempo.update(audio);
       details.textContent = t('audio.details', {
         confidence: formatNumber(audio.confidence * 100), beats: audio.beats, speed: formatNumber(speed, 2),
       });

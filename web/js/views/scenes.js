@@ -9,6 +9,10 @@ import { formatNumber, t } from '../i18n.js';
 import { createSlider } from '../slider.js';
 
 const USUAL_MAX_SPEED = 2; // cycles per second
+const EXAMPLE_BPM = 120;
+const FADE_BEATS = [1, 2, 4, 8, 16];
+const COLOR_BEATS = [1, 2, 4, 8, 16];
+const CYCLE_BEATS = [1, 2, 4, 8, 16, 32, 64];
 const letter = (index) => String.fromCharCode(65 + index);
 const percentText = (value) => `${formatNumber(value)} %`;
 
@@ -17,8 +21,9 @@ export function createSceneList(app) {
     const active = el('span', { className: 'badge' }, t('scenes.active'));
     const link = el('a', { href: `#/scenes/${scene.id}`, className: 'item' },
       el('strong', {}, scene.name),
-      el('span', {}, t('scenes.summary', {
-        fixtures: scene.fixtures.length, fade: formatNumber(scene.fadeMs / 1000, 1),
+      el('span', {}, t(scene.fadeBeats > 0 ? 'scenes.summaryBeats' : 'scenes.summary', {
+        fixtures: scene.fixtures.length,
+        fade: scene.fadeBeats || formatNumber(scene.fadeMs / 1000, 1),
       })),
       active);
     return [scene.id, { link, active }];
@@ -41,9 +46,10 @@ function newScene(app) {
   return {
     name: '',
     fadeMs: 2000,
+    fadeBeats: 4,
     followsTempo: true,
     changesOnBeats: true,
-    gradients: [{ colors: ['#ff8400', '#ff1800'], cyclesPerSecond: 0.1 }],
+    gradients: [{ colors: ['#ff8400', '#ff1800'], cyclesPerSecond: 0.1, beatsPerColor: 4 }],
     movements: [],
     fixtures: app.fixtures.map((fixture) => ({
       ...newAssignment(fixture),
@@ -72,8 +78,17 @@ function fractionSlider(label, value, onInput) {
   return slider.element;
 }
 
-// Speed and direction of an effect.
-function speedControls(effect, changed) {
+// Chooses a number of beats, or 0 for a time that does not follow the music.
+function beatSelect(label, choices, value, freeText, onChange) {
+  const beats = [...new Set([...choices, value])].filter((n) => n > 0).sort((a, b) => a - b);
+  const options = beats.map((n) => [n, t(n === 1 ? 'scenes.oneBeat' : 'scenes.beats', {
+    beats: n, seconds: formatNumber(n * 60 / EXAMPLE_BPM, 1), bpm: EXAMPLE_BPM,
+  })]);
+  return field(label, select([[0, freeText], ...options], value, (text) => onChange(Number(text))));
+}
+
+// Tempo and direction of an effect. beats describes how it follows the music.
+function speedControls(effect, beats, changed) {
   const size = Math.abs(effect.cyclesPerSecond);
   let speed = size;
   let backwards = effect.cyclesPerSecond < 0;
@@ -92,7 +107,19 @@ function speedControls(effect, changed) {
     onInput: (value) => { speed = value; apply(); },
   });
   slider.set(size);
-  return [slider.element, checkbox(t('scenes.backwards'), backwards, (checked) => {
+  const showSlider = () => { slider.element.hidden = effect[beats.key] > 0; };
+  showSlider();
+  const choice = beatSelect(t(beats.label), beats.choices, effect[beats.key], t('scenes.free'), (value) => {
+    effect[beats.key] = value;
+    // The direction is the sign of the speed, so a stopped effect needs one.
+    if (value > 0 && speed === 0) {
+      speed = 0.1;
+      slider.set(speed);
+    }
+    showSlider();
+    apply();
+  });
+  return [choice, slider.element, checkbox(t('scenes.backwards'), backwards, (checked) => {
     backwards = checked;
     apply();
   })];
@@ -166,7 +193,10 @@ export async function createSceneEditor(app, id) {
     remove.disabled = gradient.colors.length <= 1;
     showStrip();
     return effectCard(title, () => removeEffect('gradients', 'gradient', index),
-      strip, el('div', { className: 'colors' }, ...colors, add, remove), ...speedControls(gradient, changed));
+      strip, el('div', { className: 'colors' }, ...colors, add, remove), 
+      ...speedControls(gradient, {
+        key: 'beatsPerColor', label: 'scenes.beatsPerColor', choices: COLOR_BEATS,
+      }, changed));
   }
 
   function movementCard(movement, index) {
@@ -179,7 +209,9 @@ export async function createSceneEditor(app, id) {
       el('div', { className: 'columns' },
         part('center', 0, 'scenes.centerPan'), part('center', 1, 'scenes.centerTilt'),
         part('radius', 0, 'scenes.radiusPan'), part('radius', 1, 'scenes.radiusTilt')),
-      ...speedControls(movement, changed));
+      ...speedControls(movement, {
+        key: 'beatsPerCycle', label: 'scenes.beatsPerCycle', choices: CYCLE_BEATS,
+      }, changed));
   }
 
   const gradients = el('section', { className: 'panel' });
@@ -197,10 +229,10 @@ export async function createSceneEditor(app, id) {
       return [el('h3', {}, title), ...scene[list].map(createCard), add];
     };
     gradients.replaceChildren(...section(t('scenes.gradients'), 'gradients', gradientCard,
-      gradientLimits, () => ({ colors: ['#ffffff', '#0020ff'], cyclesPerSecond: 0.1 })),
+      gradientLimits, () => ({ colors: ['#ffffff', '#0020ff'], cyclesPerSecond: 0.1, beatsPerColor: 4 })),
     el('small', {}, t('scenes.flashHint')));
     movements.replaceChildren(...section(t('scenes.movements'), 'movements', movementCard,
-      movementLimits, () => ({ center: [0.5, 0.5], radius: [0.15, 0.1], cyclesPerSecond: 0.1 })));
+      movementLimits, () => ({ center: [0.5, 0.5], radius: [0.15, 0.1], cyclesPerSecond: 0.1, beatsPerCycle: 16 })));
   }
 
   // --- Fixtures ---
@@ -336,6 +368,24 @@ export async function createSceneEditor(app, id) {
     app.navigate('#/scenes');
   }
 
+  const fadeInput = numberInput({
+    value: scene.fadeMs / 1000,
+    min: 0,
+    max: 60,
+    step: 0.1,
+    onChange: (seconds) => { scene.fadeMs = Math.round(seconds * 1000); changed(); },
+  });
+  const fadeTime = field(t('scenes.fadeSeconds'), fadeInput);
+  function showFadeTime() {
+    fadeTime.hidden = scene.fadeBeats > 0;
+    // A hidden invalid number must not block saving.
+    if (fadeTime.hidden && !Number.isFinite(scene.fadeMs)) {
+      scene.fadeMs = 2000;
+      fadeInput.value = 2;
+    }
+  }
+  showFadeTime();
+
   const activate = button(t('scenes.activate'), () => app.change({ scene: sceneId }));
   const bar = editorBar({
     title: isNew ? t('scenes.new') : loaded.name, back: '#/scenes', onSave: save,
@@ -346,13 +396,12 @@ export async function createSceneEditor(app, id) {
       button(t('scenes.duplicate'), duplicate), button(t('form.delete'), remove, 'danger'))]),
     el('section', { className: 'panel' },
       field(t('form.name'), nameInput(scene.name, (name) => { scene.name = name; changed(); })),
-      field(t('scenes.fade'), numberInput({
-        value: scene.fadeMs / 1000,
-        min: 0,
-        max: 60,
-        step: 0.1,
-        onChange: (seconds) => { scene.fadeMs = Math.round(seconds * 1000); changed(); },
-      })),
+      beatSelect(t('scenes.fade'), FADE_BEATS, scene.fadeBeats, t('scenes.inSeconds'), (beats) => {
+        scene.fadeBeats = beats;
+        showFadeTime();
+        changed();
+      }),
+      fadeTime,
       checkbox(t('scenes.followsTempo'), scene.followsTempo, (checked) => {
         scene.followsTempo = checked;
         changed();
