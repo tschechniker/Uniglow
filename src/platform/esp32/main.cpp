@@ -13,13 +13,14 @@
 #include "nvs_flash.h"
 #include "platform/esp32/access_point.h"
 #include "platform/esp32/esp_clock.h"
+#include "platform/esp32/nvs_storage.h"
 #include "platform/sockets/dns_responder.h"
 #include "platform/sockets/web_files.h"
 #include "platform/sockets/web_server.h"
 #include "uniglow/controller.h"
 #include "uniglow/version.h"
 
-#ifndef CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
+#if !defined(CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY) || !defined(CONFIG_SPIRAM_XIP_FROM_PSRAM)
 #error "Uniglow needs PSRAM. Delete the outdated sdkconfig.<environment> and build again."
 #endif
 
@@ -33,6 +34,7 @@ constexpr BaseType_t kRenderCore = 1;
 constexpr UBaseType_t kRenderPriority = 15;
 constexpr uint32_t kRenderStackBytes = 8192;
 constexpr uint32_t kFrameMs = 25;  // 40 frames per second
+constexpr uint32_t kLiveSaveQuietMs = 10000;  // spares the flash
 constexpr BaseType_t kServerCore = 0;
 constexpr UBaseType_t kServerPriority = 5;
 constexpr UBaseType_t kMonitorPriority = 1;
@@ -46,6 +48,7 @@ constexpr uniglow::ServerLimits kServerLimits{12, 6, 2048, 1, true};
 const uniglow::EspClock espClock;
 
 std::atomic<uint32_t> longestFrameUs{0};
+std::atomic<uint32_t> longestDelayUs{0};  // of the start of a frame
 std::atomic<uint32_t> lateFrames{0};
 
 uniglow::Controller& controller() {
@@ -56,9 +59,15 @@ uniglow::Controller& controller() {
 
 // There is no DMX output yet, so the frames are only shown in the browser.
 void renderTask(void*) {
+  controller().renderFrame(espClock.nowMs());
+  ESP_LOGI(kTag, "First frame %" PRIu32 " ms after the start", esp_log_timestamp());
   TickType_t wakeTime = xTaskGetTickCount();
+  vTaskDelayUntil(&wakeTime, pdMS_TO_TICKS(kFrameMs));
+  int64_t expected = esp_timer_get_time();
   for (;;) {
     const int64_t start = esp_timer_get_time();
+    if (start - expected > longestDelayUs) longestDelayUs = static_cast<uint32_t>(start - expected);
+    expected = start + kFrameMs * 1000;
     controller().renderFrame(espClock.nowMs());
     const auto duration = static_cast<uint32_t>(esp_timer_get_time() - start);
     if (duration > longestFrameUs) longestFrameUs = duration;
@@ -74,16 +83,28 @@ void monitorTask(void*) {
     constexpr uint32_t kCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
     ESP_LOGI(kTag,
              "heap: %u free, %u lowest, %u largest block; PSRAM: %u free; frames: longest %" PRIu32
-             " us, %" PRIu32 " late",
+             " us, longest delay %" PRIu32 " us, %" PRIu32 " late",
              static_cast<unsigned>(heap_caps_get_free_size(kCaps)),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(kCaps)),
              static_cast<unsigned>(heap_caps_get_largest_free_block(kCaps)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
-             longestFrameUs.load(), lateFrames.load());
+             longestFrameUs.load(), longestDelayUs.load(), lateFrames.load());
   }
 }
 
-bool openFlashStorage() {
+// Before the light starts, so that it continues with the last scene. Without a
+// storage, the sample show runs and the web interface says that nothing is saved.
+void loadShow() {
+  static uniglow::NvsStorage storage;
+  if (!storage.open()) {
+    controller().setStorageUnreadable();
+  } else if (!controller().open(storage, {0, kLiveSaveQuietMs})) {
+    ESP_LOGE(kTag, "The show cannot be loaded, nothing will be saved");
+  }
+}
+
+// For Wi-Fi. The show has its own partition.
+bool openRadioSettings() {
   esp_err_t error = nvs_flash_init();
   if (error == ESP_ERR_NVS_NO_FREE_PAGES || error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
     ESP_LOGW(kTag, "The settings are damaged and will be reset");
@@ -122,7 +143,7 @@ bool openFlashStorage() {
 // Becomes the server task, which saves a stack.
 extern "C" void app_main() {
   ESP_LOGI(kTag, "Uniglow %s", uniglow::version());
-  controller();
+  loadShow();
   // The light must not depend on anything that follows.
   if (xTaskCreatePinnedToCore(renderTask, "render", kRenderStackBytes, nullptr, kRenderPriority,
                               nullptr, kRenderCore) != pdPASS ||
@@ -130,7 +151,7 @@ extern "C" void app_main() {
                               kMonitorPriority, nullptr, kServerCore) != pdPASS) {
     ESP_LOGE(kTag, "Not enough memory for the tasks");
   }
-  openFlashStorage();  // Wi-Fi keeps its radio calibration there
+  openRadioSettings();  // the radio calibration
   static uniglow::AccessPoint accessPoint;
   if (!accessPoint.start()) ESP_LOGE(kTag, "No Wi-Fi");
   vTaskPrioritySet(nullptr, kServerPriority);
