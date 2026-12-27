@@ -2,6 +2,7 @@
 idf_component_register(
     SRCS "platform/esp32/access_point.cpp"
          "platform/esp32/main.cpp"
+         "platform/sockets/dns_responder.cpp"
          "platform/sockets/web_files.cpp"
          "platform/sockets/web_server.cpp"
     INCLUDE_DIRS "." "${CMAKE_BINARY_DIR}/generated"

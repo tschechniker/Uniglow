@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "platform/sockets/dns_responder.h"
 #include "platform/sockets/web_files.h"
 #include "uniglow/api.h"
 #include "uniglow/engine.h"
@@ -46,6 +47,9 @@ class WebServer {
 
   // Must be set before run().
   void setHostPolicy(const HostPolicy& policy) { hosts_ = policy; }
+
+  // Also answers DNS queries in run(), which saves a thread.
+  void setDns(const DnsResponder* dns) { dns_ = dns; }
 
   // Serves requests until stop is set by a signal handler.
   void run(const volatile std::sig_atomic_t& stop);
@@ -89,6 +93,7 @@ class WebServer {
   const ServerLimits limits_;
   Api api_;
   HostPolicy hosts_{0};
+  const DnsResponder* dns_ = nullptr;
   int listener_ = -1;
   uint16_t port_ = 0;
   uint32_t acceptAgainAt_ = 0;

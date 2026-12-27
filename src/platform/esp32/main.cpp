@@ -12,6 +12,7 @@
 #include "nvs_flash.h"
 #include "platform/esp32/access_point.h"
 #include "platform/esp32/esp_clock.h"
+#include "platform/sockets/dns_responder.h"
 #include "platform/sockets/web_files.h"
 #include "platform/sockets/web_server.h"
 #include "uniglow/controller.h"
@@ -91,6 +92,12 @@ bool openFlashStorage() {
   static uniglow::WebServer server(controller(), files, espClock, kServerLimits);
   static uniglow::HostPolicy hosts(80, false);
   static const volatile std::sig_atomic_t never = 0;
+  static uniglow::DnsResponder dns;
+  if (dns.open(uniglow::AccessPoint::kAddress, 53)) {
+    server.setDns(&dns);
+  } else {
+    ESP_LOGE(kTag, "No DNS, the name uniglow does not work");
+  }
   std::string problem;
   if (!hosts.allow(uniglow::AccessPoint::kAddress) || !hosts.allow("uniglow") ||
       !server.open(uniglow::AccessPoint::kAddress, 80, problem)) {

@@ -165,7 +165,7 @@ bool WebServer::open(const std::string& address, uint16_t port, std::string& pro
 
 void WebServer::run(const volatile std::sig_atomic_t& stop) {
   std::vector<pollfd> polled;
-  polled.reserve(limits_.connections + 1);
+  polled.reserve(limits_.connections + 2);
   uint32_t nextEvents = clock_.nowMs();
   while (!stop) {
     polled.clear();
@@ -178,6 +178,7 @@ void WebServer::run(const volatile std::sig_atomic_t& stop) {
       const int events = (reads ? POLLIN : 0) | (connection->isWriting() ? POLLOUT : 0);
       polled.push_back({connection->fd, static_cast<short>(events), 0});
     }
+    if (dns_) polled.push_back({dns_->socket(), POLLIN, 0});
 
     uint32_t timeout = kIdleWakeUpMs;
     if (eventConnections() > 0) {
@@ -188,6 +189,7 @@ void WebServer::run(const volatile std::sig_atomic_t& stop) {
       continue;
     }
 
+    if (dns_ && polled.back().revents != 0) dns_->answerQueries();
     const uint32_t now = clock_.nowMs();
     for (size_t i = 0; i < connections_.size(); ++i) {
       serve(*connections_[i], polled[i + 1].revents, now);
