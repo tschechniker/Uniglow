@@ -4,25 +4,18 @@
 #include <string>
 #include <string_view>
 
+#include "platform/sockets/web_files.h"
+
 namespace uniglow {
 
-struct StaticFile {
-  std::string_view contentType;
-  std::string content;
-  bool isCompressed = false;  // with gzip
-};
-
-// Finds the files of the web interface. Without a directory, these are the
-// files that were built into the program.
-class StaticFiles {
+// Without a directory, these are the files that were built into the program.
+class StaticFiles : public WebFiles {
  public:
   // Reads files from this directory on every request, so that changes are
   // visible after reloading the page. Returns false if it does not exist.
   bool useDirectory(const std::string& directory);
 
-  // The path is the raw path of a request. Returns false for everything that
-  // is not a file of the web interface.
-  bool find(std::string_view path, StaticFile& file) const;
+  bool find(std::string_view path, StaticFile& file) const override;
 
  private:
   std::string root_;  // resolved, without a trailing slash; empty: built-in files

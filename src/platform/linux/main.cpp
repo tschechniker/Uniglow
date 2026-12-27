@@ -10,7 +10,8 @@
 #include "platform/linux/render_thread.h"
 #include "platform/linux/simulated_dmx_output.h"
 #include "platform/linux/static_files.h"
-#include "platform/linux/web_server.h"
+#include "platform/linux/steady_clock.h"
+#include "platform/sockets/web_server.h"
 #include "uniglow/version.h"
 
 namespace {
@@ -39,7 +40,8 @@ int serve(const uniglow::Options& options) {
   const auto controller = std::make_unique<uniglow::Controller>();
   if (!controller->open(storage)) return fail("cannot load the show from " + data);
 
-  const auto server = std::make_unique<uniglow::WebServer>(*controller, files);
+  const uniglow::SteadyClock clock;
+  const auto server = std::make_unique<uniglow::WebServer>(*controller, files, clock);
   if (!server->open(options.listenAddress, options.port, problem)) return fail(problem);
 
   const bool isLocal = options.listenAddress.compare(0, 4, "127.") == 0;
