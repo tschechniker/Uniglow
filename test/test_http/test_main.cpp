@@ -150,6 +150,19 @@ static void test_only_known_hosts_are_accepted() {
   TEST_ASSERT_FALSE(accepts(policy, "evil.example:8080"));
 }
 
+static void test_localhost_can_be_refused() {
+  HostPolicy policy(80, false);
+  TEST_ASSERT_TRUE(policy.allow("192.168.4.1"));
+  TEST_ASSERT_TRUE(policy.allow("uniglow"));
+  for (const char* host : {"192.168.4.1", "192.168.4.1:80", "uniglow", "UNIGLOW:80"}) {
+    TEST_ASSERT_TRUE_MESSAGE(accepts(policy, host), host);
+  }
+  for (const char* host : {"localhost", "127.0.0.1", "[::1]", "192.168.4.2", "uniglow.lan",
+                           "uniglow:81", "captive.apple.com"}) {
+    TEST_ASSERT_FALSE_MESSAGE(accepts(policy, host), host);
+  }
+}
+
 static void test_origin_must_match_the_host() {
   const HostPolicy policy(8080);
   TEST_ASSERT_TRUE(accepts(policy, "localhost:8080", "http://localhost:8080"));
@@ -187,6 +200,7 @@ int main() {
   RUN_TEST(test_rejects_broken_and_ambiguous_headers);
   RUN_TEST(test_limits_the_size);
   RUN_TEST(test_only_known_hosts_are_accepted);
+  RUN_TEST(test_localhost_can_be_refused);
   RUN_TEST(test_origin_must_match_the_host);
   RUN_TEST(test_ipv4_addresses);
   RUN_TEST(test_json_content_type);

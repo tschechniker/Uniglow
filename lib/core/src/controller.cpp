@@ -346,7 +346,7 @@ bool Controller::open(Storage& storage) {
   const bool noFixtures = storage.list(StorageKind::Fixture, ids.data(), 1, fixtures) && fixtures == 0;
   const bool noScenes = storage.list(StorageKind::Scene, ids.data(), 1, scenes) && scenes == 0;
   const ReadResult settings =
-      storage.read({StorageKind::Settings}, text_.data(), text_.size(), size);
+      storage.read({StorageKind::Settings}, text_.data(), kMaxJsonBytes, size);
   storage_ = &storage;
   if (!noFixtures || !noScenes || settings != ReadResult::Missing) return loadShow();
 
@@ -370,7 +370,7 @@ bool Controller::open(Storage& storage) {
 template <typename Read>
 bool Controller::loadDocument(StorageKey key, JsonDocument& document, Read read) {
   size_t size = 0;
-  switch (storage_->read(key, text_.data(), text_.size(), size)) {
+  switch (storage_->read(key, text_.data(), kMaxJsonBytes, size)) {
     case ReadResult::Missing:
       return true;
     case ReadResult::Failed:

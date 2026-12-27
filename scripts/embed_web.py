@@ -33,7 +33,7 @@ def collect(directory):
             raise EmbedError(f"{path} is a link")
         if file.is_dir():
             continue
-        # The same rules as in static_files.cpp.
+        # The same rules as in web_files.cpp.
         if file.suffix not in TYPES or not re.fullmatch(r"(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+", path):
             raise EmbedError(f"{path} does not belong to the web interface")
         # Without a time stamp, the same input always gives the same output.

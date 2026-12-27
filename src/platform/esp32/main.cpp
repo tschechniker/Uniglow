@@ -1,58 +1,131 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include <algorithm>
+#include <atomic>
 #include <cinttypes>
+#include <csignal>
+#include <string>
 
-#include "demo_show.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs_flash.h"
+#include "platform/esp32/access_point.h"
+#include "platform/esp32/esp_clock.h"
+#include "platform/sockets/dns_responder.h"
+#include "platform/sockets/web_files.h"
+#include "platform/sockets/web_server.h"
+#include "uniglow/controller.h"
 #include "uniglow/version.h"
 
 namespace {
 
 constexpr char kTag[] = "uniglow";
-constexpr uint32_t kLogEveryNthFrame = 80;  // every two seconds
-constexpr uint32_t kRenderStackBytes = 8192;
+
+// Rendering has core 1 for itself. Wi-Fi, lwIP and the web server use core 0,
+// where the server has the lowest priority of the three.
+constexpr BaseType_t kRenderCore = 1;
 constexpr UBaseType_t kRenderPriority = 15;
-constexpr BaseType_t kRenderCore = 1;  // Wi-Fi will run on core 0
+constexpr uint32_t kRenderStackBytes = 8192;
+constexpr uint32_t kFrameMs = 25;  // 40 frames per second
+constexpr BaseType_t kServerCore = 0;
+constexpr UBaseType_t kServerPriority = 5;
+constexpr UBaseType_t kMonitorPriority = 1;
+constexpr uint32_t kMonitorStackBytes = 3072;
+constexpr uint32_t kMonitorIntervalMs = 10000;
 
-class EspClock : public uniglow::Clock {
- public:
-  uint32_t nowMs() const override { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
-};
+// Matches the available memory and CONFIG_LWIP_MAX_SOCKETS: three browsers
+// with live view and DMX monitor.
+constexpr uniglow::ServerLimits kServerLimits{12, 6, 2048, 1, true};
 
-// There is no DMX output yet. The task computes all frames and logs the state.
-// Logging here is only acceptable until this task sends real DMX frames.
+const uniglow::EspClock espClock;
+
+std::atomic<uint32_t> longestFrameUs{0};
+std::atomic<uint32_t> lateFrames{0};
+
+uniglow::Controller& controller() {
+  static uniglow::Controller instance;
+  return instance;
+}
+
+// There is no DMX output yet, so the frames are only shown in the browser.
 void renderTask(void*) {
-  static uniglow::DemoShow show;
-  const EspClock clock;
-  int64_t longestUs = 0;
   TickType_t wakeTime = xTaskGetTickCount();
-
-  for (uint32_t frame = 0;; ++frame) {
-    const int64_t startUs = esp_timer_get_time();
-    show.update(clock.nowMs());
-    longestUs = std::max(longestUs, esp_timer_get_time() - startUs);
-
-    if (frame % kLogEveryNthFrame == 0) {
-      const uint8_t* dmx = show.engine().universe().data();
-      ESP_LOGI(kTag, "%s: speed %.2f, beat %" PRIu32 ", pan %u, tilt %u, longest frame %" PRId64 " us",
-               show.engine().scene()->name.c_str(), static_cast<double>(show.engine().speed()),
-               show.features().beatCount, static_cast<unsigned>(dmx[0]),
-               static_cast<unsigned>(dmx[2]), longestUs);
-      longestUs = 0;
-    }
-    vTaskDelayUntil(&wakeTime, pdMS_TO_TICKS(uniglow::DemoShow::kFrameMs));
+  for (;;) {
+    const int64_t start = esp_timer_get_time();
+    controller().renderFrame(espClock.nowMs());
+    const auto duration = static_cast<uint32_t>(esp_timer_get_time() - start);
+    if (duration > longestFrameUs) longestFrameUs = duration;
+    // Returns false if the next frame should have started already.
+    if (xTaskDelayUntil(&wakeTime, pdMS_TO_TICKS(kFrameMs)) == pdFALSE) ++lateFrames;
   }
+}
+
+// Logs how much memory and time are left.
+void monitorTask(void*) {
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(kMonitorIntervalMs));
+    constexpr uint32_t kCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    ESP_LOGI(kTag,
+             "heap: %u free, %u lowest, %u largest block; frames: longest %" PRIu32
+             " us, %" PRIu32 " late",
+             static_cast<unsigned>(heap_caps_get_free_size(kCaps)),
+             static_cast<unsigned>(heap_caps_get_minimum_free_size(kCaps)),
+             static_cast<unsigned>(heap_caps_get_largest_free_block(kCaps)),
+             longestFrameUs.load(), lateFrames.load());
+  }
+}
+
+bool openFlashStorage() {
+  esp_err_t error = nvs_flash_init();
+  if (error == ESP_ERR_NVS_NO_FREE_PAGES || error == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    ESP_LOGW(kTag, "The settings are damaged and will be reset");
+    error = nvs_flash_erase();
+    if (error == ESP_OK) error = nvs_flash_init();
+  }
+  if (error != ESP_OK) ESP_LOGE(kTag, "No settings: %s", esp_err_to_name(error));
+  return error == ESP_OK;
+}
+
+[[noreturn]] void serverTask() {
+  static const uniglow::WebFiles files;
+  static uniglow::WebServer server(controller(), files, espClock, kServerLimits);
+  static uniglow::HostPolicy hosts(80, false);
+  static const volatile std::sig_atomic_t never = 0;
+  static uniglow::DnsResponder dns;
+  if (dns.open(uniglow::AccessPoint::kAddress, 53)) {
+    server.setDns(&dns);
+  } else {
+    ESP_LOGE(kTag, "No DNS, the name uniglow does not work");
+  }
+  std::string problem;
+  if (!hosts.allow(uniglow::AccessPoint::kAddress) || !hosts.allow("uniglow") ||
+      !server.open(uniglow::AccessPoint::kAddress, 80, problem)) {
+    ESP_LOGE(kTag, "No web server: %s", problem.c_str());
+  } else {
+    server.setHostPolicy(hosts);
+    server.run(never);
+    ESP_LOGE(kTag, "The web server has stopped");
+  }
+  for (;;) vTaskDelay(portMAX_DELAY);  // the light continues
 }
 
 }  // namespace
 
+// Becomes the server task, which saves a stack.
 extern "C" void app_main() {
   ESP_LOGI(kTag, "Uniglow %s", uniglow::version());
+  controller();
+  // The light must not depend on anything that follows.
   if (xTaskCreatePinnedToCore(renderTask, "render", kRenderStackBytes, nullptr, kRenderPriority,
-                              nullptr, kRenderCore) != pdPASS) {
-    ESP_LOGE(kTag, "Could not start the render task");
+                              nullptr, kRenderCore) != pdPASS ||
+      xTaskCreatePinnedToCore(monitorTask, "monitor", kMonitorStackBytes, nullptr,
+                              kMonitorPriority, nullptr, kServerCore) != pdPASS) {
+    ESP_LOGE(kTag, "Not enough memory for the tasks");
   }
+  openFlashStorage();  // Wi-Fi keeps its radio calibration there
+  static uniglow::AccessPoint accessPoint;
+  if (!accessPoint.start()) ESP_LOGE(kTag, "No Wi-Fi");
+  vTaskPrioritySet(nullptr, kServerPriority);
+  serverTask();
 }

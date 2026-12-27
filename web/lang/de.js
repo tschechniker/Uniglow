@@ -4,6 +4,8 @@ export default {
   'connection.on': 'Verbunden',
   'connection.off': 'Getrennt',
   'connection.lost': 'Keine Verbindung zu Uniglow. Neuer Versuch läuft …',
+  'connection.full': 'Zu viele Browser sind gleichzeitig mit Uniglow verbunden. Schließe einen anderen, dann geht es hier weiter.',
+  'show.unsaved': 'Änderungen an der Show gehen beim Neustart des Geräts verloren.',
   'language.switch': 'Switch to English',
   'theme.switch': 'Zwischen dunkel und hell wechseln',
   'blackout.on': 'Blackout aktiv – Licht wieder an',

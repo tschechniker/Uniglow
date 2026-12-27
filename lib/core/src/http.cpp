@@ -237,7 +237,10 @@ bool HostPolicy::acceptsHost(std::string_view hostAndPort) const {
     host = hostAndPort.substr(0, colon);
   }
   if (port != port_) return false;
-  if (equalsIgnoringCase(host, "localhost") || host == "127.0.0.1" || host == "[::1]") return true;
+  if (localhost_ &&
+      (equalsIgnoringCase(host, "localhost") || host == "127.0.0.1" || host == "[::1]")) {
+    return true;
+  }
   if (anyIpv4_ && isIpv4Address(host)) return true;
   return std::any_of(hosts_.begin(), hosts_.begin() + static_cast<std::ptrdiff_t>(count_),
                      [&](const Host& known) { return equalsIgnoringCase(host, known.view()); });
