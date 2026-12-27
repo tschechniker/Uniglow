@@ -38,6 +38,27 @@ bool Engine::selectScene(size_t index) {
   return true;
 }
 
+void Engine::setScenes(const Scene* scenes, size_t sceneCount, size_t activeScene) {
+  static const Scene kDark;
+  scenes_ = scenes;
+  sceneCount_ = sceneCount;
+  changePending_ = false;
+  if (!active_) return;
+  active_ = activeScene < sceneCount;
+  sceneIndex_ = active_ ? activeScene : 0;
+  if (!active_) mixer_.start(kDark);
+}
+
+void Engine::refreshScene() {
+  if (active_ && scenes_[sceneIndex_].isValid(patch_.size())) mixer_.replace(scenes_[sceneIndex_]);
+}
+
+void Engine::setConfig(const EngineConfig& config) {
+  config_ = config;
+  tempoRule_.setConfig(config.tempoSpeed);
+  beatRule_.setConfig(config.beatScene);
+}
+
 void Engine::selectNextScene() {
   for (size_t step = 1; step < sceneCount_; ++step) {
     if (selectScene((sceneIndex_ + step) % sceneCount_)) return;
@@ -71,6 +92,7 @@ void Engine::update(uint32_t nowMs, const AudioFeatures& features, bool scenesAv
 
   const bool dark = blackout_ || master_ <= 0.0F;
   output_ = mixer_.states();
+  universe_.clear();  // fixtures may have moved to other addresses
   for (size_t i = 0; i < patch_.size(); ++i) {
     FixtureState& state = output_[i];
     if (dark) {

@@ -103,6 +103,16 @@ void SceneMixer::start(const Scene& scene) {
   render();
 }
 
+void SceneMixer::replace(const Scene& scene) {
+  frozen_ = output_;
+  fromFrozen_ = true;
+  current_.replace(scene);
+  hasScene_ = true;
+  fadeMs_ = kReplaceFadeMs;
+  elapsedMs_ = 0;
+  render();
+}
+
 void SceneMixer::advance(uint32_t elapsedMs, float speed, float maxFlashHz) {
   if (isFading()) {
     elapsedMs_ += std::min(elapsedMs, fadeMs_ - elapsedMs_);  // cannot overflow

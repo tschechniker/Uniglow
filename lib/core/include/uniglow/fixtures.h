@@ -92,14 +92,30 @@ struct FixtureProfile {
 
 enum class PatchResult : uint8_t { Ok, InvalidProfile, OutOfRange, Overlap, Full };
 
-// The fixtures of a universe and their addresses.
+// The fixtures of a universe and their addresses. Each fixture keeps its index
+// until it is removed, so that scenes can refer to it.
 class Patch {
  public:
+  static constexpr size_t kNone = static_cast<size_t>(-1);
+
+  // Uses the first free index.
   PatchResult add(const FixtureProfile& profile, DmxAddress address);
 
-  size_t size() const { return count_; }
+  // Adds or replaces the fixture with this index. Changes nothing on failure.
+  PatchResult set(size_t fixture, const FixtureProfile& profile, DmxAddress address);
+  void remove(size_t fixture);
 
-  // The index must be below size().
+  // Checks a fixture without adding it. An existing one at the index is ignored.
+  PatchResult check(size_t fixture, const FixtureProfile& profile, DmxAddress address) const;
+
+  // The first unused index, or kNone.
+  size_t freeIndex() const;
+
+  // One more than the highest used index. There may be gaps below.
+  size_t size() const { return size_; }
+  bool has(size_t fixture) const { return fixture < size_ && entries_[fixture].used; }
+
+  // Only for existing fixtures.
   const FixtureProfile& profile(size_t fixture) const { return entries_[fixture].profile; }
   DmxAddress address(size_t fixture) const { return entries_[fixture].address; }
 
@@ -108,11 +124,12 @@ class Patch {
 
  private:
   struct Entry {
+    bool used = false;
     FixtureProfile profile{};
     DmxAddress address = *DmxAddress::fromNumber(1);
   };
   std::array<Entry, kMaxFixtures> entries_{};
-  size_t count_ = 0;
+  size_t size_ = 0;
 };
 
 }  // namespace uniglow

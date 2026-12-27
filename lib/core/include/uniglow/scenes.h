@@ -54,6 +54,8 @@ class ScenePlayer {
  public:
   // Copies the scene, so that the original may change while this one plays.
   void start(const Scene& scene);
+  // Changes the scene without restarting its effects.
+  void replace(const Scene& scene) { scene_ = scene; }
   void advance(uint32_t elapsedMs, float speed, float maxFlashHz);
   // Fixtures without an assignment get the default state, which is dark.
   void render(FixtureStates& states) const;
@@ -73,6 +75,9 @@ class SceneMixer {
  public:
   // Fades from whatever is visible right now, even during another fade.
   void start(const Scene& scene);
+  // For a scene that was edited while it is active: its effects continue and
+  // the difference fades in quickly.
+  void replace(const Scene& scene);
   void advance(uint32_t elapsedMs, float speed, float maxFlashHz);
 
   const FixtureStates& states() const { return output_; }
@@ -80,6 +85,8 @@ class SceneMixer {
   const Scene& scene() const { return current_.scene(); }
 
  private:
+  static constexpr uint32_t kReplaceFadeMs = 300;
+
   void render();
 
   ScenePlayer current_;

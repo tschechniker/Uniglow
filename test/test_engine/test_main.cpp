@@ -270,6 +270,81 @@ static void test_scene_change_waits_until_scenes_are_available() {
   TEST_ASSERT_EQUAL_size_t(1, engine.sceneIndex());
 }
 
+static void test_removed_scenes() {
+  Fixture f;
+  f.config.beatScene.enabled = false;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(2);
+  engine.update(0, AudioFeatures());
+  engine.update(1000, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0xC0, dimmer(engine));
+
+  // Another scene was removed: the active one continues with a new index.
+  engine.setScenes(f.scenes + 1, 2, 1);
+  engine.update(1025, AudioFeatures());
+  TEST_ASSERT_EQUAL_size_t(1, engine.sceneIndex());
+  TEST_ASSERT_EQUAL_HEX8(0xC0, dimmer(engine));
+  TEST_ASSERT_FALSE(engine.isFading());
+
+  // The active scene was removed: fade out without a jump.
+  engine.setScenes(f.scenes, 0, Engine::kNoScene);
+  engine.update(1050, AudioFeatures());
+  TEST_ASSERT_EQUAL_size_t(Engine::kNoScene, engine.sceneIndex());
+  TEST_ASSERT_UINT8_WITHIN(4, 0xC0, dimmer(engine));
+  engine.update(5000, AudioFeatures());
+  TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
+}
+
+static void test_edited_scene_does_not_jump() {
+  Fixture f;
+  f.scenes[0].changesOnBeats = false;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  uint32_t now = 0;
+  for (; now <= 3000; now += 25) engine.update(now, AudioFeatures());
+  const int before = pan(engine);
+  f.scenes[0].assignments[0].base.set(Capability::Dimmer, 0xF000);
+  engine.refreshScene();
+  engine.update(now, AudioFeatures());
+  TEST_ASSERT_INT_WITHIN(300, before, pan(engine));
+  TEST_ASSERT_UINT8_WITHIN(16, 0x40, dimmer(engine));
+  Engine reference(f.patch, f.scenes, 3, f.config);
+  reference.selectScene(0);
+  for (uint32_t t = 0; t <= 4000; t += 25) reference.update(t, AudioFeatures());
+  for (now += 25; now <= 4000; now += 25) engine.update(now, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0xF0, dimmer(engine));
+  TEST_ASSERT_INT_WITHIN(2, pan(reference), pan(engine));  // the effect was not restarted
+}
+
+static void test_moved_fixture_leaves_no_values_behind() {
+  Fixture f;
+  f.scenes[0].fadeMs = 0;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  engine.selectScene(0);
+  engine.update(0, AudioFeatures());
+  TEST_ASSERT_EQUAL_HEX8(0x40, dimmer(engine));
+  f.patch.set(0, kMovingHead, *DmxAddress::fromNumber(1));
+  engine.update(25, AudioFeatures());
+  TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
+  TEST_ASSERT_EQUAL_HEX8(0x40, engine.universe().get(0));
+}
+
+static void test_config_can_change() {
+  Fixture f;
+  Engine engine(f.patch, f.scenes, 3, f.config);
+  SimulatedFeatures source;
+  engine.selectScene(0);
+  f.config.beatScene.enabled = false;
+  engine.setConfig(f.config);
+  uint32_t now = 0;
+  for (; now < 10000; now += 25) engine.update(now, source.update(now));
+  TEST_ASSERT_EQUAL_size_t(0, engine.sceneIndex());
+  f.config.beatScene.enabled = true;
+  engine.setConfig(f.config);
+  for (; now < 11000; now += 25) engine.update(now, source.update(now));
+  TEST_ASSERT_EQUAL_size_t(1, engine.sceneIndex());
+}
+
 static void test_update_does_not_allocate() {
   Fixture f;
   Engine engine(f.patch, f.scenes, 3, f.config);
@@ -296,6 +371,10 @@ int main() {
   RUN_TEST(test_master_scales_the_brightness_only);
   RUN_TEST(test_blackout_is_immediate_and_keeps_moving);
   RUN_TEST(test_scene_change_waits_until_scenes_are_available);
+  RUN_TEST(test_removed_scenes);
+  RUN_TEST(test_edited_scene_does_not_jump);
+  RUN_TEST(test_moved_fixture_leaves_no_values_behind);
+  RUN_TEST(test_config_can_change);
   RUN_TEST(test_update_does_not_allocate);
   return UNITY_END();
 }

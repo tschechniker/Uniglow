@@ -39,6 +39,16 @@ class Engine {
   Engine(const Patch& patch, const Scene* scenes, size_t sceneCount,
          const EngineConfig& config = {});
 
+  // Replaces the list of scenes. activeScene is the new index of the scene that
+  // is active now, or kNoScene if it was removed. Then the light fades out,
+  // unless another scene is selected.
+  void setScenes(const Scene* scenes, size_t sceneCount, size_t activeScene);
+
+  // Shows changes of the active scene.
+  void refreshScene();
+
+  void setConfig(const EngineConfig& config);
+
   // Fades to a scene. Returns false and changes nothing if it is unknown or
   // invalid. Selecting the active scene again also changes nothing.
   bool selectScene(size_t index);

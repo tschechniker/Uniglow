@@ -48,6 +48,8 @@ class SimulatedFeatures : public FeatureSource {
   // 0 stops the beat. The position within the beat is kept.
   void setBpm(float bpm);
   void setConfidence(float confidence);
+  // Loudness, 0..1. 0 is the same as silence.
+  void setLevel(float level);
   void setSilence(bool silence) { silence_ = silence; }
 
   AudioFeatures update(uint32_t nowMs) override;
@@ -55,6 +57,7 @@ class SimulatedFeatures : public FeatureSource {
  private:
   uint32_t milliBpm_ = 120000;
   float confidence_ = 1.0F;
+  float level_ = 1.0F;
   bool silence_ = false;
   bool started_ = false;
   uint32_t lastMs_ = 0;
