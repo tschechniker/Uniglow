@@ -23,6 +23,14 @@ bool parseNumber(const char* text, unsigned long low, unsigned long high, unsign
 
 }  // namespace
 
+std::string defaultDataDirectory() {
+  const char* data = std::getenv("XDG_DATA_HOME");
+  if (data && data[0] == '/') return std::string(data) + "/uniglow";
+  const char* home = std::getenv("HOME");
+  if (home && home[0] == '/') return std::string(home) + "/.local/share/uniglow";
+  return {};
+}
+
 void printUsage(std::FILE* file) {
   std::fputs(
       "Usage: uniglow [options]\n"
@@ -31,6 +39,8 @@ void printUsage(std::FILE* file) {
       "Runs Uniglow with a web interface. Music and DMX output are simulated.\n"
       "\n"
       "  --port N           port of the web interface (default: 8080, 0: any free port)\n"
+      "  --data DIR         where scenes, fixtures and settings are saved\n"
+      "                     (default: ~/.local/share/uniglow)\n"
       "  --listen ADDRESS   IPv4 address to listen on (default: 127.0.0.1). With 0.0.0.0,\n"
       "                     everyone in the network can control Uniglow without a password\n"
       "  --allow-host NAME  also answer to this host name, can be repeated\n"
@@ -59,7 +69,7 @@ bool parseOptions(int argc, const char* const* argv, Options& options, std::stri
       continue;
     }
     const bool known = name == "--port" || name == "--listen" || name == "--allow-host" ||
-                       name == "--web" || name == "--seconds";
+                       name == "--web" || name == "--data" || name == "--seconds";
     if (!known) {
       problem = "unknown option " + std::string(name);
       return false;
@@ -83,6 +93,9 @@ bool parseOptions(int argc, const char* const* argv, Options& options, std::stri
     } else if (name == "--allow-host") {
       valid = HostPolicy(0).allow(value);
       options.allowedHosts.emplace_back(value);
+    } else if (name == "--data") {
+      valid = value[0] != '\0';
+      options.dataDirectory = value;
     } else {
       valid = value[0] != '\0';
       options.webDirectory = value;

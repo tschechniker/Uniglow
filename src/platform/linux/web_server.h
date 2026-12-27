@@ -37,13 +37,20 @@ class WebServer {
 
  private:
   struct Connection;
+  enum class Mode : uint8_t {
+    Request,    // reads requests and writes responses
+    Events,     // sends live events until the browser leaves
+    DmxEvents,  // the same with channel values
+    Draining,   // the response is out, waits for the other side to close
+    Closed,
+  };
 
   void acceptConnections(uint32_t now);
   void readFrom(Connection& connection, uint32_t now);
   void writeTo(Connection& connection, uint32_t now);
   void processRequests(Connection& connection, uint32_t now);
   void answer(Connection& connection, uint32_t now);
-  void startEvents(Connection& connection, uint32_t now);
+  void startEvents(Connection& connection, Mode mode, uint32_t now);
   void sendEvents(uint32_t now);
   void respond(Connection& connection, uint16_t status, std::string_view contentType,
                std::string_view body);
@@ -61,6 +68,7 @@ class WebServer {
   bool acceptPaused_ = false;
   std::vector<std::unique_ptr<Connection>> connections_;
   std::vector<char> eventBuffer_;
+  uint32_t eventRound_ = 0;
 };
 
 }  // namespace uniglow

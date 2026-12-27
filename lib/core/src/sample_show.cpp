@@ -7,7 +7,14 @@ namespace {
 
 constexpr uint32_t kHalfCycle = 0x80000000U;
 constexpr size_t kFixtures = 4;
+constexpr uint32_t kFirstRevision = 1;
 constexpr size_t kFirstHead = 2;  // fixtures 0 and 1 are spots
+
+// From 0xRRGGBB.
+constexpr Rgb color(uint32_t rgb) {
+  return {static_cast<uint16_t>((rgb >> 16 & 0xFF) * 257),
+          static_cast<uint16_t>((rgb >> 8 & 0xFF) * 257), static_cast<uint16_t>((rgb & 0xFF) * 257)};
+}
 
 // Made-up fixtures, not the layout of a real product.
 void fillSpot(FixtureProfile& profile) {
@@ -36,6 +43,7 @@ void addFixture(Show& show, const FixtureProfile& profile, uint32_t address, con
   const size_t index = show.patch.size();
   if (show.patch.add(profile, *DmxAddress::fromNumber(address)) != PatchResult::Ok) return;
   show.fixtures[index].id = static_cast<uint32_t>(index + 1);
+  show.fixtures[index].revision = kFirstRevision;
   show.fixtures[index].name.set(name);
 }
 
@@ -45,7 +53,9 @@ Scene& addScene(Show& show, const char* name, Rgb first, Rgb second, uint16_t ra
                 float cyclesPerSecond) {
   const size_t index = show.sceneCount++;
   show.sceneInfo[index].id = static_cast<uint32_t>(index + 1);
+  show.sceneInfo[index].revision = kFirstRevision;
   Scene& scene = show.scenes[index];
+  scene = Scene();
   scene.name.set(name);
   scene.gradientCount = 1;
   scene.gradients[0].colors[0] = first;
@@ -83,9 +93,10 @@ void fillSampleShow(Show& show) {
   addFixture(show, head, 11, "Head 1");
   addFixture(show, head, 21, "Head 2");
 
-  addScene(show, "Sunset", {65535, 6000, 0}, {65535, 34000, 0}, 8000, 0.1F);
-  addScene(show, "Ocean", {0, 8000, 65535}, {0, 55000, 42000}, 16000, 0.2F);
-  Scene& white = addScene(show, "Warm white", {65535, 44000, 20000}, {65535, 44000, 20000}, 4000, 0.05F);
+  addScene(show, "Sunset", color(0xFF1800), color(0xFF8400), 8000, 0.1F);
+  addScene(show, "Ocean", color(0x0020FF), color(0x00D6A4), 16000, 0.2F);
+  Scene& white =
+      addScene(show, "Warm white", color(0xFFAC4E), color(0xFFAC4E), 4000, 0.05F);
   white.followsTempo = false;
 
   // Scenes only change on their own once the user wants that.

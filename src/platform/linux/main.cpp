@@ -5,6 +5,7 @@
 #include <string>
 
 #include "platform/linux/console_demo.h"
+#include "platform/linux/file_storage.h"
 #include "platform/linux/options.h"
 #include "platform/linux/render_thread.h"
 #include "platform/linux/simulated_dmx_output.h"
@@ -29,9 +30,16 @@ int serve(const uniglow::Options& options) {
     return fail("cannot open the directory " + options.webDirectory);
   }
 
-  const auto controller = std::make_unique<uniglow::Controller>();
-  const auto server = std::make_unique<uniglow::WebServer>(*controller, files);
+  const std::string data =
+      options.dataDirectory.empty() ? uniglow::defaultDataDirectory() : options.dataDirectory;
+  if (data.empty()) return fail("no home directory, please set --data");
   std::string problem;
+  uniglow::FileStorage storage;
+  if (!storage.open(data, problem)) return fail(problem);
+  const auto controller = std::make_unique<uniglow::Controller>();
+  if (!controller->open(storage)) return fail("cannot load the show from " + data);
+
+  const auto server = std::make_unique<uniglow::WebServer>(*controller, files);
   if (!server->open(options.listenAddress, options.port, problem)) return fail(problem);
 
   const bool isLocal = options.listenAddress.compare(0, 4, "127.") == 0;
@@ -52,6 +60,7 @@ int serve(const uniglow::Options& options) {
   const uniglow::RenderThread render(*controller, output);
 
   std::printf("Uniglow %s with simulated music and DMX output\n", uniglow::version());
+  std::printf("Data directory: %s\n", data.c_str());
   if (!isLocal) {
     std::printf("Warning: everyone in the network can control Uniglow without a password\n");
   }
@@ -60,7 +69,7 @@ int serve(const uniglow::Options& options) {
               static_cast<unsigned>(server->port()));
   std::fflush(stdout);
   server->run(stopRequested);
-  return 0;
+  return controller->saveLiveState(0, true) ? 0 : 1;
 }
 
 }  // namespace

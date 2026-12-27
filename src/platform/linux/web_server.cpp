@@ -28,6 +28,7 @@ constexpr uint32_t kWriteTimeoutMs = 10000;
 constexpr uint32_t kDrainTimeoutMs = 1000;
 constexpr uint32_t kEventIntervalMs = 50;
 constexpr uint32_t kIdleWakeUpMs = 250;
+constexpr uint32_t kEventsPerDmxEvent = 2;
 
 // A slow browser should get fewer frames, not old ones.
 constexpr int kEventSendBuffer = 32 * 1024;
@@ -48,19 +49,13 @@ bool wouldBlock() { return errno == EAGAIN || errno == EWOULDBLOCK; }
 }  // namespace
 
 struct WebServer::Connection {
-  enum class Mode : uint8_t {
-    Request,   // reads requests and writes responses
-    Events,    // sends live events until the browser leaves
-    Draining,  // the response is out, waits for the other side to close
-    Closed,
-  };
-
   explicit Connection(int socket) : fd(socket) { input.reserve(kMaxRequestBytes); }
   ~Connection() { ::close(fd); }
   Connection(const Connection&) = delete;
   Connection& operator=(const Connection&) = delete;
 
   bool isWriting() const { return written < output.size(); }
+  bool hasEvents() const { return mode == Mode::Events || mode == Mode::DmxEvents; }
 
   const int fd;
   Mode mode = Mode::Request;
@@ -119,7 +114,7 @@ void WebServer::run(const volatile std::sig_atomic_t& stop) {
     if (acceptPaused_ && isDue(start, acceptAgainAt_)) acceptPaused_ = false;
     polled.push_back({listener_, static_cast<short>(acceptPaused_ ? 0 : POLLIN), 0});
     for (const auto& connection : connections_) {
-      const bool reads = connection->mode != Connection::Mode::Request || !connection->isWriting();
+      const bool reads = connection->mode != Mode::Request || !connection->isWriting();
       const int events = (reads ? POLLIN : 0) | (connection->isWriting() ? POLLOUT : 0);
       polled.push_back({connection->fd, static_cast<short>(events), 0});
     }
@@ -142,20 +137,21 @@ void WebServer::run(const volatile std::sig_atomic_t& stop) {
         processRequests(connection, now);  // may have arrived while writing
       }
       if (events & POLLIN) readFrom(connection, now);
-      if (events & (POLLERR | POLLNVAL)) connection.mode = Connection::Mode::Closed;
-      if ((events & POLLHUP) && !(events & POLLIN)) connection.mode = Connection::Mode::Closed;
-      const bool canTimeOut = connection.mode != Connection::Mode::Events || connection.isWriting();
+      if (events & (POLLERR | POLLNVAL)) connection.mode = Mode::Closed;
+      if ((events & POLLHUP) && !(events & POLLIN)) connection.mode = Mode::Closed;
+      const bool canTimeOut = !connection.hasEvents() || connection.isWriting();
       if (canTimeOut && isDue(now, connection.deadline)) {
-        connection.mode = Connection::Mode::Closed;
+        connection.mode = Mode::Closed;
       }
     }
+    controller_.saveLiveState(now);
     if (isDue(now, nextEvents)) {
       sendEvents(now);
       nextEvents = now + kEventIntervalMs;
     }
     connections_.erase(std::remove_if(connections_.begin(), connections_.end(),
                                       [](const auto& connection) {
-                                        return connection->mode == Connection::Mode::Closed;
+                                        return connection->mode == Mode::Closed;
                                       }),
                        connections_.end());
     if (polled[0].revents & POLLIN) acceptConnections(now);
@@ -164,9 +160,8 @@ void WebServer::run(const volatile std::sig_atomic_t& stop) {
 
 size_t WebServer::eventConnections() const {
   return static_cast<size_t>(
-      std::count_if(connections_.begin(), connections_.end(), [](const auto& connection) {
-        return connection->mode == Connection::Mode::Events;
-      }));
+      std::count_if(connections_.begin(), connections_.end(),
+                    [](const auto& connection) { return connection->hasEvents(); }));
 }
 
 void WebServer::acceptConnections(uint32_t now) {
@@ -197,12 +192,12 @@ void WebServer::acceptConnections(uint32_t now) {
 
 void WebServer::readFrom(Connection& connection, uint32_t now) {
   char buffer[4096];
-  const bool keepsData = connection.mode == Connection::Mode::Request;
+  const bool keepsData = connection.mode == Mode::Request;
   const size_t space = keepsData ? kMaxRequestBytes - connection.input.size() : sizeof(buffer);
   const ssize_t count = ::recv(connection.fd, buffer, std::min(space, sizeof(buffer)), 0);
   if (count < 0 && (wouldBlock() || errno == EINTR)) return;
   if (count <= 0) {
-    connection.mode = Connection::Mode::Closed;
+    connection.mode = Mode::Closed;
     return;
   }
   if (!keepsData) return;  // nothing more is expected
@@ -212,7 +207,7 @@ void WebServer::readFrom(Connection& connection, uint32_t now) {
 }
 
 void WebServer::processRequests(Connection& connection, uint32_t now) {
-  while (connection.mode == Connection::Mode::Request && !connection.isWriting() &&
+  while (connection.mode == Mode::Request && !connection.isWriting() &&
          !connection.input.empty()) {
     const std::string_view input = connection.input;
     if (connection.headSize == 0) {
@@ -249,8 +244,13 @@ void WebServer::processRequests(Connection& connection, uint32_t now) {
 void WebServer::answer(Connection& connection, uint32_t now) {
   const HttpRequest& request = connection.request;
   if (Api::handlesPath(request.path)) {
-    if (request.path == "/api/events" && request.method == HttpMethod::Get) {
-      return startEvents(connection, now);
+    if (request.method == HttpMethod::Get) {
+      if (request.path == "/api/events") {
+        return startEvents(connection, Mode::Events, now);
+      }
+      if (request.path == "/api/events/dmx") {
+        return startEvents(connection, Mode::DmxEvents, now);
+      }
     }
     const std::string_view body =
         std::string_view(connection.input).substr(connection.headSize, request.contentLength);
@@ -298,7 +298,7 @@ void WebServer::writeTo(Connection& connection, uint32_t now) {
              connection.output.size() - connection.written, MSG_NOSIGNAL);
   if (count < 0) {
     if (!wouldBlock() && errno != EINTR) {
-      connection.mode = Connection::Mode::Closed;
+      connection.mode = Mode::Closed;
     } else if (connection.written == 0) {
       connection.deadline = now + kWriteTimeoutMs;
     }
@@ -310,24 +310,24 @@ void WebServer::writeTo(Connection& connection, uint32_t now) {
 
   connection.output.clear();
   connection.written = 0;
-  if (connection.mode != Connection::Mode::Request) return;
+  if (connection.mode != Mode::Request) return;
   if (connection.closeAfterWrite) {
     // Closing with unread input would reset the connection, and the browser
     // could lose the response.
     ::shutdown(connection.fd, SHUT_WR);
-    connection.mode = Connection::Mode::Draining;
+    connection.mode = Mode::Draining;
     connection.deadline = now + kDrainTimeoutMs;
   } else {
     connection.deadline = now + (connection.input.empty() ? kIdleTimeoutMs : kHeadTimeoutMs);
   }
 }
 
-void WebServer::startEvents(Connection& connection, uint32_t now) {
+void WebServer::startEvents(Connection& connection, Mode mode, uint32_t now) {
   if (eventConnections() >= kMaxEventConnections) {
     const ApiResponse response = api_.error(503, "too_many_connections");
     return respond(connection, response.status, "application/json", response.body);
   }
-  connection.mode = Connection::Mode::Events;
+  connection.mode = mode;
   connection.sentRevision = 0;
   ::setsockopt(connection.fd, SOL_SOCKET, SO_SNDBUF, &kEventSendBuffer, sizeof(kEventSendBuffer));
   connection.output =
@@ -348,14 +348,22 @@ void WebServer::sendEvents(uint32_t now) {
   };
   std::string state;
   std::string frame;
-  const uint32_t revision = controller_.live().revision;
+  std::string dmx;
+  const bool isDmxDue = ++eventRound_ % kEventsPerDmxEvent == 0;
+  const uint32_t revision = controller_.live().revisions.any;
   append(state, "state", [this](JsonWriter& json) { api_.writeState(json); });
   append(frame, "frame", [this](JsonWriter& json) { api_.writeFrame(json); });
+  if (isDmxDue) append(dmx, "dmx", [this](JsonWriter& json) { api_.writeDmx(json); });
 
   for (const auto& connection : connections_) {
-    if (connection->mode != Connection::Mode::Events) continue;
+    if (!connection->hasEvents()) continue;
     // Whoever has not received the last events yet skips these.
     if (connection->isWriting()) continue;
+    if (connection->mode == Mode::DmxEvents) {
+      connection->output += dmx;
+      writeTo(*connection, now);
+      continue;
+    }
     if (connection->sentRevision != revision) connection->output += state;
     connection->sentRevision = revision;
     connection->output += frame;

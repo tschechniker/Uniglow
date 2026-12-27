@@ -49,27 +49,48 @@ static void test_changes_reach_the_next_frame() {
   FrameSnapshot frame;
   controller->copyFrame(frame);
   TEST_ASSERT_TRUE(frame.fading);
-  TEST_ASSERT_EQUAL_size_t(4, frame.fixtureCount);
   TEST_ASSERT_EQUAL_UINT32(6, frame.frame);
   TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
 }
 
 static void test_invalid_changes_have_no_effect() {
   auto controller = std::make_unique<Controller>();
-  const uint32_t revision = controller->live().revision;
-  LiveChange invalid[6];
+  const uint32_t revision = controller->live().revisions.any;
+  LiveChange invalid[9];
   invalid[0].scene = 3;
   invalid[1].master = 1.01F;
   invalid[2].master = NAN;
   invalid[3].speed = -0.1F;
   invalid[4].speed = Engine::kMaxBaseSpeed + 0.1F;
   invalid[5].speed = INFINITY;
+  invalid[6].bpm = Controller::kMaxBpm + 1.0F;
+  invalid[7].level = 1.1F;
+  invalid[8].bpm = NAN;
   for (LiveChange& change : invalid) {
     change.blackout = true;
     TEST_ASSERT_FALSE(controller->change(change));
   }
-  TEST_ASSERT_EQUAL_UINT32(revision, controller->live().revision);
+  TEST_ASSERT_EQUAL_UINT32(revision, controller->live().revisions.any);
   TEST_ASSERT_FALSE(controller->live().blackout);
+}
+
+static void test_simulated_music_can_be_controlled() {
+  auto controller = std::make_unique<Controller>();
+  LiveChange change;
+  change.bpm = 90.0F;
+  change.level = 0.5F;
+  TEST_ASSERT_TRUE(controller->change(change));
+  controller->renderFrame(0);
+  FrameSnapshot frame;
+  controller->copyFrame(frame);
+  TEST_ASSERT_EQUAL_FLOAT(90.0F, frame.audio.bpm);
+  TEST_ASSERT_EQUAL_FLOAT(0.5F, frame.audio.bass);
+  change = {};
+  change.silence = true;
+  controller->change(change);
+  controller->renderFrame(25);
+  controller->copyFrame(frame);
+  TEST_ASSERT_TRUE(frame.audio.silence);
 }
 
 // Most useful with the thread sanitizer.
@@ -87,6 +108,18 @@ static void test_threads_work_together() {
     TEST_ASSERT_TRUE(controller->change(change));
     TEST_ASSERT_EQUAL_size_t(i % 3, controller->live().scene);
     controller->copyFrame(frame);
+    if (i % 50 == 0) {
+      uint32_t scene = 1;
+      TEST_ASSERT_TRUE(controller->duplicateScene(scene) == EditResult::Ok);
+      TEST_ASSERT_TRUE(controller->deleteScene(scene) == EditResult::Ok);
+      FixtureDraft draft;
+      draft.name.set("New");
+      draft.address = *DmxAddress::fromNumber(400);
+      draft.profile = controller->show().patch.profile(0);
+      uint32_t fixture = 0;
+      TEST_ASSERT_TRUE(controller->saveFixture(fixture, 0, draft) == EditResult::Ok);
+      TEST_ASSERT_TRUE(controller->deleteFixture(fixture) == EditResult::Ok);
+    }
   }
   stop = true;
   render.join();
@@ -97,6 +130,7 @@ int main() {
   RUN_TEST(test_sample_show_is_valid);
   RUN_TEST(test_changes_reach_the_next_frame);
   RUN_TEST(test_invalid_changes_have_no_effect);
+  RUN_TEST(test_simulated_music_can_be_controlled);
   RUN_TEST(test_threads_work_together);
   return UNITY_END();
 }

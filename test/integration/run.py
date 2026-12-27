@@ -17,6 +17,7 @@ import signal
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 
@@ -28,9 +29,9 @@ TIMEOUT = 5
 class Program:
     """A running Uniglow."""
 
-    def __init__(self, *arguments):
+    def __init__(self, data, *arguments):
         self.process = subprocess.Popen(
-            [BINARY, "--port", "0", *arguments],
+            [BINARY, "--port", "0", "--data", str(data), *arguments],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.output = ""
         for line in self.process.stdout:
@@ -41,8 +42,8 @@ class Program:
                 return
         raise RuntimeError("Uniglow did not start: " + self.process.stderr.read())
 
-    def stop(self):
-        self.process.send_signal(signal.SIGTERM)
+    def stop(self, number=signal.SIGTERM):
+        self.process.send_signal(number)
         code = self.process.wait(TIMEOUT)
         self.process.stdout.close()
         self.process.stderr.close()
@@ -52,9 +53,9 @@ class Program:
 class Events:
     """A connection to the live events."""
 
-    def __init__(self, port):
+    def __init__(self, port, path="/api/events"):
         self.connection = http.client.HTTPConnection("127.0.0.1", port, timeout=TIMEOUT)
-        self.connection.request("GET", "/api/events")
+        self.connection.request("GET", path)
         self.response = self.connection.getresponse()
 
     def read(self):
@@ -102,7 +103,7 @@ class ServerTest(unittest.TestCase):
         (cls.root / "web-other/a.js").write_text("secret")
         (web / "sibling").symlink_to(cls.root / "web-other")
         cls.web = web
-        cls.program = Program("--web", str(web), *cls.arguments)
+        cls.program = Program(cls.root / "data", "--web", str(web), *cls.arguments)
         cls.port = cls.program.port
 
     @classmethod
@@ -131,8 +132,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual("application/json", response.getheader("Content-Type"))
         return json.loads(content)
 
-    def events(self):
-        events = Events(self.port)
+    def events(self, path="/api/events"):
+        events = Events(self.port, path)
         self.addCleanup(events.close)
         return events
 
@@ -252,7 +253,7 @@ class SecurityTest(ServerTest):
     def test_oversized_and_ambiguous_requests(self):
         head = b"POST /api/state HTTP/1.1\r\nHost: localhost:%d\r\n" % self.port
         for status, data in ((431, head + b"X: " + b"x" * 9000),
-                             (413, head + b"Content-Length: 16385\r\n\r\n" + b"x" * 16385),
+                             (413, head + b"Content-Length: 24577\r\n\r\n" + b"x" * 24577),
                              (400, head + b"Content-Length: 1\r\nContent-Length: 2\r\n\r\nx"),
                              (501, head + b"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n"),
                              (400, b"\x16\x03\x01\x02\x00\x01\r\n\r\n")):
@@ -325,6 +326,137 @@ class EventsTest(ServerTest):
             stream.close()
 
 
+    def test_edits_reach_other_browsers(self):
+        events = self.events()
+        before = events.wait_for("state")["revisions"]
+        scene = self.api("GET", "/api/scenes/3")
+        scene["name"] = "Bühne 🎭"
+        self.assertEqual(scene["name"], self.api("PUT", "/api/scenes/3", scene)["name"])
+        after = events.wait_for("state", lambda data: data["revisions"] != before)["revisions"]
+        self.assertGreater(after["scenes"], before["scenes"])
+        self.assertEqual(after["fixtures"], before["fixtures"])
+
+    def test_dmx_channels(self):
+        self.api("PATCH", "/api/state", {"master": 1, "blackout": False})
+        events = self.events("/api/events/dmx")
+        channels = bytes.fromhex(events.wait_for("dmx", lambda data: data.startswith("ff")))
+        self.assertEqual(512, len(channels))
+        self.assertEqual(bytes(512 - 30), channels[30:])
+
+    def test_simulated_music(self):
+        events = self.events()
+        self.api("PATCH", "/api/simulation", {"bpm": 200, "silence": False})
+        first = events.wait_for("frame", lambda data: data["audio"]["bpm"] == 200)["audio"]
+        events.wait_for("frame", lambda data: data["audio"]["beats"] >= first["beats"] + 2)
+        self.api("PATCH", "/api/simulation", {"silence": True})
+        events.wait_for("frame", lambda data: data["audio"]["silence"])
+
+
+class StorageTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.data = pathlib.Path(directory.name) / "new/data"
+        self.program = None
+        self.addCleanup(self.stop)
+
+    def start(self):
+        self.program = Program(self.data)
+
+    def stop(self, number=signal.SIGTERM):
+        if self.program:
+            code = self.program.stop(number)
+            self.program = None
+            return code
+        return None
+
+    def api(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.program.port, timeout=TIMEOUT)
+        try:
+            connection.request(method, path, None if body is None else json.dumps(body),
+                               {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            content = json.loads(response.read())
+            self.assertLess(response.status, 300, content)
+            return content
+        finally:
+            connection.close()
+
+    def test_everything_survives_a_restart(self):
+        self.start()
+        fixture = self.api("GET", "/api/fixtures/1")
+        fixture.update(name="Neu", address=200)
+        fixture = self.api("POST", "/api/fixtures", fixture)
+        scene = self.api("GET", "/api/scenes/2")
+        scene["fixtures"].append(dict(scene["fixtures"][0], id=fixture["id"]))
+        scene = self.api("PUT", "/api/scenes/2", scene)
+        self.api("DELETE", "/api/scenes/1")
+        settings = self.api("GET", "/api/settings")
+        settings["beatScene"]["beats"] = 5
+        settings = self.api("PUT", "/api/settings", settings)
+        self.api("PATCH", "/api/state", {"scene": 2, "master": 0.25, "blackout": True})
+        self.assertEqual(0, self.stop())
+
+        self.start()
+        self.assertEqual(fixture, self.api("GET", f"/api/fixtures/{fixture['id']}"))
+        self.assertEqual(scene, self.api("GET", "/api/scenes/2"))
+        self.assertEqual([2, 3], [entry["id"] for entry in self.api("GET", "/api/scenes")])
+        self.assertEqual(settings, self.api("GET", "/api/settings"))
+        state = self.api("GET", "/api/state")
+        self.assertEqual((2, 0.25, True), (state["scene"], state["master"], state["blackout"]))
+
+    def test_saved_data_survives_a_crash(self):
+        """Kills the program while it writes. Answered changes must never be lost."""
+        self.start()
+        for round_number in range(8):
+            scene = self.api("GET", "/api/scenes/1")
+            killer = threading.Timer(0.02 + round_number * 0.013, self.program.process.kill)
+            killer.start()
+            confirmed = scene["revision"]
+            try:
+                while True:
+                    scene["fadeMs"] = scene["revision"] % 60000
+                    scene = self.api("PUT", "/api/scenes/1", scene)
+                    confirmed = scene["revision"]
+            except (OSError, http.client.HTTPException):
+                pass
+            killer.join()
+            self.stop(signal.SIGKILL)
+            self.start()
+            loaded = self.api("GET", "/api/scenes/1")
+            self.assertIn(loaded["revision"], (confirmed, confirmed + 1))
+            self.assertEqual([], list(self.data.glob("*.broken")))
+            self.assertEqual(3, len(self.api("GET", "/api/scenes")))
+
+    def test_damaged_files_are_kept(self):
+        self.start()
+        self.stop()
+        (self.data / "scene-2.json").write_text('{"name":')
+        (self.data / "scene-x.json").write_text("not ours")
+        self.start()
+        self.assertEqual([1, 3], [entry["id"] for entry in self.api("GET", "/api/scenes")])
+        self.assertEqual('{"name":', (self.data / "scene-2.json.broken").read_text())
+        self.assertEqual("not ours", (self.data / "scene-x.json").read_text())
+
+    def test_directory_is_locked(self):
+        self.start()
+        second = subprocess.run([BINARY, "--port", "0", "--data", str(self.data)],
+                                capture_output=True, text=True, timeout=TIMEOUT)
+        self.assertEqual(1, second.returncode)
+        self.assertIn("already used", second.stderr)
+
+    @unittest.skipIf(os.geteuid() == 0, "root ignores permissions")
+    def test_failed_writes_are_reported(self):
+        self.start()
+        self.data.chmod(0o555)
+        try:
+            with self.assertRaisesRegex(AssertionError, "storage_failed"):
+                self.api("POST", "/api/scenes/1/duplicate", {})
+            self.assertEqual(3, len(self.api("GET", "/api/scenes")))
+        finally:
+            self.data.chmod(0o755)
+
+
 class NetworkTest(ServerTest):
     arguments = ("--listen", "0.0.0.0", "--allow-host", "stage.example")
 
@@ -343,7 +475,7 @@ class CommandLineTest(unittest.TestCase):
     def test_invalid_options(self):
         for arguments in (["--port"], ["--port", "x"], ["--port", "65536"], ["--port", "-1"],
                           ["--listen", "example"], ["--listen", "::"], ["--allow-host", "a:1"],
-                          ["--web", ""], ["--other"], ["extra"]):
+                          ["--web", ""], ["--data", ""], ["--other"], ["extra"]):
             result = self.run_program(*arguments)
             self.assertEqual(2, result.returncode, arguments)
             self.assertIn("Usage:", result.stderr)
@@ -351,8 +483,12 @@ class CommandLineTest(unittest.TestCase):
     def test_problems_at_the_start(self):
         result = self.run_program("--web", "/does/not/exist")
         self.assertEqual(1, result.returncode)
+        result = self.run_program("--data", "/dev/null/data")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("data directory", result.stderr)
         with socket.create_server(("127.0.0.1", 0)) as other:
-            result = self.run_program("--port", str(other.getsockname()[1]))
+            with tempfile.TemporaryDirectory() as data:
+                result = self.run_program("--data", data, "--port", str(other.getsockname()[1]))
         self.assertEqual(1, result.returncode)
         self.assertIn("cannot listen", result.stderr)
 

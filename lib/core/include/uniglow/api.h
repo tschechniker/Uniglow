@@ -9,6 +9,7 @@
 #include "uniglow/controller.h"
 #include "uniglow/http.h"
 #include "uniglow/json.h"
+#include "uniglow/show_json.h"
 
 namespace uniglow {
 
@@ -19,7 +20,7 @@ struct ApiResponse {
 };
 
 // Answers requests below /api/, independent of the server that receives them.
-// Must only be used by the API thread. Takes about 70 KB.
+// Must only be used by the API thread. Takes about 80 KB.
 class Api {
  public:
   static constexpr size_t kMaxResponseBytes = 32 * 1024;
@@ -35,22 +36,38 @@ class Api {
   // Content of the live events.
   void writeState(JsonWriter& json) const;
   void writeFrame(JsonWriter& json);
+  void writeDmx(JsonWriter& json);
 
  private:
   ApiResponse handleState(const HttpRequest& request, std::string_view body);
+  ApiResponse handleSimulation(const HttpRequest& request, std::string_view body);
+  ApiResponse handleSettings(const HttpRequest& request, std::string_view body);
+  ApiResponse handleScenes(const HttpRequest& request, std::string_view body);
+  ApiResponse handleScene(const HttpRequest& request, std::string_view body, uint32_t id);
+  ApiResponse handleFixtures(const HttpRequest& request, std::string_view body);
+  ApiResponse handleFixture(const HttpRequest& request, std::string_view body, uint32_t id);
+
+  ApiResponse saveScene(const HttpRequest& request, std::string_view body, uint32_t id);
+  ApiResponse saveFixture(const HttpRequest& request, std::string_view body, uint32_t id);
   ApiResponse listScenes();
   ApiResponse listFixtures();
+  ApiResponse showScene(uint32_t id, uint16_t status = 200);
+  ApiResponse showFixture(uint32_t id, uint16_t status = 200);
+  ApiResponse showState();
+  ApiResponse showEffects();
+
   ApiResponse finish(const JsonWriter& json, uint16_t status = 200);
-  ApiResponse parseBody(const HttpRequest& request, std::string_view body);
+  ApiResponse editError(EditResult result);
+  ApiResponse done();
+  bool parseBody(const HttpRequest& request, std::string_view body, ApiResponse& problem);
   JsonWriter writer() { return JsonWriter(response_.data(), response_.size()); }
 
   Controller& controller_;
   JsonDocument document_;
   FrameSnapshot frame_;
+  FixtureDraft fixtureDraft_;
+  Scene sceneDraft_;
   std::array<char, kMaxResponseBytes> response_{};
 };
-
-// Name of a capability in JSON, for example "red".
-std::string_view capabilityName(Capability capability);
 
 }  // namespace uniglow

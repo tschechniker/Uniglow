@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "uniglow/api.h"
 
+#include <cmath>
+
 #include "uniglow/version.h"
 
 namespace uniglow {
@@ -8,6 +10,7 @@ namespace uniglow {
 namespace {
 
 constexpr uint16_t kOk = 200;
+constexpr uint16_t kCreated = 201;
 
 // Reads an optional number. Returns false if it is present but not usable.
 bool readOptional(const JsonValue& value, std::optional<float>& result) {
@@ -18,14 +21,55 @@ bool readOptional(const JsonValue& value, std::optional<float>& result) {
   return true;
 }
 
+bool readOptional(const JsonValue& value, std::optional<bool>& result) {
+  if (!value.exists()) return true;
+  bool flag = false;
+  if (!value.get(flag)) return false;
+  result = flag;
+  return true;
+}
+
+// Splits "/api/scenes/12/duplicate" behind the prefix "/api/scenes/" into the
+// id and the rest.
+bool readId(std::string_view path, std::string_view prefix, uint32_t& id, std::string_view& rest) {
+  if (path.substr(0, prefix.size()) != prefix) return false;
+  path.remove_prefix(prefix.size());
+  size_t digits = 0;
+  id = 0;
+  while (digits < path.size() && path[digits] >= '0' && path[digits] <= '9') {
+    if (digits >= 9) return false;
+    id = id * 10 + static_cast<uint32_t>(path[digits++] - '0');
+  }
+  rest = path.substr(digits);
+  return digits > 0 && id > 0;
+}
+
+// Writes what a channel does, for example "pan" or "pan.fine", or null.
+void writeChannelFunction(JsonWriter& json, const FixtureProfile& profile, size_t channel) {
+  for (size_t i = 0; i < profile.mappingCount; ++i) {
+    const ChannelMapping& mapping = profile.mappings[i];
+    const std::string_view name = capabilityName(mapping.capability);
+    if (mapping.offset == channel) {
+      json.value(name);
+      return;
+    }
+    if (mapping.fineOffset >= 0 && static_cast<size_t>(mapping.fineOffset) == channel) {
+      constexpr std::string_view kFine = ".fine";
+      std::array<char, 24> text{};
+      const size_t length = name.copy(text.data(), text.size() - kFine.size());
+      kFine.copy(text.data() + length, kFine.size());
+      json.value(std::string_view(text.data(), length + kFine.size()));
+      return;
+    }
+  }
+  json.null();
+}
+
+float percent(float value) { return std::round(value * 100.0F) / 100.0F; }
+
 }  // namespace
 
-std::string_view capabilityName(Capability capability) {
-  constexpr std::array<std::string_view, kCapabilityCount> kNames = {
-      "dimmer", "red", "green", "blue", "white", "amber",
-      "uv",     "pan", "tilt",  "colorWheel", "gobo", "shutter"};
-  return kNames[static_cast<size_t>(capability)];
-}
+// --- Responses ---
 
 ApiResponse Api::error(uint16_t status, std::string_view code, std::string_view field) {
   JsonWriter json = writer();
@@ -35,77 +79,203 @@ ApiResponse Api::error(uint16_t status, std::string_view code, std::string_view 
   return {status, json.text()};
 }
 
+ApiResponse Api::editError(EditResult result) {
+  switch (result) {
+    case EditResult::NotFound:
+      return error(404, "not_found");
+    case EditResult::Conflict:
+      return error(409, "conflict");
+    case EditResult::Full:
+      return error(409, "full");
+    case EditResult::Overlap:
+      return error(409, "overlap", "address");
+    case EditResult::OutOfRange:
+      return error(400, "out_of_range", "address");
+    case EditResult::StorageFailed:
+      return error(507, "storage_failed");
+    case EditResult::Invalid:
+    case EditResult::Ok:
+      break;
+  }
+  return error(400, "invalid_value");
+}
+
 ApiResponse Api::finish(const JsonWriter& json, uint16_t status) {
   if (!json.ok()) return error(500, "response_too_large");
   return {status, json.text()};
 }
 
-// Fills document_ with a JSON object or returns an error.
-ApiResponse Api::parseBody(const HttpRequest& request, std::string_view body) {
-  // Browsers ask the server before another site may send this type.
-  if (!isJsonContentType(request.contentType)) return error(415, "json_required");
-  switch (document_.parse(body)) {
-    case JsonError::None:
-      break;
-    case JsonError::TooLarge:
-      return error(413, "too_large");
-    case JsonError::TooDeep:
-    case JsonError::TooComplex:
-      return error(400, "too_complex");
-    case JsonError::Syntax:
-    case JsonError::DuplicateKey:
-      return error(400, "invalid_json");
-  }
-  if (!document_.root().is(JsonType::Object)) return error(400, "invalid_json");
-  return {kOk, {}};
+ApiResponse Api::done() {
+  JsonWriter json = writer();
+  json.beginObject().endObject();
+  return finish(json);
 }
 
+// Fills document_ with a JSON object. Otherwise returns false and the answer.
+bool Api::parseBody(const HttpRequest& request, std::string_view body, ApiResponse& problem) {
+  // Browsers ask the server before another site may send this type.
+  if (!isJsonContentType(request.contentType)) {
+    problem = error(415, "json_required");
+    return false;
+  }
+  const JsonError result = document_.parse(body);
+  if (result == JsonError::TooLarge) {
+    problem = error(413, "too_large");
+  } else if (result == JsonError::TooDeep || result == JsonError::TooComplex) {
+    problem = error(400, "too_complex");
+  } else if (result != JsonError::None || !document_.root().is(JsonType::Object)) {
+    problem = error(400, "invalid_json");
+  } else {
+    return true;
+  }
+  return false;
+}
+
+// --- Routing ---
+
 ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
-  if (request.path == "/api/state") return handleState(request, body);
-  const bool isScenes = request.path == "/api/scenes";
-  if (!isScenes && request.path != "/api/fixtures") return error(404, "not_found");
-  if (request.method != HttpMethod::Get) return error(405, "method_not_allowed");
-  return isScenes ? listScenes() : listFixtures();
+  const std::string_view path = request.path;
+  if (path == "/api/state") return handleState(request, body);
+  if (path == "/api/simulation") return handleSimulation(request, body);
+  if (path == "/api/settings") return handleSettings(request, body);
+  if (path == "/api/scenes") return handleScenes(request, body);
+  if (path == "/api/fixtures") return handleFixtures(request, body);
+  if (path == "/api/effects") {
+    return request.method == HttpMethod::Get ? showEffects() : error(405, "method_not_allowed");
+  }
+
+  uint32_t id = 0;
+  std::string_view rest;
+  if (readId(path, "/api/fixtures/", id, rest) && rest.empty()) {
+    return handleFixture(request, body, id);
+  }
+  if (readId(path, "/api/scenes/", id, rest)) {
+    if (rest.empty()) return handleScene(request, body, id);
+    if (rest == "/duplicate") {
+      if (request.method != HttpMethod::Post) return error(405, "method_not_allowed");
+      ApiResponse problem;
+      if (!parseBody(request, body, problem)) return problem;
+      const EditResult result = controller_.duplicateScene(id);
+      return result == EditResult::Ok ? showScene(id, kCreated) : editError(result);
+    }
+  }
+  return error(404, "not_found");
+}
+
+// --- State and simulation ---
+
+ApiResponse Api::showState() {
+  JsonWriter json = writer();
+  writeState(json);
+  return finish(json);
 }
 
 ApiResponse Api::handleState(const HttpRequest& request, std::string_view body) {
-  if (request.method == HttpMethod::Patch) {
-    const ApiResponse parsed = parseBody(request, body);
-    if (parsed.status != kOk) return parsed;
+  if (request.method == HttpMethod::Get) return showState();
+  if (request.method != HttpMethod::Patch) return error(405, "method_not_allowed");
+  ApiResponse problem;
+  if (!parseBody(request, body, problem)) return problem;
 
+  const JsonValue root = document_.root();
+  if (!hasOnlyMembers(root, {"scene", "master", "speed", "blackout"})) {
+    return error(400, "unknown_field");
+  }
+  LiveChange change;
+  if (const JsonValue value = root["scene"]; value.exists()) {
+    uint32_t id = 0;
+    if (!value.get(id)) return error(400, "invalid_value", "scene");
+    const size_t index = controller_.show().findScene(id);
+    if (index == Show::kNotFound) return error(404, "not_found", "scene");
+    change.scene = index;
+  }
+  if (!readOptional(root["master"], change.master)) return error(400, "invalid_value", "master");
+  if (!readOptional(root["speed"], change.speed)) return error(400, "invalid_value", "speed");
+  if (!readOptional(root["blackout"], change.blackout)) {
+    return error(400, "invalid_value", "blackout");
+  }
+  if (!controller_.change(change)) return error(400, "invalid_value");
+  return showState();
+}
+
+ApiResponse Api::handleSimulation(const HttpRequest& request, std::string_view body) {
+  if (request.method != HttpMethod::Patch) return error(405, "method_not_allowed");
+  ApiResponse problem;
+  if (!parseBody(request, body, problem)) return problem;
+
+  const JsonValue root = document_.root();
+  if (!hasOnlyMembers(root, {"bpm", "level", "silence"})) return error(400, "unknown_field");
+  LiveChange change;
+  if (!readOptional(root["bpm"], change.bpm)) return error(400, "invalid_value", "bpm");
+  if (!readOptional(root["level"], change.level)) return error(400, "invalid_value", "level");
+  if (!readOptional(root["silence"], change.silence)) {
+    return error(400, "invalid_value", "silence");
+  }
+  if (!controller_.change(change)) return error(400, "invalid_value");
+  return showState();
+}
+
+ApiResponse Api::handleSettings(const HttpRequest& request, std::string_view body) {
+  if (request.method == HttpMethod::Put) {
+    ApiResponse failed;
+    if (!parseBody(request, body, failed)) return failed;
     const JsonValue root = document_.root();
-    LiveChange change;
-    for (JsonValue v = root.first(); v.exists(); v = v.next()) {
-      const std::string_view key = v.key();
-      if (key != "scene" && key != "master" && key != "speed" && key != "blackout") {
-        return error(400, "unknown_field");
-      }
-    }
-    const Show& show = controller_.show();
-    if (const JsonValue value = root["scene"]; value.exists()) {
-      uint32_t id = 0;
-      if (!value.get(id)) return error(400, "invalid_value", "scene");
-      for (size_t i = 0; i < show.sceneCount; ++i) {
-        if (show.sceneInfo[i].id == id) change.scene = i;
-      }
-      if (!change.scene) return error(404, "not_found", "scene");
-    }
-    if (const JsonValue value = root["blackout"]; value.exists()) {
-      bool flag = false;
-      if (!value.get(flag)) return error(400, "invalid_value", "blackout");
-      change.blackout = flag;
-    }
-    if (!readOptional(root["master"], change.master)) {
-      return error(400, "invalid_value", "master");
-    }
-    if (!readOptional(root["speed"], change.speed)) return error(400, "invalid_value", "speed");
-    if (!controller_.change(change)) return error(400, "invalid_value");
+    uint32_t revision = 0;
+    EngineConfig config;
+    JsonProblem problem;
+    if (!readSettings(root, config, problem)) return error(400, problem.code, problem.field);
+    if (!root["revision"].get(revision)) return error(400, "invalid_value", "revision");
+    const EditResult result = controller_.saveSettings(revision, config);
+    if (result != EditResult::Ok) return editError(result);
   } else if (request.method != HttpMethod::Get) {
     return error(405, "method_not_allowed");
   }
   JsonWriter json = writer();
-  writeState(json);
+  writeSettings(json, controller_.show().config, controller_.live().revisions.settings);
   return finish(json);
+}
+
+// --- Scenes ---
+
+ApiResponse Api::handleScenes(const HttpRequest& request, std::string_view body) {
+  if (request.method == HttpMethod::Get) return listScenes();
+  if (request.method == HttpMethod::Post) return saveScene(request, body, 0);
+  return error(405, "method_not_allowed");
+}
+
+ApiResponse Api::handleScene(const HttpRequest& request, std::string_view body, uint32_t id) {
+  if (request.method == HttpMethod::Get) return showScene(id);
+  if (request.method == HttpMethod::Put) return saveScene(request, body, id);
+  if (request.method != HttpMethod::Delete) return error(405, "method_not_allowed");
+  const EditResult result = controller_.deleteScene(id);
+  return result == EditResult::Ok ? done() : editError(result);
+}
+
+ApiResponse Api::saveScene(const HttpRequest& request, std::string_view body, uint32_t id) {
+  ApiResponse failed;
+  if (!parseBody(request, body, failed)) return failed;
+  const JsonValue root = document_.root();
+  JsonProblem problem;
+  if (id != 0 && controller_.show().findScene(id) == Show::kNotFound) {
+    return error(404, "not_found");
+  }
+  if (!readScene(root, controller_.show(), false, sceneDraft_, problem)) {
+    return error(400, problem.code, problem.field);
+  }
+  uint32_t revision = 0;
+  const bool isNew = id == 0;
+  if (!isNew && !root["revision"].get(revision)) return error(400, "invalid_value", "revision");
+  const EditResult result = controller_.saveScene(id, revision, sceneDraft_);
+  if (result != EditResult::Ok) return editError(result);
+  return showScene(id, isNew ? kCreated : kOk);
+}
+
+ApiResponse Api::showScene(uint32_t id, uint16_t status) {
+  const Show& show = controller_.show();
+  const size_t index = show.findScene(id);
+  if (index == Show::kNotFound) return error(404, "not_found");
+  JsonWriter json = writer();
+  writeScene(json, show, show.sceneInfo[index], show.scenes[index]);
+  return finish(json, status);
 }
 
 ApiResponse Api::listScenes() {
@@ -113,30 +283,15 @@ ApiResponse Api::listScenes() {
   JsonWriter json = writer();
   json.beginArray();
   for (size_t i = 0; i < show.sceneCount; ++i) {
+    const Scene& scene = show.scenes[i];
     json.beginObject()
         .member("id", show.sceneInfo[i].id)
-        .member("name", show.scenes[i].name.view())
-        .endObject();
-  }
-  json.endArray();
-  return finish(json);
-}
-
-ApiResponse Api::listFixtures() {
-  const Show& show = controller_.show();
-  JsonWriter json = writer();
-  json.beginArray();
-  for (size_t i = 0; i < show.patch.size(); ++i) {
-    const FixtureProfile& profile = show.patch.profile(i);
-    json.beginObject()
-        .member("id", show.fixtures[i].id)
-        .member("name", show.fixtures[i].name.view())
-        .member("address", uint32_t{show.patch.address(i).number()})
-        .member("footprint", uint32_t{profile.footprint})
-        .key("capabilities")
+        .member("name", scene.name.view())
+        .member("fadeMs", scene.fadeMs)
+        .key("fixtures")
         .beginArray();
-    for (size_t k = 0; k < profile.mappingCount; ++k) {
-      json.value(capabilityName(profile.mappings[k].capability));
+    for (size_t k = 0; k < scene.assignmentCount; ++k) {
+      json.value(show.fixtures[scene.assignments[k].fixture].id);
     }
     json.endArray().endObject();
   }
@@ -144,9 +299,106 @@ ApiResponse Api::listFixtures() {
   return finish(json);
 }
 
+// Describes what the scene editor can offer.
+ApiResponse Api::showEffects() {
+  const auto range = [](JsonWriter& json, std::string_view name, float low, float high) {
+    json.key(name).beginArray().value(low).value(high).endArray();
+  };
+  JsonWriter json = writer();
+  json.beginArray();
+  json.beginObject()
+      .member("type", "gradient")
+      .member("list", "gradients")
+      .member("maxPerScene", static_cast<uint32_t>(kMaxSceneEffects))
+      .member("maxColors", static_cast<uint32_t>(kMaxGradientColors));
+  range(json, "cyclesPerSecond", -5.0F, 5.0F);
+  json.endObject();
+  json.beginObject()
+      .member("type", "circle")
+      .member("list", "movements")
+      .member("maxPerScene", static_cast<uint32_t>(kMaxSceneEffects));
+  range(json, "center", 0.0F, 1.0F);
+  range(json, "radius", 0.0F, 1.0F);
+  range(json, "cyclesPerSecond", -5.0F, 5.0F);
+  json.endObject().endArray();
+  return finish(json);
+}
+
+// --- Fixtures ---
+
+ApiResponse Api::handleFixtures(const HttpRequest& request, std::string_view body) {
+  if (request.method == HttpMethod::Get) return listFixtures();
+  if (request.method == HttpMethod::Post) return saveFixture(request, body, 0);
+  return error(405, "method_not_allowed");
+}
+
+ApiResponse Api::handleFixture(const HttpRequest& request, std::string_view body, uint32_t id) {
+  if (request.method == HttpMethod::Get) return showFixture(id);
+  if (request.method == HttpMethod::Put) return saveFixture(request, body, id);
+  if (request.method != HttpMethod::Delete) return error(405, "method_not_allowed");
+  const EditResult result = controller_.deleteFixture(id);
+  return result == EditResult::Ok ? done() : editError(result);
+}
+
+ApiResponse Api::saveFixture(const HttpRequest& request, std::string_view body, uint32_t id) {
+  ApiResponse failed;
+  if (!parseBody(request, body, failed)) return failed;
+  const JsonValue root = document_.root();
+  JsonProblem problem;
+  if (id != 0 && controller_.show().findFixture(id) == Show::kNotFound) {
+    return error(404, "not_found");
+  }
+  if (!readFixture(root, fixtureDraft_, problem)) return error(400, problem.code, problem.field);
+  uint32_t revision = 0;
+  const bool isNew = id == 0;
+  if (!isNew && !root["revision"].get(revision)) return error(400, "invalid_value", "revision");
+  const EditResult result = controller_.saveFixture(id, revision, fixtureDraft_);
+  if (result != EditResult::Ok) return editError(result);
+  return showFixture(id, isNew ? kCreated : kOk);
+}
+
+ApiResponse Api::showFixture(uint32_t id, uint16_t status) {
+  const Show& show = controller_.show();
+  const size_t index = show.findFixture(id);
+  if (index == Show::kNotFound) return error(404, "not_found");
+  JsonWriter json = writer();
+  writeFixture(json, show, index);
+  return finish(json, status);
+}
+
+ApiResponse Api::listFixtures() {
+  const Show& show = controller_.show();
+  JsonWriter json = writer();
+  json.beginArray();
+  for (size_t i = 0; i < show.patch.size(); ++i) {
+    if (!show.patch.has(i)) continue;
+    const FixtureProfile& profile = show.patch.profile(i);
+    json.beginObject()
+        .member("id", show.fixtures[i].id)
+        .member("name", show.fixtures[i].name.view())
+        .member("address", uint32_t{show.patch.address(i).number()})
+        .member("footprint", uint32_t{profile.footprint})
+        .key("channels")
+        .beginArray();
+    for (size_t k = 0; k < profile.footprint; ++k) writeChannelFunction(json, profile, k);
+    json.endArray().endObject();
+  }
+  json.endArray();
+  return finish(json);
+}
+
+// --- Live events ---
+
 void Api::writeState(JsonWriter& json) const {
   const LiveState live = controller_.live();
-  json.beginObject().member("version", version()).member("revision", live.revision).key("scene");
+  json.beginObject().member("version", version()).member("revision", live.revisions.any);
+  json.key("revisions")
+      .beginObject()
+      .member("scenes", live.revisions.scenes)
+      .member("fixtures", live.revisions.fixtures)
+      .member("settings", live.revisions.settings)
+      .endObject()
+      .key("scene");
   if (live.scene < controller_.show().sceneCount) {
     json.value(controller_.show().sceneInfo[live.scene].id);
   } else {
@@ -155,6 +407,12 @@ void Api::writeState(JsonWriter& json) const {
   json.member("master", live.master)
       .member("speed", live.speed)
       .member("blackout", live.blackout)
+      .key("simulation")
+      .beginObject()
+      .member("bpm", live.bpm)
+      .member("level", live.level)
+      .member("silence", live.silence)
+      .endObject()
       .endObject();
 }
 
@@ -163,14 +421,28 @@ void Api::writeState(JsonWriter& json) const {
 // everything else 8.
 void Api::writeFrame(JsonWriter& json) {
   controller_.copyFrame(frame_);
+  const Show& show = controller_.show();
+  const AudioFeatures& audio = frame_.audio;
   json.beginObject()
       .member("frame", frame_.frame)
-      .member("speed", frame_.speed)
+      .member("speed", percent(frame_.speed))
       .member("fading", frame_.fading)
+      .key("audio")
+      .beginObject()
+      .member("level", percent(audio.level))
+      .member("bass", percent(audio.bass))
+      .member("mid", percent(audio.mid))
+      .member("treble", percent(audio.treble))
+      .member("beats", audio.beatCount)
+      .member("bpm", percent(audio.bpm))
+      .member("confidence", percent(audio.bpmConfidence))
+      .member("silence", audio.silence)
+      .endObject()
       .key("fixtures")
       .beginArray();
-  for (size_t i = 0; i < frame_.fixtureCount; ++i) {
-    json.beginArray().value(controller_.show().fixtures[i].id);
+  for (size_t i = 0; i < show.patch.size(); ++i) {
+    if (!show.patch.has(i)) continue;
+    json.beginArray().value(show.fixtures[i].id);
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
       const uint32_t value = frame_.states[i].get(capability);
@@ -180,6 +452,19 @@ void Api::writeFrame(JsonWriter& json) {
     json.endArray();
   }
   json.endArray().endObject();
+}
+
+// All channels as one text with two hex digits each.
+void Api::writeDmx(JsonWriter& json) {
+  constexpr char kHex[] = "0123456789abcdef";
+  controller_.copyFrame(frame_);
+  std::array<char, kUniverseSize * 2> text{};
+  for (size_t i = 0; i < kUniverseSize; ++i) {
+    const uint8_t value = frame_.universe.get(i);
+    text[i * 2] = kHex[value >> 4];
+    text[i * 2 + 1] = kHex[value & 0x0F];
+  }
+  json.value(std::string_view(text.data(), text.size()));
 }
 
 }  // namespace uniglow

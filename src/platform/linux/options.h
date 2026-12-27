@@ -14,6 +14,7 @@ struct Options {
   uint16_t port = 8080;  // 0 lets the system choose
   std::string listenAddress = "127.0.0.1";
   std::vector<std::string> allowedHosts;
+  std::string dataDirectory;  // empty: use the default
   std::string webDirectory;  // empty: use the built-in files
 
   bool demo = false;
@@ -23,6 +24,9 @@ struct Options {
 
 // Returns false and explains the problem if the arguments are not valid.
 bool parseOptions(int argc, const char* const* argv, Options& options, std::string& problem);
+
+// Where data belongs according to the XDG rules, or empty if there is no home.
+std::string defaultDataDirectory();
 
 void printUsage(std::FILE* file);
 
