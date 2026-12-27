@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>Uniglow</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+  <script src="js/theme.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body class="offline">
+  <header>
+    <h1>Uniglow</h1>
+    <p id="connection" role="status"></p>
+    <button id="language" type="button" class="quiet"></button>
+    <button id="theme" type="button" class="quiet">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z"/></svg>
+    </button>
+  </header>
+  <div id="lost" role="alert" hidden></div>
+  <main id="view" tabindex="-1"></main>
+  <footer>
+    <button id="blackout" type="button" aria-pressed="false"></button>
+  </footer>
+  <noscript>Uniglow needs JavaScript.</noscript>
+</body>
+</html>
