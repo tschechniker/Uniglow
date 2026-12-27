@@ -15,16 +15,37 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Reactions: speed follows the tempo, scene changes after a number of beats | works, with simulated music |
 | DMX output over RS485 | planned |
 | Analysis of a line input | planned |
-| Web interface | planned |
-| Linux, Raspberry Pi and Docker | planned, a console demo exists |
+| Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux, planned on the ESP32 |
+| Linux | works, with simulated music and DMX output |
+| Raspberry Pi and Docker | planned |
 | Art-Net, sACN and USB DMX | planned |
 
-## Try the demo
+## Try it
 
 You need Linux, a C++17 compiler and [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html). No hardware is required.
 
 ```sh
 pio run -e native
+.pio/build/native/uniglow
+```
+
+Then open <http://localhost:8080>. On the first start, Uniglow creates two RGB spots, two moving heads and three scenes. The music is simulated: you set its tempo and level in the audio view.
+
+Uniglow saves everything you change in `~/.local/share/uniglow`, or in `$XDG_DATA_HOME/uniglow` if that variable is set. Damaged files are kept as `*.broken`.
+
+| Option | Meaning |
+|---|---|
+| `--port N` | port of the web interface, default 8080 |
+| `--data DIR` | another data directory |
+| `--listen ADDRESS` | also reachable from the network, for example `0.0.0.0` |
+| `--allow-host NAME` | also answer to this host name, for example behind a DNS name |
+| `--help` | all options |
+
+> **No password:** by default, only your own computer can reach Uniglow. With `--listen`, everyone in the network can control it. Never make it reachable from the internet.
+
+### Console demo
+
+```sh
 .pio/build/native/uniglow --demo
 ```
 
@@ -58,6 +79,7 @@ audio input -> analysis -> features -> reaction rules
 ```
 
 - `lib/core` contains all lighting logic as portable C++17. It does not know any platform and receives the time as a parameter, which makes it fully testable on a PC.
+- `web` is the interface in plain HTML, CSS and JavaScript. `scripts/embed_web.py` compresses it, checks that it stays below 100 KB, and builds it into the program.
 - `src/platform` connects the core to the ESP32 and to Linux.
 - Effects work with capabilities such as "RGB" or "pan/tilt" instead of channel numbers.
 - Effects run on a continuous phase. The speed can change at any time without a jump in light or movement.
@@ -71,7 +93,16 @@ Color effects are limited to three flashes per second by default. Fixture strobe
 ```sh
 git config core.hooksPath scripts   # once: check commit messages
 pio test -e native                  # unit tests
+pio run -e native                   # build the program
+test/integration/run.py             # tests of the running program
+test/embed_web/run.py               # tests of the script that embeds the web files
 test/commit-msg/run.sh              # tests of the commit message check
+```
+
+To work on the web interface, let Uniglow read the files directly. Changes are visible after reloading the page, without a build:
+
+```sh
+.pio/build/native/uniglow --web web --data /tmp/uniglow-dev
 ```
 
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), branches follow [Conventional Branch](https://conventional-branch.github.io/).

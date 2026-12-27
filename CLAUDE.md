@@ -141,6 +141,8 @@ Die CI prüft Commits mit demselben Skript.
 ```sh
 pio test -e native     # Unit-Tests ohne Hardware
 pio run -e native      # Linux-Programm bauen
+test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
+test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
 pio run -e esp32s3     # ESP32-Firmware bauen (ESP32-S3-DevKitC-1)
 ```
 

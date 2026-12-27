@@ -263,16 +263,18 @@ void WebServer::answer(Connection& connection, uint32_t now) {
   }
   StaticFile file;
   if (files_.find(request.path, file)) {
-    return respond(connection, 200, file.contentType, file.content);
+    return respond(connection, 200, file.contentType, file.content, file.isCompressed);
   }
   respond(connection, 404, "text/plain; charset=utf-8", "Not found\n");
 }
 
 void WebServer::respond(Connection& connection, uint16_t status, std::string_view contentType,
-                        std::string_view body) {
+                        std::string_view body, bool isCompressed) {
   std::string& output = connection.output;
   output = "HTTP/1.1 " + std::to_string(status) + " " + httpReason(status) + "\r\n";
   output.append("Content-Type: ").append(contentType).append("\r\n");
+  // Every browser understands gzip, so there is no uncompressed version.
+  if (isCompressed) output += "Content-Encoding: gzip\r\n";
   output += "Content-Length: " + std::to_string(body.size()) + "\r\n";
   output.append("Cache-Control: no-store\r\n").append(kSecurityHeaders);
   if (connection.closeAfterWrite) output += "Connection: close\r\n";

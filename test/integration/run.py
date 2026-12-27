@@ -8,6 +8,7 @@ Usage: test/integration/run.py [unittest options]
 The environment variable UNIGLOW_BINARY selects another program.
 """
 
+import gzip
 import http.client
 import json
 import os
@@ -466,6 +467,37 @@ class NetworkTest(ServerTest):
                              ("localhost", 200), ("evil.example", 403)):
             response, _ = self.request("GET", "/", headers={"Host": f"{host}:{self.port}"})
             self.assertEqual(status, response.status, host)
+
+
+class EmbeddedFilesTest(ServerTest):
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.root = pathlib.Path(cls.directory.name)
+        cls.program = Program(cls.root / "data")
+        cls.port = cls.program.port
+
+    def test_serves_the_web_folder(self):
+        web = ROOT / "web"
+        files = [file for file in web.rglob("*") if file.is_file()]
+        self.assertGreater(len(files), 10)
+        for file in files:
+            response, content = self.request("GET", "/" + file.relative_to(web).as_posix())
+            self.assertEqual(200, response.status, file)
+            self.assertEqual("gzip", response.getheader("Content-Encoding"))
+            self.assertEqual(file.read_bytes(), gzip.decompress(content), file)
+        response, content = self.request("GET", "/")
+        self.assertEqual("text/html; charset=utf-8", response.getheader("Content-Type"))
+        self.assertEqual((web / "index.html").read_bytes(), gzip.decompress(content))
+
+    def test_nothing_else_is_reachable(self):
+        for path in ("/missing.js", "/js", "/../README.md", "/index.htm", "//index.html"):
+            self.assertEqual(404, self.request("GET", path)[0].status, path)
+
+    def test_no_external_resources(self):
+        for file in (ROOT / "web").rglob("*.*"):
+            for url in re.findall(r"(?:https?:)?//[a-z0-9.-]+\.[a-z]{2,}", file.read_text()):
+                self.assertEqual("http://www.w3.org", url, file)
 
 
 class CommandLineTest(unittest.TestCase):

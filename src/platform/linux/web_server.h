@@ -53,7 +53,8 @@ class WebServer {
   void startEvents(Connection& connection, Mode mode, uint32_t now);
   void sendEvents(uint32_t now);
   void respond(Connection& connection, uint16_t status, std::string_view contentType,
-               std::string_view body);
+               std::string_view body,
+               bool isCompressed = false);
   void respondError(Connection& connection, uint16_t status, std::string_view code);
   size_t eventConnections() const;
 
