@@ -8,8 +8,11 @@
 |---|---|
 | `uniglow-@VERSION@-linux-x86_64.tar.gz` | Linux on PCs and servers |
 | `uniglow-@VERSION@-linux-arm64.tar.gz` | Linux on 64-bit ARM, for example Raspberry Pi 3 and later with a 64-bit system |
-| `uniglow-@VERSION@-esp32s3-full.bin` | ESP32-S3-DevKitC-1, complete image for address `0x0` |
-| `uniglow-@VERSION@-esp32s3-app.bin` | ESP32-S3-DevKitC-1, only the application for address `0x10000` |
+| `uniglow-@VERSION@-esp32s3_n16r8-full.bin` | ESP32-S3-DevKitC-1 N16R8 |
+| `uniglow-@VERSION@-lolin_s3-full.bin` | LOLIN S3 (not tested on a real board) |
+| `uniglow-@VERSION@-arduino_nano_esp32-full.bin` | Arduino Nano ESP32 (not tested on a real board) |
+
+The `full` files are complete images for address `0x0`. The `app` files contain only the application for address `0x10000`. Boards without PSRAM are not supported.
 
 The [README](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/README.md#install-a-release) explains the installation.
 

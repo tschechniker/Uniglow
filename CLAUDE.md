@@ -52,6 +52,20 @@ Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln �
 - Uniglow arbeitet auf dem ESP32 ausschließlich als Access Point mit eigener SSID. Es verbindet sich nie mit einem anderen WLAN.
 - Kein Station-Modus, keine Netzsuche und keine Eingabe fremder Zugangsdaten, auch nicht vorbereitend oder als Option.
 
+### ESP32-Boards und Speicher
+
+| Board | PlatformIO-Umgebung |
+|---|---|
+| ESP32-S3-DevKitC-1 N16R8 | `esp32s3_n16r8` |
+| LOLIN S3 | `lolin_s3` |
+| Arduino Nano ESP32 | `arduino_nano_esp32` |
+
+- Alle Boards haben 16 MB Flash und 8 MB Octal-PSRAM und teilen sich `sdkconfig.defaults` und `partitions.csv`. PSRAM ist Pflicht, Boards ohne PSRAM werden nicht unterstützt.
+- Große Puffer und Objekte gehören ins PSRAM: statische mit `EXT_RAM_BSS_ATTR`, dynamische ab 16 KB landen von selbst dort.
+- Task-Stacks, DMA-Puffer (DMX, Audio), atomare Variablen und alles, was Interrupts nutzen, bleiben im internen RAM.
+- PSRAM ist eine Sache der Plattform: Der Kern kennt weder PSRAM noch `EXT_RAM_BSS_ATTR`.
+- Änderungen an der Firmware müssen für alle drei Boards bauen. Ein neues Board braucht die Zustimmung des Maintainers und einen Eintrag in `platformio.ini`, in der CI-Matrix, im README und in `.github/release-notes.md`.
+
 ### Ordner
 
 ```text
@@ -159,7 +173,9 @@ test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
 test/release/run.py    # Tests für Versionsregeln und Changelog, vollständig nur mit git-cliff
 pio run -e linux_release # statisch gelinktes Linux-Programm für Releases
-pio run -e esp32s3     # ESP32-Firmware bauen (ESP32-S3-DevKitC-1)
+pio run -e esp32s3_n16r8      # Firmware für ESP32-S3-DevKitC-1 N16R8
+pio run -e lolin_s3           # Firmware für LOLIN S3
+pio run -e arduino_nano_esp32 # Firmware für Arduino Nano ESP32
 ```
 
 - Jede Funktion im Kern hat Tests, jeder Bugfix einen Test, der den Fehler vorher zeigt.
