@@ -12,7 +12,7 @@ SimulatedDmxOutput::SimulatedDmxOutput(std::FILE* file, size_t channelCount,
       everyNthFrame_(std::max<uint32_t>(everyNthFrame, 1)) {}
 
 bool SimulatedDmxOutput::send(const Universe& universe) {
-  if (frameCount_++ % everyNthFrame_ != 0) return true;
+  if (frameCount_++ % everyNthFrame_ != 0 || !file_) return true;
   std::fputs("  DMX", file_);
   for (size_t i = 0; i < channelCount_; ++i) std::fprintf(file_, " %3u", universe.get(i));
   std::fputc('\n', file_);

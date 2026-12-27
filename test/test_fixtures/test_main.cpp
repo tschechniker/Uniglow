@@ -190,6 +190,52 @@ static void test_write_unknown_fixture() {
   TEST_ASSERT_FALSE(patch.write(0, FixtureState(), universe));
 }
 
+static void test_fixtures_keep_their_index() {
+  FixtureProfile profile;
+  profile.footprint = 1;
+  profile.mappingCount = 1;
+  profile.mappings[0] = {Capability::Dimmer, 0};
+  const auto at = [](uint32_t number) { return *DmxAddress::fromNumber(number); };
+  Patch patch;
+  for (uint32_t i = 1; i <= 3; ++i) TEST_ASSERT_TRUE(patch.add(profile, at(i)) == PatchResult::Ok);
+  patch.remove(1);
+  TEST_ASSERT_EQUAL_size_t(3, patch.size());
+  TEST_ASSERT_FALSE(patch.has(1));
+  TEST_ASSERT_TRUE(patch.has(2));
+  TEST_ASSERT_EQUAL_UINT16(3, patch.address(2).number());
+  TEST_ASSERT_EQUAL_size_t(1, patch.freeIndex());
+  Universe universe;
+  TEST_ASSERT_FALSE(patch.write(1, FixtureState(), universe));
+
+  TEST_ASSERT_TRUE(patch.add(profile, at(512)) == PatchResult::Ok);
+  TEST_ASSERT_EQUAL_UINT16(512, patch.address(1).number());
+  patch.remove(2);
+  patch.remove(2);
+  patch.remove(99);
+  TEST_ASSERT_EQUAL_size_t(2, patch.size());
+  patch.remove(1);
+  patch.remove(0);
+  TEST_ASSERT_EQUAL_size_t(0, patch.size());
+}
+
+static void test_fixture_can_be_replaced() {
+  FixtureProfile profile;
+  profile.footprint = 4;
+  profile.mappingCount = 1;
+  profile.mappings[0] = {Capability::Dimmer, 0};
+  const auto at = [](uint32_t number) { return *DmxAddress::fromNumber(number); };
+  Patch patch;
+  patch.add(profile, at(1));
+  patch.add(profile, at(5));
+  // Overlaps only with its own old position.
+  TEST_ASSERT_TRUE(patch.set(1, profile, at(7)) == PatchResult::Ok);
+  TEST_ASSERT_TRUE(patch.set(1, profile, at(4)) == PatchResult::Overlap);
+  TEST_ASSERT_TRUE(patch.set(1, profile, at(510)) == PatchResult::OutOfRange);
+  TEST_ASSERT_TRUE(patch.set(kMaxFixtures, profile, at(20)) == PatchResult::Full);
+  TEST_ASSERT_EQUAL_UINT16(7, patch.address(1).number());
+  TEST_ASSERT_TRUE(patch.set(1, profile, at(509)) == PatchResult::Ok);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_state_defaults_are_dark_centered_and_open);
@@ -206,5 +252,7 @@ int main() {
   RUN_TEST(test_write_keeps_emitters_with_dimmer_channel);
   RUN_TEST(test_write_discrete_channels);
   RUN_TEST(test_write_unknown_fixture);
+  RUN_TEST(test_fixtures_keep_their_index);
+  RUN_TEST(test_fixture_can_be_replaced);
   return UNITY_END();
 }

@@ -21,6 +21,9 @@ class TempoSpeedRule {
  public:
   explicit TempoSpeedRule(const TempoSpeedConfig& config = {}) : config_(config) {}
 
+  // Keeps the current factor, so that the speed does not jump.
+  void setConfig(const TempoSpeedConfig& config) { config_ = config; }
+
   // Returns the speed factor. It returns to 1, the base speed, in silence,
   // with an uncertain tempo or if the scene does not allow the rule.
   float update(const AudioFeatures& features, uint32_t elapsedMs, bool allowed);
@@ -47,6 +50,8 @@ constexpr uint32_t kMinSceneDurationMs = 1000;
 class BeatSceneRule {
  public:
   explicit BeatSceneRule(const BeatSceneConfig& config = {}) : config_(config) {}
+
+  void setConfig(const BeatSceneConfig& config) { config_ = config; }
 
   // Call when a scene starts, no matter why.
   void restart();

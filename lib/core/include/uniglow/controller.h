@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <string_view>
+
+#include "uniglow/audio.h"
+#include "uniglow/engine.h"
+#include "uniglow/json.h"
+#include "uniglow/show.h"
+#include "uniglow/storage.h"
+
+namespace uniglow {
+
+// Grow with every change, so that user interfaces know what to load again.
+struct Revisions {
+  uint32_t any = 1;  // everything, including the live state
+  uint32_t scenes = 1;
+  uint32_t fixtures = 1;
+  uint32_t settings = 1;
+};
+
+// What a user operates during a show.
+struct LiveState {
+  Revisions revisions;
+  size_t scene = Engine::kNoScene;
+  float master = 1.0F;
+  float speed = 1.0F;
+  bool blackout = false;
+  // The simulated music.
+  float bpm = 120.0F;
+  float level = 1.0F;
+  bool silence = false;
+};
+
+struct LiveChange {
+  std::optional<size_t> scene;
+  std::optional<float> master;
+  std::optional<float> speed;
+  std::optional<bool> blackout;
+  std::optional<float> bpm;
+  std::optional<float> level;
+  std::optional<bool> silence;
+};
+
+// The result of the latest frame, for display.
+struct FrameSnapshot {
+  uint32_t frame = 0;
+  float speed = 0.0F;  // including the influence of the music
+  bool fading = false;
+  AudioFeatures audio;
+  FixtureStates states{};
+  Universe universe;
+};
+
+enum class EditResult : uint8_t {
+  Ok,
+  NotFound,
+  Conflict,  // someone else changed it in the meantime
+  Full,
+  Overlap,
+  OutOfRange,
+  Invalid,
+  StorageFailed,
+};
+
+// Connects the two threads of Uniglow. The render thread computes frames and
+// never waits: if the other thread holds the lock, it continues with what it
+// has and picks up changes in a later frame. The API thread is the only one
+// that changes the show. It holds the lock just to copy memory, never while it
+// uses the storage.
+//
+// The object takes more than 100 KB and does not belong on a stack.
+class Controller {
+ public:
+  static constexpr float kMinBpm = 40.0F;
+  static constexpr float kMaxBpm = 240.0F;
+
+  // Starts with the sample show. Without storage, nothing is saved.
+  Controller();
+  Controller(const Controller&) = delete;
+  Controller& operator=(const Controller&) = delete;
+
+  // Loads the show or, if the storage is empty, saves the sample show. Damaged
+  // documents are set aside. Returns false if the storage does not work; then
+  // the program should not continue, or it could overwrite data. Must be called
+  // before the threads start.
+  bool open(Storage& storage);
+
+  // --- Render thread ---
+
+  // Computes the frame for this point in time. The result is valid until the
+  // next call.
+  const Universe& renderFrame(uint32_t nowMs);
+
+  // --- API thread ---
+
+  // Applies everything or, if a value is invalid, nothing.
+  bool change(const LiveChange& change);
+  LiveState live() const;
+  void copyFrame(FrameSnapshot& frame) const;
+  const Show& show() const { return show_; }
+
+  // Changes are saved first and only then become active. An id of 0 creates a
+  // new entry, otherwise the revision must match. The id of the result is
+  // returned in id.
+  EditResult saveFixture(uint32_t& id, uint32_t revision, const FixtureDraft& draft);
+  EditResult deleteFixture(uint32_t id);  // also removes it from all scenes
+  EditResult saveScene(uint32_t& id, uint32_t revision, const Scene& scene);
+  EditResult duplicateScene(uint32_t& id);
+  EditResult deleteScene(uint32_t id);
+  EditResult saveSettings(uint32_t revision, const EngineConfig& config);
+
+  // Saves the live state if it has changed, but not more often than every two
+  // seconds. Call regularly, and with force before the program ends.
+  bool saveLiveState(uint32_t nowMs, bool force = false);
+
+ private:
+  static constexpr uint32_t kSaveIntervalMs = 2000;
+
+  void takeChanges();
+  void publish();
+
+  bool loadShow();
+  bool loadLiveState(JsonDocument& document);
+  template <typename Read>
+  bool loadDocument(StorageKey key, JsonDocument& document, Read read);
+  bool store(StorageKey key, const JsonWriter& json);
+  JsonWriter writer() { return JsonWriter(text_.data(), text_.size()); }
+  bool storeScene(const SceneInfo& info, const Scene& scene);
+  bool storeLiveState(const LiveState& live);
+
+  // Written by the API thread, with the lock.
+  Show show_;
+
+  // Shared, only with the lock.
+  mutable std::mutex mutex_;
+  LiveState live_;
+  bool sceneRequested_ = false;
+  bool scenesChanged_ = false;
+  bool activeSceneEdited_ = false;
+  bool patchChanged_ = false;
+  bool configChanged_ = false;
+  size_t playingScene_ = Engine::kNoScene;  // what the engine shows, index in show_
+  FrameSnapshot snapshot_;
+
+  // API thread only.
+  Storage* storage_ = nullptr;
+  uint32_t nextId_ = 1;
+  uint32_t savedRevision_ = 0;
+  uint32_t savedAtMs_ = 0;
+  Scene draft_;
+  std::array<char, kMaxJsonBytes> text_{};
+
+  // Render thread only.
+  Patch patch_;
+  Engine engine_;
+  SimulatedFeatures music_;
+  AudioFeatures features_;
+  uint32_t frame_ = 0;
+};
+
+}  // namespace uniglow

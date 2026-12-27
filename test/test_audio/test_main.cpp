@@ -53,6 +53,8 @@ static void test_bass_is_loudest_on_the_beat() {
   SimulatedFeatures source;
   const AudioFeatures onBeat = source.update(0);
   const AudioFeatures offBeat = source.update(400);
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, onBeat.beatPhase);
+  TEST_ASSERT_EQUAL_FLOAT(0.8F, offBeat.beatPhase);
   TEST_ASSERT_EQUAL_FLOAT(1.0F, onBeat.bass);
   TEST_ASSERT_TRUE(offBeat.bass < 0.1F);
   TEST_ASSERT_TRUE(offBeat.level < onBeat.level);
@@ -94,6 +96,23 @@ static void test_inputs_are_limited() {
   TEST_ASSERT_EQUAL_FLOAT(0.0F, features.bpmConfidence);
 }
 
+static void test_level_scales_the_bands() {
+  SimulatedFeatures loud;
+  SimulatedFeatures quiet;
+  quiet.setLevel(0.5F);
+  quiet.setLevel(NAN);  // ignored
+  loud.update(0);
+  quiet.update(0);
+  const AudioFeatures a = loud.update(100);
+  const AudioFeatures b = quiet.update(100);
+  TEST_ASSERT_EQUAL_FLOAT(a.level / 2, b.level);
+  TEST_ASSERT_EQUAL_FLOAT(a.bass / 2, b.bass);
+  quiet.setLevel(0.0F);
+  const AudioFeatures none = quiet.update(5000);
+  TEST_ASSERT_TRUE(none.silence);
+  TEST_ASSERT_EQUAL_UINT32(b.beatCount, none.beatCount);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_features_default_to_silence);
@@ -104,5 +123,6 @@ int main() {
   RUN_TEST(test_bass_is_loudest_on_the_beat);
   RUN_TEST(test_silence_stops_beats_and_levels);
   RUN_TEST(test_inputs_are_limited);
+  RUN_TEST(test_level_scales_the_bands);
   return UNITY_END();
 }

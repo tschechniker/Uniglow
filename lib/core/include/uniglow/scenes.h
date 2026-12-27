@@ -5,8 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "uniglow/beat.h"
 #include "uniglow/effects.h"
 #include "uniglow/fixtures.h"
+#include "uniglow/name.h"
 
 namespace uniglow {
 
@@ -28,15 +30,18 @@ struct FixtureAssignment {
 
 // Fixtures that use the same effect share its phase and stay in sync.
 struct Scene {
-  const char* name = "";
+  Name name;
   std::array<FixtureAssignment, kMaxFixtures> assignments{};
   std::array<ColorGradient, kMaxSceneEffects> gradients{};
   std::array<CircleMovement, kMaxSceneEffects> movements{};
   uint8_t assignmentCount = 0;
   uint8_t gradientCount = 0;
   uint8_t movementCount = 0;
+  uint32_t fadeMs = 2000;  // how long it takes to fade to this scene
+  uint8_t fadeBeats = 0;   // not 0: fade for this many beats instead
 
-  // Which reaction rules may act while this scene is active.
+  // Which reaction rules may act while this scene is active. Effects that are
+  // set to beats always follow the music.
   bool followsTempo = true;
   bool changesOnBeats = true;
 
@@ -50,16 +55,24 @@ using FixtureStates = std::array<FixtureState, kMaxFixtures>;
 // Runs the effects of one scene.
 class ScenePlayer {
  public:
-  // The scene is referenced, not copied, and must outlive its use.
-  void start(const Scene& scene);
-  void advance(uint32_t elapsedMs, float speed, float maxFlashHz);
+  // Copies the scene, so that the original may change while this one plays.
+  void start(const Scene& scene, const BeatTime& time = {});
+  // Changes the scene without restarting its effects.
+  void replace(const Scene& scene, const BeatTime& time = {});
+  // The speed only applies to effects that are not set to beats.
+  void advance(uint32_t elapsedMs, float speed, float maxFlashHz, const BeatTime& time = {});
   // Fixtures without an assignment get the default state, which is dark.
   void render(FixtureStates& states) const;
 
+  // The scene that was started last, or an empty one.
+  const Scene& scene() const { return scene_; }
+
  private:
-  const Scene* scene_ = nullptr;
+  Scene scene_{};
   std::array<Phase, kMaxSceneEffects> gradientPhases_{};
   std::array<Phase, kMaxSceneEffects> movementPhases_{};
+  std::array<BeatCycle, kMaxSceneEffects> gradientBeats_{};
+  std::array<BeatCycle, kMaxSceneEffects> movementBeats_{};
 };
 
 // Crossfades between scenes. Continuous values fade, discrete ones switch in
@@ -67,13 +80,20 @@ class ScenePlayer {
 class SceneMixer {
  public:
   // Fades from whatever is visible right now, even during another fade.
-  void start(const Scene& scene, uint32_t fadeMs);
-  void advance(uint32_t elapsedMs, float speed, float maxFlashHz);
+  void start(const Scene& scene) { start(scene, scene.fadeMs, {}); }
+  void start(const Scene& scene, uint32_t fadeMs, const BeatTime& time);
+  // For a scene that was edited while it is active: its effects continue and
+  // the difference fades in quickly.
+  void replace(const Scene& scene, const BeatTime& time = {});
+  void advance(uint32_t elapsedMs, float speed, float maxFlashHz, const BeatTime& time = {});
 
   const FixtureStates& states() const { return output_; }
   bool isFading() const { return elapsedMs_ < fadeMs_; }
+  const Scene& scene() const { return current_.scene(); }
 
  private:
+  static constexpr uint32_t kReplaceFadeMs = 300;
+
   void render();
 
   ScenePlayer current_;

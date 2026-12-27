@@ -12,7 +12,8 @@ namespace uniglow {
 // Prints channel values instead of sending them.
 class SimulatedDmxOutput : public DmxOutput {
  public:
-  // Prints the first channelCount channels of every nth frame.
+  // Prints the first channelCount channels of every nth frame, or nothing
+  // without a file.
   SimulatedDmxOutput(std::FILE* file, size_t channelCount, uint32_t everyNthFrame);
 
   bool send(const Universe& universe) override;

@@ -44,29 +44,54 @@ bool FixtureProfile::isValid() const {
   return true;
 }
 
-PatchResult Patch::add(const FixtureProfile& profile, DmxAddress address) {
+size_t Patch::freeIndex() const {
+  for (size_t i = 0; i < entries_.size(); ++i) {
+    if (!entries_[i].used) return i;
+  }
+  return kNone;
+}
+
+PatchResult Patch::check(size_t fixture, const FixtureProfile& profile, DmxAddress address) const {
   if (!profile.isValid()) return PatchResult::InvalidProfile;
-  if (count_ >= entries_.size()) return PatchResult::Full;
+  if (fixture >= entries_.size()) return PatchResult::Full;
 
   const size_t start = address.index();
   const size_t end = start + profile.footprint;
   if (end > kUniverseSize) return PatchResult::OutOfRange;
 
-  for (size_t i = 0; i < count_; ++i) {
-    const size_t otherStart = entries_[i].start;
-    const size_t otherEnd = otherStart + entries_[i].profile->footprint;
+  for (size_t i = 0; i < size_; ++i) {
+    if (!entries_[i].used || i == fixture) continue;
+    const size_t otherStart = entries_[i].address.index();
+    const size_t otherEnd = otherStart + entries_[i].profile.footprint;
     if (start < otherEnd && otherStart < end) return PatchResult::Overlap;
   }
-  entries_[count_].profile = &profile;
-  entries_[count_].start = address.index();
-  ++count_;
   return PatchResult::Ok;
 }
 
+PatchResult Patch::add(const FixtureProfile& profile, DmxAddress address) {
+  return set(freeIndex(), profile, address);
+}
+
+PatchResult Patch::set(size_t fixture, const FixtureProfile& profile, DmxAddress address) {
+  const PatchResult result = check(fixture, profile, address);
+  if (result != PatchResult::Ok) return result;
+  entries_[fixture].used = true;
+  entries_[fixture].profile = profile;
+  entries_[fixture].address = address;
+  if (fixture >= size_) size_ = fixture + 1;
+  return PatchResult::Ok;
+}
+
+void Patch::remove(size_t fixture) {
+  if (!has(fixture)) return;
+  entries_[fixture].used = false;
+  while (size_ > 0 && !entries_[size_ - 1].used) --size_;
+}
+
 bool Patch::write(size_t fixture, const FixtureState& state, Universe& universe) const {
-  if (fixture >= count_) return false;
-  const FixtureProfile& profile = *entries_[fixture].profile;
-  const size_t start = entries_[fixture].start;
+  if (!has(fixture)) return false;
+  const FixtureProfile& profile = entries_[fixture].profile;
+  const size_t start = entries_[fixture].address.index();
   const bool emulateDimmer = !profile.has(Capability::Dimmer);
 
   for (size_t i = 0; i < profile.mappingCount; ++i) {

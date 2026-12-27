@@ -131,6 +131,7 @@ Die CI prüft Commits mit demselben Skript.
 ## Branches und Pull Requests
 
 - Nie direkt auf `main` committen. Änderungen kommen nur über einen Pull Request nach `main`.
+- Vor der ersten Änderung einer Aufgabe wird von aktuellem `main` ein passender Branch angelegt. Steht der Arbeitsordner noch auf `main`, zuerst den Branch wechseln, dann Dateien ändern.
 - Jede Änderung entsteht in einem eigenen Branch nach [Conventional Branch](https://conventional-branch.github.io/): `<type>/<description>`
 - **Typen:** `feature`, `bugfix`, `hotfix`, `release`, `chore`
 - Beschreibung auf Englisch, nur Kleinbuchstaben, Ziffern und einzelne Bindestriche, zum Beispiel `feature/core-foundation`
@@ -140,6 +141,8 @@ Die CI prüft Commits mit demselben Skript.
 ```sh
 pio test -e native     # Unit-Tests ohne Hardware
 pio run -e native      # Linux-Programm bauen
+test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
+test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
 pio run -e esp32s3     # ESP32-Firmware bauen (ESP32-S3-DevKitC-1)
 ```
 

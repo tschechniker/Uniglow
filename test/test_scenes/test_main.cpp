@@ -34,6 +34,11 @@ static Scene movingScene(float cyclesPerSecond) {
   return scene;
 }
 
+static void startWithFade(SceneMixer& mixer, Scene scene, uint32_t fadeMs) {
+  scene.fadeMs = fadeMs;
+  mixer.start(scene);
+}
+
 static uint16_t value(const SceneMixer& mixer, Capability capability) {
   return mixer.states()[0].get(capability);
 }
@@ -117,7 +122,7 @@ static void test_player_limits_flashes() {
 static void test_first_scene_fades_in_from_dark() {
   const Scene scene = staticScene(60000);
   SceneMixer mixer;
-  mixer.start(scene, 1000);
+  startWithFade(mixer, scene, 1000);
   TEST_ASSERT_TRUE(mixer.isFading());
   TEST_ASSERT_EQUAL_UINT16(0, value(mixer, Capability::Dimmer));
   mixer.advance(500, 1.0F, kFlashHz);
@@ -130,7 +135,7 @@ static void test_first_scene_fades_in_from_dark() {
 static void test_scene_without_fade_starts_at_once() {
   const Scene scene = staticScene(60000);
   SceneMixer mixer;
-  mixer.start(scene, 0);
+  startWithFade(mixer, scene, 0);
   TEST_ASSERT_FALSE(mixer.isFading());
   TEST_ASSERT_EQUAL_UINT16(60000, value(mixer, Capability::Dimmer));
 }
@@ -139,8 +144,8 @@ static void test_discrete_values_switch_in_the_middle() {
   const Scene a = staticScene(0, 10);
   const Scene b = staticScene(0, 200);
   SceneMixer mixer;
-  mixer.start(a, 0);
-  mixer.start(b, 1000);
+  startWithFade(mixer, a, 0);
+  startWithFade(mixer, b, 1000);
   mixer.advance(499, 1.0F, kFlashHz);
   TEST_ASSERT_EQUAL_UINT16(10, value(mixer, Capability::Gobo));
   mixer.advance(1, 1.0F, kFlashHz);
@@ -151,8 +156,8 @@ static void test_fade_covers_the_full_16_bit_range() {
   const Scene a = staticScene(65535);
   const Scene b = staticScene(0);
   SceneMixer mixer;
-  mixer.start(a, 0);
-  mixer.start(b, 1000);
+  startWithFade(mixer, a, 0);
+  startWithFade(mixer, b, 1000);
   mixer.advance(250, 1.0F, kFlashHz);
   TEST_ASSERT_UINT16_WITHIN(1, 49151, value(mixer, Capability::Dimmer));
   mixer.advance(std::numeric_limits<uint32_t>::max(), 1.0F, kFlashHz);
@@ -163,9 +168,23 @@ static void test_fade_covers_the_full_16_bit_range() {
 static void test_very_long_fade_does_not_overflow() {
   const Scene scene = staticScene(65535);
   SceneMixer mixer;
-  mixer.start(scene, std::numeric_limits<uint32_t>::max());
+  startWithFade(mixer, scene, std::numeric_limits<uint32_t>::max());
   mixer.advance(0x80000000U, 1.0F, kFlashHz);
   TEST_ASSERT_UINT16_WITHIN(1, 32768, value(mixer, Capability::Dimmer));
+}
+
+// Someone edits or deletes the scene while it is visible.
+static void test_playing_scene_does_not_depend_on_the_original() {
+  Scene scene = staticScene(60000);
+  SceneMixer mixer;
+  startWithFade(mixer, scene, 0);
+  Scene original = movingScene(1.0F);
+  original.fadeMs = 0;
+  mixer.start(original);
+  original = Scene();
+  mixer.advance(500, 1.0F, kFlashHz);
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, value(mixer, Capability::Dimmer));
+  TEST_ASSERT_EQUAL_UINT16(65535, value(mixer, Capability::Green));
 }
 
 // Scenes start and interrupt each other at any time. Nothing may jump.
@@ -173,14 +192,14 @@ static void test_scene_changes_never_jump() {
   Scene scenes[] = {movingScene(0.2F), staticScene(20000), movingScene(-0.4F)};
   scenes[2].movements[0].center = {50000, 10000};
   SceneMixer mixer;
-  mixer.start(scenes[0], 0);
+  startWithFade(mixer, scenes[0], 0);
   FixtureState last = mixer.states()[0];
   constexpr Capability kContinuous[] = {Capability::Dimmer, Capability::Red, Capability::Green,
                                         Capability::Pan, Capability::Tilt};
   for (int frame = 1; frame < 2000; ++frame) {
     if (frame % 33 == 0) {
       // 33 frames are 825 ms: every fade is interrupted before it ends.
-      mixer.start(scenes[(frame / 33) % 3], 1000);
+      startWithFade(mixer, scenes[(frame / 33) % 3], 1000);
       for (const Capability c : kContinuous) {
         TEST_ASSERT_UINT16_WITHIN(1, last.get(c), mixer.states()[0].get(c));
       }
@@ -205,6 +224,7 @@ int main() {
   RUN_TEST(test_discrete_values_switch_in_the_middle);
   RUN_TEST(test_fade_covers_the_full_16_bit_range);
   RUN_TEST(test_very_long_fade_does_not_overflow);
+  RUN_TEST(test_playing_scene_does_not_depend_on_the_original);
   RUN_TEST(test_scene_changes_never_jump);
   return UNITY_END();
 }
