@@ -131,10 +131,18 @@ Die CI prüft Commits mit demselben Skript.
 ## Branches und Pull Requests
 
 - Nie direkt auf `main` committen. Änderungen kommen nur über einen Pull Request nach `main`.
+- Einzige Ausnahme ist der Release-Workflow: Er pusht den Commit `chore: release X.Y.Z` und den Tag direkt auf `main`.
 - Vor der ersten Änderung einer Aufgabe wird von aktuellem `main` ein passender Branch angelegt. Steht der Arbeitsordner noch auf `main`, zuerst den Branch wechseln, dann Dateien ändern.
 - Jede Änderung entsteht in einem eigenen Branch nach [Conventional Branch](https://conventional-branch.github.io/): `<type>/<description>`
 - **Typen:** `feature`, `bugfix`, `hotfix`, `release`, `chore`
 - Beschreibung auf Englisch, nur Kleinbuchstaben, Ziffern und einzelne Bindestriche, zum Beispiel `feature/core-foundation`
+
+## Releases
+
+- Ein Release startet nur der Maintainer von Hand über den Workflow `Release` in GitHub Actions.
+- Die Version ergibt sich aus den Conventional Commits, die Regeln stehen in `cliff.toml`. Version nie von Hand ändern, keine Tags oder Releases von Hand anlegen.
+- Kommt eine weitere Stelle mit der Version dazu, wird sie in `scripts/set_version.py` ergänzt.
+- CVE-Funde in der Firmware blockieren das Release. Ausnahmen stehen mit Begründung in `.github/cve-exceptions.json` und brauchen die Zustimmung des Maintainers.
 
 ## Tests und Befehle
 
@@ -143,6 +151,8 @@ pio test -e native     # Unit-Tests ohne Hardware
 pio run -e native      # Linux-Programm bauen
 test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
+test/release/run.py    # Tests für Versionsregeln und Changelog, vollständig nur mit git-cliff
+pio run -e linux_release # statisch gelinktes Linux-Programm für Releases
 pio run -e esp32s3     # ESP32-Firmware bauen (ESP32-S3-DevKitC-1)
 ```
 

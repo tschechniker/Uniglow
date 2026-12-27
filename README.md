@@ -2,6 +2,8 @@
 
 Uniglow is an open-source controller for DMX lighting, including moving heads. It computes light and movement effects, crossfades between scenes and reacts to music. The idea is inspired by [WLED](https://kno.wled.ge/); Uniglow is an independent project and not affiliated with it.
 
+> **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
+
 > **Early development:** the lighting core works and is tested, but **Uniglow cannot control real lights yet**. Music and DMX output are simulated.
 
 ## Status
@@ -21,7 +23,28 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Raspberry Pi and Docker | planned |
 | Art-Net, sACN and USB DMX | planned |
 
-## Try it
+## Install a release
+
+Download the files from the [releases page](https://github.com/tschechniker/Uniglow/releases). `SHA256SUMS` contains the checksums: `sha256sum --check --ignore-missing SHA256SUMS`.
+
+**Linux:** choose `x86_64` for PCs or `arm64` for 64-bit ARM, for example a Raspberry Pi 3 or later with a 64-bit system. The program needs no other packages.
+
+```sh
+tar -xzf uniglow-*-linux-x86_64.tar.gz
+./uniglow-*-linux-x86_64/uniglow
+```
+
+Then open <http://localhost:8080>.
+
+**ESP32-S3-DevKitC-1:** write the complete image with [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/). This also erases settings stored on the board.
+
+```sh
+esptool --chip esp32s3 write-flash 0x0 uniglow-*-esp32s3-full.bin
+```
+
+For now, the firmware only runs a demo and logs its state. It has not been tested on a real board.
+
+## Build it yourself
 
 You need Linux, a C++17 compiler and [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html). No hardware is required.
 
@@ -99,6 +122,7 @@ pio run -e native                   # build the program
 test/integration/run.py             # tests of the running program
 test/embed_web/run.py               # tests of the script that embeds the web files
 test/commit-msg/run.sh              # tests of the commit message check
+test/release/run.py                 # tests of the version rules, needs git-cliff for all of them
 ```
 
 To work on the web interface, let Uniglow read the files directly. Changes are visible after reloading the page, without a build:
@@ -111,6 +135,34 @@ To work on the web interface, let Uniglow read the files directly. Changes are v
 - Changes reach `main` only through pull requests.
 - Uniglow avoids external dependencies. Read [DEPENDENCIES.md](DEPENDENCIES.md) before adding one.
 - The full project rules are in [CLAUDE.md](CLAUDE.md) (in German).
+
+### Releases
+
+The maintainer starts a release under **Actions > Release > Run workflow** on `main`. The CI does the rest:
+
+1. It derives the version from the commits since the last release. `feat` raises the second number, `fix`, `perf`, `refactor` and `revert` raise the third. Breaking changes raise the first number, or the second one before 1.0. Other types alone do not lead to a release.
+2. It runs all tests, builds all files and checks the firmware for known vulnerabilities.
+3. Only if everything passes, it commits the version to `main`, creates the tag and publishes the release with a changelog.
+
+### Security checks
+
+| Check | Covers | When |
+|---|---|---|
+| esp-idf-sbom | known vulnerabilities (CVEs) in ESP-IDF and its components | pull requests, `main`, releases, weekly |
+| Dependency review | known vulnerabilities in newly added dependencies | pull requests |
+| CodeQL | weaknesses in our own code, except the ESP32 code | pull requests, `main`, weekly |
+
+If a CVE does not affect Uniglow, add an [OpenVEX](https://github.com/openvex/spec) statement with the reason to `.github/cve-exceptions.json`:
+
+```json
+{
+  "vulnerability": { "name": "CVE-2026-00000" },
+  "products": [{ "identifiers": { "cpe23": "<CPE from the report>" } }],
+  "status": "not_affected",
+  "justification": "vulnerable_code_not_in_execute_path",
+  "impact_statement": "<why Uniglow is not affected>"
+}
+```
 
 ## License
 
