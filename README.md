@@ -18,7 +18,9 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Reactions: speed follows the tempo, scene changes after a number of beats | works, with simulated music |
 | DMX output over RS485 | planned |
 | Analysis of a line input | planned |
-| Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux, planned on the ESP32 |
+| Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux; built for the ESP32, not yet tested on a board |
+| ESP32 with its own Wi-Fi network | built, not yet tested on a board |
+| Saving scenes and fixtures | works on Linux, planned on the ESP32 |
 | Linux | works, with simulated music and DMX output |
 | Raspberry Pi and Docker | planned |
 | Art-Net, sACN and USB DMX | planned |
@@ -42,7 +44,21 @@ Then open <http://localhost:8080>.
 esptool --chip esp32s3 write-flash 0x0 uniglow-*-esp32s3-full.bin
 ```
 
-For now, the firmware only runs a demo and logs its state. It has not been tested on a real board.
+The firmware has not been tested on a real board yet.
+
+### Connect to the ESP32
+
+The ESP32 opens its own Wi-Fi network. It never joins another one, so you need neither a router nor the internet.
+
+1. Connect your phone to the network `Uniglow-XXXX`. The last four characters differ from device to device. The password is `uniglow-light`.
+2. If the phone warns that there is no internet, stay connected.
+3. Open <http://192.168.4.1> in your browser. <http://uniglow/> can work as well, but not on phones that look up names over mobile data.
+
+Up to four devices can connect, and three browsers can show live data at the same time.
+
+> **Known password:** it is public, the same for all devices, and cannot be changed yet. Everyone within range can control the light.
+
+Changes to scenes, fixtures and settings are lost when the ESP32 restarts. It then starts with the sample show.
 
 ## Build it yourself
 
@@ -91,7 +107,9 @@ pio run -e esp32s3
 pio run -e esp32s3 -t upload -t monitor
 ```
 
-For now, the firmware runs the demo show and only logs its state. It has been built, but not yet tested on a real board.
+The firmware does not use PSRAM, so it is the same for all variants of the board. Every ten seconds, it logs the free memory, the longest time for a frame and the number of late frames.
+
+After changes to `sdkconfig.defaults`, delete `sdkconfig.esp32s3` before the next build.
 
 ## How it works
 
@@ -104,7 +122,7 @@ audio input -> analysis -> features -> reaction rules
 
 - `lib/core` contains all lighting logic as portable C++17. It does not know any platform and receives the time as a parameter, which makes it fully testable on a PC.
 - `web` is the interface in plain HTML, CSS and JavaScript. `scripts/embed_web.py` compresses it, checks that it stays below 100 KB, and builds it into the program.
-- `src/platform` connects the core to the ESP32 and to Linux.
+- `src/platform` connects the core to the ESP32 and to Linux. Both use the same web server in `src/platform/sockets`.
 - Effects work with capabilities such as "RGB" or "pan/tilt" instead of channel numbers.
 - Effects run on a continuous phase. The speed can change at any time without a jump in light or movement.
 - Effects can also follow the beat: each color, circle or fade takes a chosen number of beats and ends on one.
