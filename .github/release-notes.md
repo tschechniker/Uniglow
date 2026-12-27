@@ -1,0 +1,13 @@
+> **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
+>
+> **No real lights yet:** music and DMX output are simulated. The firmware has not been tested on a real board.
+
+| File | For |
+|---|---|
+| `uniglow-@VERSION@-linux-x86_64.tar.gz` | Linux on PCs and servers |
+| `uniglow-@VERSION@-linux-arm64.tar.gz` | Linux on 64-bit ARM, for example Raspberry Pi 3 and later with a 64-bit system |
+| `uniglow-@VERSION@-esp32s3-full.bin` | ESP32-S3-DevKitC-1, complete image for address `0x0` |
+| `uniglow-@VERSION@-esp32s3-app.bin` | ESP32-S3-DevKitC-1, only the application for address `0x10000` |
+
+The [README](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/README.md#install-a-release) explains the installation.
+

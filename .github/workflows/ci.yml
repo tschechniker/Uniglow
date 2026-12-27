@@ -4,16 +4,30 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    # New vulnerabilities also appear without a change in this repository.
+    - cron: "23 4 * * 1"
+  # The release workflow runs the same checks and builds the release files.
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build, without a leading "v"
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A called workflow sees the name of the caller, so a push to main does not
+  # cancel a running release.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   PLATFORMIO_VERSION: "6.2.0"
+  ESP_IDF_SBOM_VERSION: "1.5.0"
+  VERSION: ${{ inputs.version }}
 
 jobs:
   commits:
@@ -39,9 +53,39 @@ jobs:
           done
           exit $status
 
-  native:
-    name: Tests and native build
+  dependencies:
+    name: New dependencies
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+
+  release-rules:
+    name: Release rules
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/install_git_cliff.sh "$RUNNER_TEMP/git-cliff"
+      - run: echo "$RUNNER_TEMP/git-cliff" >> "$GITHUB_PATH"
+      - run: test/release/run.py
+        env:
+          UNIGLOW_REQUIRE_GIT_CLIFF: "1"
+
+  native:
+    name: Tests and Linux program (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,12 +94,36 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "platformio==$PLATFORMIO_VERSION"
+      - if: inputs.version
+        run: scripts/set_version.py "$VERSION"
       - run: test/commit-msg/run.sh
       - run: test/embed_web/run.py
       - run: pio test -e native
       - run: pio run -e native
-      - run: .pio/build/native/uniglow --demo --fast --seconds 40
       - run: test/integration/run.py
+      # The program of the release is linked statically, so test it as well.
+      - run: pio run -e linux_release
+      - run: .pio/build/linux_release/uniglow --demo --fast --seconds 40
+      - run: test/integration/run.py
+        env:
+          UNIGLOW_BINARY: .pio/build/linux_release/uniglow
+      - name: Pack the program
+        if: inputs.version
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          name="uniglow-$VERSION-linux-$ARCH"
+          mkdir -p "dist/$name"
+          cp .pio/build/linux_release/uniglow LICENSE README.md "dist/$name/"
+          strip "dist/$name/uniglow"
+          "dist/$name/uniglow" --demo --fast --seconds 1 | grep -F "Uniglow $VERSION "
+          tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"
+      - if: inputs.version
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
 
   esp32s3:
     name: ESP32-S3 firmware
@@ -72,4 +140,61 @@ jobs:
           path: ~/.platformio
           key: platformio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
       - run: pip install "platformio==$PLATFORMIO_VERSION"
+      - if: inputs.version
+        run: scripts/set_version.py "$VERSION"
       - run: pio run -e esp32s3
+      # The list needs the build directory and ESP-IDF, the check only the list.
+      - name: List the components of the firmware
+        run: |
+          python -m venv "$RUNNER_TEMP/sbom"
+          "$RUNNER_TEMP/sbom/bin/pip" install "esp-idf-sbom==$ESP_IDF_SBOM_VERSION"
+          "$RUNNER_TEMP/sbom/bin/esp-idf-sbom" create --rem-config --rem-unused \
+            --output-file firmware.spdx .pio/build/esp32s3/project_description.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-components
+          path: firmware.spdx
+          if-no-files-found: error
+      - name: Pack the firmware
+        if: inputs.version
+        run: |
+          build=.pio/build/esp32s3
+          name="uniglow-$VERSION-esp32s3"
+          mkdir dist
+          cp "$build/firmware.bin" "dist/$name-app.bin"
+          # Same offsets and settings as "pio run -t upload".
+          ~/.platformio/packages/tool-esptool/esptool --chip esp32s3 merge-bin \
+            --output "dist/$name-full.bin" \
+            --flash-mode dio --flash-freq 80m --flash-size 8MB \
+            0x0 "$build/bootloader.bin" \
+            0x8000 "$build/partitions.bin" \
+            0x10000 "$build/firmware.bin"
+      - if: inputs.version
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-esp32s3
+          path: dist/*.bin
+          if-no-files-found: error
+
+  vulnerabilities:
+    name: Known vulnerabilities in the firmware
+    needs: esp32s3
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware-components
+          path: ${{ runner.temp }}/components
+      - run: pip install "esp-idf-sbom==$ESP_IDF_SBOM_VERSION"
+      # Fails on every CVE that is not listed as an exception with a reason.
+      - run: >-
+          esp-idf-sbom --no-progress check --vex .github/cve-exceptions.json
+          "$RUNNER_TEMP/components/firmware.spdx"
+        env:
+          COLUMNS: "160"
