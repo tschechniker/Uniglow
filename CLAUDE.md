@@ -21,7 +21,7 @@ WLED wird nur als Inspiration genannt. Uniglow darf nicht wie ein offizieller Ab
 ## Architektur
 
 - Der Kern (Fixtures, Effekte, Szenen, Kanalberechnung, Audioanalyse) ist portables C++17 ohne Aufrufe von ESP-IDF, FreeRTOS, POSIX oder Linux.
-- Der Kern greift nur über schmale Interfaces auf Hardware zu: DMX-Ausgabe, Audio-Eingang, Uhr, Speicher.
+- Der Kern greift nur über schmale Interfaces auf Hardware zu: DMX-Ausgabe, Audio-Eingang, Uhr, Speicher, WLAN-Verwaltung.
 - Abhängigkeiten zeigen nur nach innen: Plattformcode kennt den Kern, der Kern kennt keine Plattform.
 - Zeit wird immer als Parameter übergeben. Im Kern gibt es keine Systemuhr und keinen unkontrollierten Zufall. Zufallseffekte bekommen einen Seed.
 - Effekte rechnen mit einer fortlaufenden Phase, nicht mit `Zeit * Geschwindigkeit`. So darf sich die Geschwindigkeit jederzeit ändern, ohne dass Licht oder Bewegung springt.
@@ -47,12 +47,18 @@ Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln �
 - Die FFT ist eigener Code. ESP-DSP und ALSA-Bibliothek (`libasound`) sind externe Abhängigkeiten und brauchen eine Genehmigung.
 - Audio wird nur im Arbeitsspeicher verarbeitet, nie gespeichert oder übertragen.
 
+### WLAN
+
+- Uniglow arbeitet auf dem ESP32 ausschließlich als Access Point mit eigener SSID. Es verbindet sich nie mit einem anderen WLAN.
+- Kein Station-Modus, keine Netzsuche und keine Eingabe fremder Zugangsdaten, auch nicht vorbereitend oder als Option.
+
 ### Ordner
 
 ```text
 lib/core/            portabler Kern
 src/platform/esp32/  ESP32-Anbindung
 src/platform/linux/  Linux-Anbindung und simulierte Ausgabe
+src/platform/sockets/ Servercode für Linux und ESP32 (POSIX-Sockets, dort über lwIP)
 web/                 Weboberfläche
 test/                Unit-Tests
 scripts/             Hilfsskripte
@@ -66,7 +72,7 @@ Erlaubt sind ohne Rückfrage nur:
 
 - C++17-Standardbibliothek
 - ESP-IDF mit den mitgelieferten Komponenten (nur im ESP32-Code)
-- POSIX- und Linux-Systemaufrufe (nur im Linux-Code)
+- POSIX- und Linux-Systemaufrufe (nur im Linux-Code, POSIX-Sockets auch in `src/platform/sockets/`)
 - PlatformIO als Build-Werkzeug und Unity als Test-Framework (nie im ausgelieferten Programm)
 - offizielle GitHub Actions (`actions/*`), auf einen Commit-Hash festgelegt
 
