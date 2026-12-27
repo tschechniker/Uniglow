@@ -1,6 +1,6 @@
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 >
-> **No real lights yet:** music and DMX output are simulated. The firmware has not been tested on a real board.
+> **No real lights yet:** music and DMX output are simulated. The firmware has only been tested briefly on one board (ESP32-S3 N16R8).
 >
 > **ESP32:** connect to the Wi-Fi network `Uniglow-XXXX` with the password `uniglow-light` and open <http://192.168.4.1>. The password is public, so everyone within range can control the light.
 

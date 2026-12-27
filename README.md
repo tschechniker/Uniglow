@@ -18,8 +18,8 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Reactions: speed follows the tempo, scene changes after a number of beats | works, with simulated music |
 | DMX output over RS485 | planned |
 | Analysis of a line input | planned |
-| Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux; built for the ESP32, not yet tested on a board |
-| ESP32 with its own Wi-Fi network | built, not yet tested on a board |
+| Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
+| ESP32 with its own Wi-Fi network | works, tested briefly on one board |
 | Saving scenes and fixtures | works on Linux, planned on the ESP32 |
 | Linux | works, with simulated music and DMX output |
 | Raspberry Pi and Docker | planned |
@@ -44,7 +44,7 @@ Then open <http://localhost:8080>.
 esptool --chip esp32s3 write-flash 0x0 uniglow-*-esp32s3-full.bin
 ```
 
-The firmware has not been tested on a real board yet.
+The firmware has been tested briefly on an ESP32-S3 with 16 MB of flash and 8 MB of PSRAM (N16R8) and an iPhone. Not tested yet: Android, three browsers at the same time and running for a long time.
 
 ### Connect to the ESP32
 
