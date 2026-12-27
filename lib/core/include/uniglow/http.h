@@ -49,8 +49,9 @@ class HostPolicy {
   static constexpr size_t kMaxHosts = 8;
   static constexpr size_t kMaxHostBytes = 253;
 
-  // localhost, 127.0.0.1 and [::1] are always allowed.
-  explicit HostPolicy(uint16_t port) : port_(port) {}
+  // Allows localhost, 127.0.0.1 and [::1], unless withLocalhost is false.
+  explicit HostPolicy(uint16_t port, bool withLocalhost = true)
+      : port_(port), localhost_(withLocalhost) {}
 
   // Allows another name, without port. Returns false if it is not a valid host
   // name or the list is full.
@@ -73,6 +74,7 @@ class HostPolicy {
   std::array<Host, kMaxHosts> hosts_{};
   size_t count_ = 0;
   uint16_t port_;
+  bool localhost_;
   bool anyIpv4_ = false;
 };
 
