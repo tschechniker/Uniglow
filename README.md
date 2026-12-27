@@ -151,6 +151,7 @@ pio test -e native                  # unit tests
 pio run -e native                   # build the program
 test/integration/run.py             # tests of the running program
 test/embed_web/run.py               # tests of the script that embeds the web files
+test/storage/run.py                 # tests of the storage
 test/commit-msg/run.sh              # tests of the commit message check
 test/release/run.py                 # tests of the version rules, needs git-cliff for all of them
 ```
