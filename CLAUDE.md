@@ -66,6 +66,7 @@ Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln �
 - Der Programmcode läuft aus dem PSRAM (`CONFIG_SPIRAM_XIP_FROM_PSRAM`). Nur so läuft das Licht weiter, während der Flash schreibt oder löscht. Ohne diese Option sind Flash-Zugriffe im laufenden Betrieb nicht erlaubt.
 - Die Partition `show` enthält nur die Show und wird nie automatisch gelöscht, auch nicht bei Fehlern.
 - PSRAM ist eine Sache der Plattform: Der Kern kennt weder PSRAM noch `EXT_RAM_BSS_ATTR`.
+- Pins stehen nur in `src/platform/esp32/board_pins.h`. GPIO4 bis 7 sind für den I2S-Wandler reserviert.
 - Änderungen an der Firmware müssen für alle drei Boards bauen. Ein neues Board braucht die Zustimmung des Maintainers und einen Eintrag in `platformio.ini`, in der CI-Matrix, im README und in `.github/release-notes.md`.
 
 ### Ordner
@@ -178,6 +179,7 @@ pio run -e linux_release # statisch gelinktes Linux-Programm für Releases
 pio run -e esp32s3_n16r8      # Firmware für ESP32-S3-DevKitC-1 N16R8
 pio run -e lolin_s3           # Firmware für LOLIN S3
 pio run -e arduino_nano_esp32 # Firmware für Arduino Nano ESP32
+pio run -e esp32s3_n16r8_selftest # DMX-Selbsttest, nur für das Board, nie ausliefern
 ```
 
 - Jede Funktion im Kern hat Tests, jeder Bugfix einen Test, der den Fehler vorher zeigt.
