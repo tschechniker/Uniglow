@@ -20,6 +20,7 @@
 #include "platform/sockets/web_files.h"
 #include "platform/sockets/web_server.h"
 #include "uniglow/controller.h"
+#include "uniglow/dmx_timing.h"
 #include "uniglow/version.h"
 
 #if !defined(CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY) || !defined(CONFIG_SPIRAM_XIP_FROM_PSRAM)
@@ -35,7 +36,10 @@ constexpr char kTag[] = "uniglow";
 constexpr BaseType_t kRenderCore = 1;
 constexpr UBaseType_t kRenderPriority = 15;
 constexpr uint32_t kRenderStackBytes = 8192;
-constexpr uint32_t kFrameMs = 25;  // 40 frames per second
+constexpr uint32_t kFrameMs = uniglow::DmxTiming::kPeriodUs / 1000;
+#ifdef UNIGLOW_DMX_SELFTEST
+constexpr uint32_t kTestImages = 400;  // 10 seconds
+#endif
 constexpr uint32_t kLiveSaveQuietMs = 10000;  // spares the flash
 constexpr BaseType_t kServerCore = 0;
 constexpr UBaseType_t kServerPriority = 5;
@@ -59,31 +63,48 @@ uniglow::Controller& controller() {
   return instance;
 }
 
-#ifdef UNIGLOW_DMX_SELFTEST
+// In the internal memory, because interrupts use it.
 uniglow::EspDmxOutput dmxOutput;
 
-void testTask(void*) {
-  if (!dmxOutput.start(xTaskGetCurrentTaskHandle())) ESP_LOGE(kTag, "No DMX output");
-  uniglow::selftest::sendTestImages(dmxOutput, UINT32_MAX);
-}
+void renderAndSend() {
+  controller().setDmxState(dmxOutput.state());
+  const uniglow::Universe& universe = controller().renderFrame(espClock.nowMs());
+#ifdef UNIGLOW_DMX_SELFTEST
+  uniglow::selftest::expect(universe);
 #endif
+  dmxOutput.send(universe);
+}
 
-// There is no DMX output yet, so the frames are only shown in the browser.
+// The DMX output sets the pace, so that each frame is sent once. Without it,
+// the light is still computed for the web interface.
 void renderTask(void*) {
-  controller().renderFrame(espClock.nowMs());
+  // The interrupts of the output run on the core of this task.
+  const bool isPaced = dmxOutput.start(xTaskGetCurrentTaskHandle());
+  if (!isPaced) ESP_LOGE(kTag, "No DMX output");
+#ifdef UNIGLOW_DMX_SELFTEST
+  if (isPaced) uniglow::selftest::sendTestImages(dmxOutput, kTestImages);
+#endif
+  renderAndSend();
   ESP_LOGI(kTag, "First frame %" PRIu32 " ms after the start", esp_log_timestamp());
   TickType_t wakeTime = xTaskGetTickCount();
-  vTaskDelayUntil(&wakeTime, pdMS_TO_TICKS(kFrameMs));
-  int64_t expected = esp_timer_get_time();
+  int64_t expected = 0;
   for (;;) {
+    if (isPaced) {
+      // Continues if the output stops. More than one notification means that
+      // this task has missed the beginning of a frame.
+      const uint32_t periods = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2 * kFrameMs));
+      if (periods != 1) ++lateFrames;
+    } else if (xTaskDelayUntil(&wakeTime, pdMS_TO_TICKS(kFrameMs)) == pdFALSE) {
+      ++lateFrames;
+    }
     const int64_t start = esp_timer_get_time();
-    if (start - expected > longestDelayUs) longestDelayUs = static_cast<uint32_t>(start - expected);
+    if (expected != 0 && start - expected > longestDelayUs) {
+      longestDelayUs = static_cast<uint32_t>(start - expected);
+    }
     expected = start + kFrameMs * 1000;
-    controller().renderFrame(espClock.nowMs());
+    renderAndSend();
     const auto duration = static_cast<uint32_t>(esp_timer_get_time() - start);
     if (duration > longestFrameUs) longestFrameUs = duration;
-    // Returns false if the next frame should have started already.
-    if (xTaskDelayUntil(&wakeTime, pdMS_TO_TICKS(kFrameMs)) == pdFALSE) ++lateFrames;
   }
 }
 
@@ -100,6 +121,9 @@ void monitorTask(void*) {
              static_cast<unsigned>(heap_caps_get_largest_free_block(kCaps)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
              longestFrameUs.load(), longestDelayUs.load(), lateFrames.load());
+    ESP_LOGI(kTag, "DMX: %s, %" PRIu32 " frames sent, %" PRIu32 " repeated, %" PRIu32 " late",
+             dmxOutput.state() == uniglow::DmxState::Active ? "active" : "failed",
+             dmxOutput.sentFrames(), dmxOutput.repeatedFrames(), dmxOutput.lateFrames());
   }
 }
 
@@ -156,11 +180,7 @@ extern "C" void app_main() {
   uniglow::EspDmxOutput::holdLine();
   ESP_LOGI(kTag, "Uniglow %s", uniglow::version());
 #ifdef UNIGLOW_DMX_SELFTEST
-  if (uniglow::selftest::start(dmxOutput)) {
-    xTaskCreatePinnedToCore(testTask, "test", kRenderStackBytes, nullptr, kRenderPriority, nullptr,
-                            kRenderCore);
-  }
-  return;
+  uniglow::selftest::start(dmxOutput);
 #endif
   loadShow();
   // The light must not depend on anything that follows.
