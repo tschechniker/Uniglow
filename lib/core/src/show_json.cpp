@@ -194,6 +194,40 @@ bool readMovement(const JsonValue& value, Movement& movement) {
          readBeats(value["beatsPerCycle"], kMaxBeatsPerCycle, movement.beatsPerCycle);
 }
 
+// Finds the value whose name is the text.
+template <typename T>
+bool readNamed(const JsonValue& value, size_t count, std::string_view (*nameOf)(T), T& result) {
+  char buffer[16];
+  std::string_view text;
+  if (!value.getText(buffer, sizeof(buffer), text)) return false;
+  for (size_t i = 0; i < count; ++i) {
+    result = static_cast<T>(i);
+    if (nameOf(result) == text) return true;
+  }
+  return false;
+}
+
+bool readDimmer(const JsonValue& value, DimmerEffect& dimmer) {
+  if (!hasOnlyMembers(value, {"shape", "low", "high", "hold", "fade", "pattern", "width",
+                              "cyclesPerSecond", "beatsPerCycle"})) {
+    return false;
+  }
+  dimmer = DimmerEffect();
+  uint32_t width = 0;
+  if (!readNamed(value["shape"], kDimmerShapeCount, dimmerShapeName, dimmer.shape) ||
+      !readNamed(value["pattern"], kChasePatternCount, chasePatternName, dimmer.pattern) ||
+      !readFraction(value["low"], dimmer.low) || !readFraction(value["high"], dimmer.high) ||
+      !readFraction(value["hold"], dimmer.hold) || !readFraction(value["fade"], dimmer.fade) ||
+      !readWhole(value["width"], 1, kMaxFixtures, width)) {
+    return false;
+  }
+  dimmer.width = static_cast<uint8_t>(width);
+  return readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond, kMaxCyclesPerSecond,
+                   dimmer.cyclesPerSecond) &&
+         readBeats(value["beatsPerCycle"], kMaxBeatsPerCycle, dimmer.beatsPerCycle) &&
+         dimmer.isValid();
+}
+
 bool readBase(const JsonValue& value, FixtureState& state) {
   if (!value.is(JsonType::Object)) return false;
   state = FixtureState();
@@ -225,14 +259,25 @@ bool readEffect(const JsonValue& value, uint8_t count, int8_t& result) {
   return true;
 }
 
+// Both members are missing in scenes from older versions.
+bool readDimmerChoice(const JsonValue& value, uint8_t count, FixtureAssignment& assignment) {
+  assignment.dimmer = FixtureAssignment::kNone;
+  assignment.dimmerOffset = 0;
+  const JsonValue dimmer = value["dimmer"];
+  const JsonValue offset = value["dimmerOffset"];
+  return (!dimmer.exists() || readEffect(dimmer, count, assignment.dimmer)) &&
+         (!offset.exists() || readOffset(offset, assignment.dimmerOffset));
+}
+
 bool readAssignment(const JsonValue& value, const Scene& scene, FixtureAssignment& assignment) {
   return hasOnlyMembers(value, {"id", "base", "gradient", "gradientOffset", "movement",
-                                "movementOffset"}) &&
+                                "movementOffset", "dimmer", "dimmerOffset"}) &&
          readBase(value["base"], assignment.base) &&
          readEffect(value["gradient"], scene.gradientCount, assignment.gradient) &&
          readOffset(value["gradientOffset"], assignment.gradientOffset) &&
          readEffect(value["movement"], scene.movementCount, assignment.movement) &&
-         readOffset(value["movementOffset"], assignment.movementOffset);
+         readOffset(value["movementOffset"], assignment.movementOffset) &&
+         readDimmerChoice(value, scene.dimmerCount, assignment);
 }
 
 void writeEffect(JsonWriter& json, std::string_view name, std::string_view offsetName, int8_t index,
@@ -264,6 +309,40 @@ std::string_view movementShapeName(MovementShape shape) {
       return "random";
     case MovementShape::Points:
       return "points";
+  }
+  return {};
+}
+
+std::string_view dimmerShapeName(DimmerShape shape) {
+  switch (shape) {
+    case DimmerShape::Sine:
+      return "sine";
+    case DimmerShape::Triangle:
+      return "triangle";
+    case DimmerShape::RampUp:
+      return "rampUp";
+    case DimmerShape::RampDown:
+      return "rampDown";
+    case DimmerShape::Pulse:
+      return "pulse";
+    case DimmerShape::Chase:
+      return "chase";
+  }
+  return {};
+}
+
+std::string_view chasePatternName(ChasePattern pattern) {
+  switch (pattern) {
+    case ChasePattern::Forward:
+      return "forward";
+    case ChasePattern::Bounce:
+      return "bounce";
+    case ChasePattern::Center:
+      return "center";
+    case ChasePattern::Alternate:
+      return "alternate";
+    case ChasePattern::Fill:
+      return "fill";
   }
   return {};
 }
@@ -402,6 +481,22 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
         .endObject();
   }
 
+  json.endArray().key("dimmers").beginArray();
+  for (size_t i = 0; i < scene.dimmerCount; ++i) {
+    const DimmerEffect& dimmer = scene.dimmers[i];
+    json.beginObject()
+        .member("shape", dimmerShapeName(dimmer.shape))
+        .member("low", toFraction(dimmer.low))
+        .member("high", toFraction(dimmer.high))
+        .member("hold", toFraction(dimmer.hold))
+        .member("fade", toFraction(dimmer.fade))
+        .member("pattern", chasePatternName(dimmer.pattern))
+        .member("width", uint32_t{dimmer.width})
+        .member("cyclesPerSecond", dimmer.cyclesPerSecond)
+        .member("beatsPerCycle", uint32_t{dimmer.beatsPerCycle})
+        .endObject();
+  }
+
   json.endArray().key("fixtures").beginArray();
   const FixtureState defaults;
   for (size_t i = 0; i < scene.assignmentCount; ++i) {
@@ -421,6 +516,7 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
     json.endObject();
     writeEffect(json, "gradient", "gradientOffset", assignment.gradient, assignment.gradientOffset);
     writeEffect(json, "movement", "movementOffset", assignment.movement, assignment.movementOffset);
+    writeEffect(json, "dimmer", "dimmerOffset", assignment.dimmer, assignment.dimmerOffset);
     json.endObject();
   }
   json.endArray().endObject();
@@ -429,10 +525,11 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
 bool readScene(const JsonValue& value, const Show& show, bool skipUnknownFixtures, Scene& scene,
                JsonProblem& problem) {
   if (!hasOnlyMembers(value, {"id", "revision", "name", "fadeMs", "fadeBeats", "followsTempo",
-                              "changesOnBeats", "gradients", "movements", "fixtures"})) {
+                              "changesOnBeats", "gradients", "movements", "dimmers",
+                              "fixtures"})) {
     return fail(problem, {}, "unknown_field");
   }
-  scene.assignmentCount = scene.gradientCount = scene.movementCount = 0;
+  scene.assignmentCount = scene.gradientCount = scene.movementCount = scene.dimmerCount = 0;
   if (!readName(value["name"], scene.name)) return fail(problem, "name");
   if (!readWhole(value["fadeMs"], 0, kMaxFadeMs, scene.fadeMs)) return fail(problem, "fadeMs");
   if (!readBeats(value["fadeBeats"], kMaxBeats, scene.fadeBeats)) return fail(problem, "fadeBeats");
@@ -456,6 +553,15 @@ bool readScene(const JsonValue& value, const Show& show, bool skipUnknownFixture
       return fail(problem, "movements");
     }
     ++scene.movementCount;
+  }
+  const JsonValue dimmers = value["dimmers"];  // missing in scenes from older versions
+  if (dimmers.exists() && !dimmers.is(JsonType::Array)) return fail(problem, "dimmers");
+  for (JsonValue v = dimmers.first(); v.exists(); v = v.next()) {
+    if (scene.dimmerCount >= scene.dimmers.size() ||
+        !readDimmer(v, scene.dimmers[scene.dimmerCount])) {
+      return fail(problem, "dimmers");
+    }
+    ++scene.dimmerCount;
   }
 
   const JsonValue fixtures = value["fixtures"];

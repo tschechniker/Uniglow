@@ -75,7 +75,8 @@ enum class EditResult : uint8_t {
 // as damage. The document "format" contains {"format": <version>}. Without it,
 // the version is 1. It is written before the first scene in the new format.
 // 2: movements have a shape.
-constexpr uint32_t kStorageFormat = 2;
+// 3: scenes have brightness effects.
+constexpr uint32_t kStorageFormat = 3;
 
 enum class StorageState : uint8_t {
   None,  // there is no storage

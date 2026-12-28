@@ -425,6 +425,10 @@ class StorageTest(unittest.TestCase):
         scene = self.api("GET", "/api/scenes/2")
         scene["fixtures"].append(dict(scene["fixtures"][0], id=fixture["id"]))
         scene["movements"][0].update(shape="points", points=[[0, 0.25], [1, 0.75]], hold=0.5)
+        scene["dimmers"].append({
+            "shape": "chase", "low": 0, "high": 1, "hold": 0.5, "fade": 0.25, "pattern": "bounce",
+            "width": 1, "cyclesPerSecond": 0.5, "beatsPerCycle": 1})
+        scene["fixtures"][0].update(dimmer=0, dimmerOffset=0.5)
         scene = self.api("PUT", "/api/scenes/2", scene)
         self.api("DELETE", "/api/scenes/1")
         settings = self.api("GET", "/api/settings")
@@ -478,7 +482,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        (self.data / "format.json").write_text('{"format":3}')
+        (self.data / "format.json").write_text('{"format":4}')
         before = {path.name: path.read_bytes() for path in self.data.iterdir()}
         self.start()
         state = self.api("GET", "/api/state")

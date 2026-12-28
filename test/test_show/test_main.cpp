@@ -126,7 +126,7 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
   scene->name.set(std::string(Name::kMaxBytes, '"'));
   scene->fadeMs = 59999;
   scene->fadeBeats = 64;
-  scene->gradientCount = scene->movementCount = kMaxSceneEffects;
+  scene->gradientCount = scene->movementCount = scene->dimmerCount = kMaxSceneEffects;
   for (size_t i = 0; i < kMaxSceneEffects; ++i) {
     scene->gradients[i].colorCount = kMaxGradientColors;
     scene->gradients[i].cyclesPerSecond = -0.12345678F;
@@ -138,13 +138,16 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
     scene->movements[i].hold = 23456;
     scene->movements[i].pointCount = kMaxMovementPoints;
     scene->movements[i].points.fill({12345, 54321});
+    scene->dimmers[i] = {DimmerShape::RampDown, 12345, 54321, -0.12345678F, 256, 23456, 34567,
+                         ChasePattern::Alternate, kMaxFixtures};
   }
   scene->assignmentCount = kMaxFixtures;
   for (uint8_t i = 0; i < kMaxFixtures; ++i) {
     FixtureAssignment& assignment = scene->assignments[i];
     assignment.fixture = i;
-    assignment.gradient = assignment.movement = 7;
+    assignment.gradient = assignment.movement = assignment.dimmer = 7;
     assignment.gradientOffset = assignment.movementOffset = 0x1F9ADD37U;
+    assignment.dimmerOffset = 0x1F9ADD37U;
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
       const int value = isDiscrete(capability) ? 200 : 8091 + 137 * i;
@@ -164,6 +167,16 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
   TEST_ASSERT_EQUAL_UINT16(23456, movement.hold);
   TEST_ASSERT_EQUAL_UINT8(kMaxMovementPoints, movement.pointCount);
   TEST_ASSERT_EQUAL_UINT16(54321, movement.points[7].tilt);
+  const DimmerEffect& dimmer = controller->show().scenes[3].dimmers[7];
+  TEST_ASSERT_TRUE(dimmer.shape == DimmerShape::RampDown);
+  TEST_ASSERT_TRUE(dimmer.pattern == ChasePattern::Alternate);
+  TEST_ASSERT_EQUAL_UINT16(12345, dimmer.low);
+  TEST_ASSERT_EQUAL_UINT16(54321, dimmer.high);
+  TEST_ASSERT_EQUAL_UINT16(23456, dimmer.hold);
+  TEST_ASSERT_EQUAL_UINT16(34567, dimmer.fade);
+  TEST_ASSERT_EQUAL_UINT8(kMaxFixtures, dimmer.width);
+  TEST_ASSERT_EQUAL_UINT16(256, dimmer.beatsPerCycle);
+  TEST_ASSERT_EQUAL_INT8(7, controller->show().scenes[3].assignments[63].dimmer);
   TEST_ASSERT_EQUAL_UINT16(8091 + 137 * 63,
                            controller->show().scenes[3].assignments[63].base.get(Capability::Tilt));
 }
@@ -282,6 +295,74 @@ static void test_rejects_invalid_scenes() {
     TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
   }
   TEST_ASSERT_TRUE(reads(replaced(good, "\"id\":2,\"base\"", "\"id\":99,\"base\""), true));
+}
+
+static const char* const kDimmers =
+    "\"dimmers\":[{\"shape\":\"chase\",\"low\":0,\"high\":1,\"hold\":0.5,\"fade\":0.25,"
+    "\"pattern\":\"bounce\",\"width\":2,\"cyclesPerSecond\":1.5,\"beatsPerCycle\":3}]";
+
+static void test_rejects_invalid_brightness_effects() {
+  const Show& show = controller->show();
+  const std::string good =
+      replaced(replaced(storage.scene(1), "\"dimmers\":[]", kDimmers),
+               "\"dimmer\":null,\"dimmerOffset\":0", "\"dimmer\":0,\"dimmerOffset\":0.5");
+  static Scene scene;
+  const auto reads = [&](const std::string& text) {
+    JsonDocument document;
+    JsonProblem problem;
+    return document.parse(text) == JsonError::None &&
+           readScene(document.root(), show, false, scene, problem);
+  };
+  TEST_ASSERT_TRUE(reads(good));
+  TEST_ASSERT_EQUAL_UINT8(1, scene.dimmerCount);
+  TEST_ASSERT_EQUAL_INT8(0, scene.assignments[0].dimmer);
+  TEST_ASSERT_EQUAL_HEX32(0x80000000U, scene.assignments[0].dimmerOffset);
+  TEST_ASSERT_TRUE(scene.dimmers[0].pattern == ChasePattern::Bounce);
+  std::string nine = "\"dimmers\":[{";
+  const std::string one = std::string(kDimmers).substr(nine.size());
+  for (int i = 0; i < 8; ++i) nine += one.substr(0, one.size() - 1) + ",{";
+  nine += one;
+  const std::pair<std::string, std::string> changes[] = {
+      {"\"shape\":\"chase\"", "\"shape\":\"strobe\""},
+      {"\"shape\":\"chase\"", "\"shape\":5"},
+      {"\"shape\":\"chase\",", ""},
+      {"\"pattern\":\"bounce\"", "\"pattern\":\"a name that is far too long\""},
+      {"\"low\":0,\"high\":1", "\"low\":-0.1,\"high\":1"},
+      {"\"low\":0,\"high\":1", "\"low\":0,\"high\":1.1"},
+      {"\"hold\":0.5", "\"hold\":0.91"},
+      {"\"fade\":0.25", "\"fade\":null"},
+      {"\"width\":2", "\"width\":0"},
+      {"\"width\":2", "\"width\":65"},
+      {"\"cyclesPerSecond\":1.5", "\"cyclesPerSecond\":-5.1"},
+      {"\"beatsPerCycle\":3", "\"beatsPerCycle\":257"},
+      {"\"beatsPerCycle\":3", "\"beatsPerCycle\":3,\"more\":1"},
+      {kDimmers, "\"dimmers\":{}"},
+      {kDimmers, "\"dimmers\":[1]"},
+      {kDimmers, nine},
+      {"\"dimmer\":0,", "\"dimmer\":1,"},
+      {"\"dimmerOffset\":0.5", "\"dimmerOffset\":1.5"},
+  };
+  for (const auto& [from, to] : changes) {
+    TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to.c_str());
+  }
+}
+
+static void test_scenes_from_older_versions_have_no_brightness_effects() {
+  std::string text = replaced(storage.scene(1), "\"dimmers\":[],", "");
+  const std::string member = ",\"dimmer\":null,\"dimmerOffset\":0";
+  for (int i = 0; i < 4; ++i) text = replaced(text, member, "");
+  TEST_ASSERT_TRUE(text.find("dimmerOffset") == std::string::npos);
+  JsonDocument document;
+  JsonProblem problem;
+  auto scene = std::make_unique<Scene>(controller->show().scenes[0]);
+  scene->dimmerCount = 1;  // from an earlier scene
+  scene->assignments[0].dimmer = 0;
+  scene->assignments[0].dimmerOffset = 5;
+  TEST_ASSERT_TRUE(document.parse(text) == JsonError::None);
+  TEST_ASSERT_TRUE(readScene(document.root(), controller->show(), false, *scene, problem));
+  TEST_ASSERT_EQUAL_UINT8(0, scene->dimmerCount);
+  TEST_ASSERT_EQUAL_INT8(FixtureAssignment::kNone, scene->assignments[0].dimmer);
+  TEST_ASSERT_EQUAL_UINT32(0, scene->assignments[0].dimmerOffset);
 }
 
 static void test_scenes_from_older_versions_stay_free_of_beats() {
@@ -551,7 +632,7 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":3}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":4}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
@@ -577,7 +658,7 @@ static void test_format_is_raised_before_the_first_scene() {
   storage.writesUntilFailure = 1;
   TEST_ASSERT_TRUE(controller->saveScene(id, 1, controller->show().scenes[0]) ==
                    EditResult::StorageFailed);
-  TEST_ASSERT_EQUAL_STRING("{\"format\":2}", storage.documents[format].c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":3}", storage.documents[format].c_str());
   TEST_ASSERT_EQUAL_STRING(before.c_str(), storage.scene(1).c_str());
   storage.writesUntilFailure = 1;  // the format is not written again
   TEST_ASSERT_TRUE(controller->saveScene(id, 1, controller->show().scenes[0]) == EditResult::Ok);
@@ -688,6 +769,8 @@ int main() {
   RUN_TEST(test_every_16_bit_value_survives);
   RUN_TEST(test_rejects_invalid_fixtures);
   RUN_TEST(test_rejects_invalid_scenes);
+  RUN_TEST(test_rejects_invalid_brightness_effects);
+  RUN_TEST(test_scenes_from_older_versions_have_no_brightness_effects);
   RUN_TEST(test_scenes_from_older_versions_stay_free_of_beats);
   RUN_TEST(test_movements_from_older_versions_are_circles);
   RUN_TEST(test_rejects_invalid_settings);

@@ -23,6 +23,10 @@ std::string_view capabilityName(Capability capability);
 // Name of a movement shape in JSON, for example "circle".
 std::string_view movementShapeName(MovementShape shape);
 
+// Names of a brightness effect in JSON, for example "sine" and "forward".
+std::string_view dimmerShapeName(DimmerShape shape);
+std::string_view chasePatternName(ChasePattern pattern);
+
 void writeFixture(JsonWriter& json, const Show& show, size_t fixture);
 void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const Scene& scene);
 void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revision);

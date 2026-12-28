@@ -355,6 +355,22 @@ ApiResponse Api::showEffects() {
   range(json, "center", 0.0F, 1.0F);
   range(json, "radius", 0.0F, 1.0F);
   range(json, "cyclesPerSecond", -5.0F, 5.0F);
+  json.endObject();
+  json.beginObject()
+      .member("type", "dimmer")
+      .member("list", "dimmers")
+      .member("maxPerScene", static_cast<uint32_t>(kMaxSceneEffects));
+  json.key("shapes").beginArray();
+  for (size_t i = 0; i < kDimmerShapeCount; ++i) {
+    json.value(dimmerShapeName(static_cast<DimmerShape>(i)));
+  }
+  json.endArray().key("patterns").beginArray();
+  for (size_t i = 0; i < kChasePatternCount; ++i) {
+    json.value(chasePatternName(static_cast<ChasePattern>(i)));
+  }
+  json.endArray().member("maxWidth", static_cast<uint32_t>(kMaxFixtures));
+  range(json, "hold", 0.0F, 0.9F);
+  range(json, "cyclesPerSecond", -5.0F, 5.0F);
   json.endObject().endArray();
   return finish(json);
 }
