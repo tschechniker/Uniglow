@@ -9,6 +9,7 @@ import {
   toFunctions, UNIVERSE,
 } from '../fixture-model.js';
 import { t } from '../i18n.js';
+import { createGroupList } from './groups.js';
 
 const MAX_FOOTPRINT = 64; // more is possible through the API
 
@@ -34,7 +35,8 @@ export function createFixtureList(app) {
       el('p', { className: 'muted' }, t('fixtures.used', { used, total: UNIVERSE })),
       items.length > 0
         ? el('ul', { className: 'list' }, ...items)
-        : el('p', { className: 'empty' }, t('fixtures.none'))),
+        : el('p', { className: 'empty' }, t('fixtures.none')),
+      createGroupList(app)),
   };
 }
 
@@ -202,9 +204,9 @@ export async function createFixtureEditor(app, id) {
   }
 
   async function remove() {
-    const scenes = app.scenes.filter((scene) => scene.fixtures.includes(fixture.id));
-    const text = scenes.length > 0
-      ? t('fixtures.deleteUsed', { scenes: scenes.map((scene) => scene.name).join(', ') })
+    const users = [...app.scenes, ...app.groups].filter((user) => user.fixtures.includes(fixture.id));
+    const text = users.length > 0
+      ? t('fixtures.deleteUsed', { names: users.map((user) => user.name).join(', ') })
       : t('fixtures.deleteUnused');
     const yes = await ask({
       title: t('form.deleteTitle', { name: fixture.name }), text, action: t('form.delete'), danger: true,
