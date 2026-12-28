@@ -166,6 +166,7 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   if (path == "/api/settings") return handleSettings(request, body);
   if (path == "/api/scenes") return handleScenes(request, body);
   if (path == "/api/fixtures") return handleFixtures(request, body);
+  if (path == "/api/groups") return handleGroups(request, body);
   if (path == "/api/effects") {
     return request.method == HttpMethod::Get ? showEffects() : error(405, "method_not_allowed");
   }
@@ -174,6 +175,9 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   std::string_view rest;
   if (readId(path, "/api/fixtures/", id, rest) && rest.empty()) {
     return handleFixture(request, body, id);
+  }
+  if (readId(path, "/api/groups/", id, rest) && rest.empty()) {
+    return handleGroup(request, body, id);
   }
   if (readId(path, "/api/scenes/", id, rest)) {
     if (rest.empty()) return handleScene(request, body, id);
@@ -438,6 +442,63 @@ ApiResponse Api::listFixtures() {
   return finish(json);
 }
 
+// --- Groups ---
+
+ApiResponse Api::handleGroups(const HttpRequest& request, std::string_view body) {
+  if (request.method == HttpMethod::Get) return listGroups();
+  if (request.method == HttpMethod::Post) return saveGroup(request, body, 0);
+  return error(405, "method_not_allowed");
+}
+
+ApiResponse Api::handleGroup(const HttpRequest& request, std::string_view body, uint32_t id) {
+  if (request.method == HttpMethod::Get) return showGroup(id);
+  if (request.method == HttpMethod::Put) return saveGroup(request, body, id);
+  if (request.method != HttpMethod::Delete) return error(405, "method_not_allowed");
+  const EditResult result = controller_.deleteGroup(id);
+  return result == EditResult::Ok ? done() : editError(result);
+}
+
+ApiResponse Api::saveGroup(const HttpRequest& request, std::string_view body, uint32_t id) {
+  ApiResponse failed;
+  if (!parseBody(request, body, failed)) return failed;
+  const JsonValue root = document_.root();
+  JsonProblem problem;
+  if (id != 0 && controller_.show().findGroup(id) == Show::kNotFound) {
+    return error(404, "not_found");
+  }
+  FixtureGroup group;
+  if (!readGroup(root, controller_.show(), false, group, problem)) {
+    return error(400, problem.code, problem.field);
+  }
+  uint32_t revision = 0;
+  const bool isNew = id == 0;
+  if (!isNew && !root["revision"].get(revision)) return error(400, "invalid_value", "revision");
+  const EditResult result = controller_.saveGroup(id, revision, group);
+  if (result != EditResult::Ok) return editError(result);
+  return showGroup(id, isNew ? kCreated : kOk);
+}
+
+ApiResponse Api::showGroup(uint32_t id, uint16_t status) {
+  const Show& show = controller_.show();
+  const size_t index = show.findGroup(id);
+  if (index == Show::kNotFound) return error(404, "not_found");
+  JsonWriter json = writer();
+  writeGroup(json, show, show.groupInfo[index], show.groups[index]);
+  return finish(json, status);
+}
+
+// Groups are small, so the list is complete.
+ApiResponse Api::listGroups() {
+  const Show& show = controller_.show();
+  JsonWriter json = writer();
+  json.beginArray();
+  for (size_t i = 0; i < show.groupCount; ++i) {
+    writeGroup(json, show, show.groupInfo[i], show.groups[i]);
+  }
+  json.endArray();
+  return finish(json);
+}
+
 // --- Live events ---
 
 void Api::writeState(JsonWriter& json) const {
@@ -452,6 +513,7 @@ void Api::writeState(JsonWriter& json) const {
       .beginObject()
       .member("scenes", live.revisions.scenes)
       .member("fixtures", live.revisions.fixtures)
+      .member("groups", live.revisions.groups)
       .member("settings", live.revisions.settings)
       .endObject()
       .key("scene");

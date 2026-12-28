@@ -431,6 +431,7 @@ class StorageTest(unittest.TestCase):
         scene["fixtures"][0].update(dimmer=0, dimmerOffset=0.5)
         scene = self.api("PUT", "/api/scenes/2", scene)
         self.api("DELETE", "/api/scenes/1")
+        group = self.api("POST", "/api/groups", {"name": "Köpfe", "fixtures": [fixture["id"], 3]})
         settings = self.api("GET", "/api/settings")
         settings["beatScene"]["beats"] = 5
         settings = self.api("PUT", "/api/settings", settings)
@@ -440,6 +441,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.assertEqual(fixture, self.api("GET", f"/api/fixtures/{fixture['id']}"))
         self.assertEqual(scene, self.api("GET", "/api/scenes/2"))
+        self.assertEqual([group], self.api("GET", "/api/groups"))
         self.assertEqual([2, 3], [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual(settings, self.api("GET", "/api/settings"))
         state = self.api("GET", "/api/state")

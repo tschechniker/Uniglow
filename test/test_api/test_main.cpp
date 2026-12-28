@@ -102,13 +102,14 @@ static void test_unknown_paths_and_methods() {
   expectError(405, "method_not_allowed", send(HttpMethod::Delete, "/api/state"));
   for (const char* path : {"/api/scenes/", "/api/scenes/0", "/api/scenes/x", "/api/scenes/1/",
                            "/api/scenes/1/x", "/api/scenes/99999999999", "/api/fixtures/1/duplicate",
-                           "/api/fixtures/-1", "/api/fixtures/99"}) {
+                           "/api/fixtures/-1", "/api/fixtures/99",
+                           "/api/groups/1", "/api/groups/x", "/api/groups/1/duplicate"}) {
     expectError(404, "not_found", send(HttpMethod::Get, path));
   }
   expectError(404, "not_found", send(HttpMethod::Delete, "/api/scenes/99"));
   expectError(404, "not_found", send(HttpMethod::Post, "/api/scenes/99/duplicate", "{}"));
-  for (const char* path : {"/api/scenes", "/api/fixtures", "/api/settings", "/api/simulation",
-                           "/api/effects"}) {
+  for (const char* path : {"/api/scenes", "/api/fixtures", "/api/groups", "/api/settings",
+                           "/api/simulation", "/api/effects"}) {
     expectError(405, "method_not_allowed", send(HttpMethod::Delete, path));
   }
   TEST_ASSERT_TRUE(Api::handlesPath("/api/x"));
@@ -169,6 +170,66 @@ static void test_fixture_life_cycle() {
   bodyOf(send(HttpMethod::Delete, "/api/fixtures/2"));
   TEST_ASSERT_TRUE(bodyOf(send(HttpMethod::Get, "/api/scenes"))
                        .find(R"("fixtures":[1,3,4])") != std::string::npos);
+}
+
+static void test_group_life_cycle() {
+  TEST_ASSERT_EQUAL_STRING("[]", bodyOf(send(HttpMethod::Get, "/api/groups")).c_str());
+  const std::string created =
+      bodyOf(send(HttpMethod::Post, "/api/groups", R"({"name":"Heads","fixtures":[4,3]})"), 201);
+  TEST_ASSERT_EQUAL_STRING(R"({"id":5,"revision":1,"name":"Heads","fixtures":[4,3]})",
+                           created.c_str());
+  TEST_ASSERT_EQUAL_STRING(created.c_str(),
+                           bodyOf(send(HttpMethod::Get, "/api/groups/5")).c_str());
+  const std::string changed = replaced(created, "[4,3]", "[3,4,1]");
+  const std::string saved = bodyOf(send(HttpMethod::Put, "/api/groups/5", changed));
+  TEST_ASSERT_TRUE(saved.find(R"("revision":2,"name":"Heads","fixtures":[3,4,1])") !=
+                   std::string::npos);
+  TEST_ASSERT_EQUAL_STRING(("[" + saved + "]").c_str(),
+                           bodyOf(send(HttpMethod::Get, "/api/groups")).c_str());
+  TEST_ASSERT_TRUE(bodyOf(send(HttpMethod::Get, "/api/state")).find(R"("groups":3)") !=
+                   std::string::npos);
+
+  expectError(409, "conflict", send(HttpMethod::Put, "/api/groups/5", changed));
+  expectError(400, "unknown_fixture",
+              send(HttpMethod::Put, "/api/groups/5", replaced(saved, "[3,4,1]", "[99]")));
+  expectError(400, "invalid_value",
+              send(HttpMethod::Put, "/api/groups/5", replaced(saved, "[3,4,1]", "[3,3]")));
+  expectError(400, "invalid_value",
+              send(HttpMethod::Put, "/api/groups/5", replaced(saved, "\"revision\":2,", "")));
+  expectError(400, "invalid_value",
+              send(HttpMethod::Post, "/api/groups", R"({"name":"","fixtures":[]})"));
+  expectError(415, "json_required", send(HttpMethod::Put, "/api/groups/5", saved, "text/plain"));
+  for (size_t length = 0; length < saved.size(); ++length) {
+    expectError(400, "invalid_json",
+                send(HttpMethod::Put, "/api/groups/5", saved.substr(0, length)));
+  }
+
+  bodyOf(send(HttpMethod::Delete, "/api/fixtures/4"));
+  TEST_ASSERT_TRUE(bodyOf(send(HttpMethod::Get, "/api/groups/5"))
+                       .find(R"("revision":3,"name":"Heads","fixtures":[3,1])") != std::string::npos);
+  bodyOf(send(HttpMethod::Delete, "/api/groups/5"));
+  expectError(404, "not_found", send(HttpMethod::Get, "/api/groups/5"));
+  expectError(404, "not_found", send(HttpMethod::Put, "/api/groups/5", saved));
+  expectError(404, "not_found", send(HttpMethod::Delete, "/api/groups/5"));
+}
+
+// All groups with all fixtures and names that need many characters.
+static void test_largest_list_of_groups_fits() {
+  for (int i = 5; i <= 64; ++i) {
+    bodyOf(send(HttpMethod::Post, "/api/fixtures",
+                R"({"name":"F","address":)" + std::to_string(i + 100) +
+                    R"(,"footprint":1,"shutterOpen":255,"shutterClosed":0,)" +
+                    R"("channels":[{"type":"dimmer","channel":1}]})"),
+           201);
+  }
+  std::string group = R"({"name":")";
+  for (size_t i = 0; i < Name::kMaxBytes; ++i) group += "\\\"";
+  group += R"(","fixtures":[1)";
+  for (int i = 2; i <= 64; ++i) group += "," + std::to_string(i);
+  group += "]}";
+  for (size_t i = 0; i < kMaxGroups; ++i) bodyOf(send(HttpMethod::Post, "/api/groups", group), 201);
+  expectError(409, "full", send(HttpMethod::Post, "/api/groups", group));
+  bodyOf(send(HttpMethod::Get, "/api/groups"));
 }
 
 static void test_settings_and_simulation() {
@@ -253,6 +314,8 @@ int main() {
   RUN_TEST(test_unknown_paths_and_methods);
   RUN_TEST(test_scene_life_cycle);
   RUN_TEST(test_fixture_life_cycle);
+  RUN_TEST(test_group_life_cycle);
+  RUN_TEST(test_largest_list_of_groups_fits);
   RUN_TEST(test_settings_and_simulation);
   RUN_TEST(test_effects_describe_the_limits);
   RUN_TEST(test_dmx_event_contains_all_channels);
