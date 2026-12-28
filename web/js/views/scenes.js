@@ -16,6 +16,12 @@ const FADE_BEATS = [1, 2, 4, 8, 16];
 const COLOR_BEATS = [1, 2, 4, 8, 16];
 const CYCLE_BEATS = [1, 2, 4, 8, 16, 32, 64];
 const STEP_BEATS = [1, 2, 4, 8];
+// Which fixtures an effect can act on.
+const SUITS = {
+  gradient: (capabilities) => ['red', 'green', 'blue'].some((name) => capabilities.includes(name)),
+  dimmer: hasLight,
+  movement: (capabilities) => ['pan', 'tilt'].some((name) => capabilities.includes(name)),
+};
 const letter = (index) => String.fromCharCode(65 + index);
 const percentText = (value) => `${formatNumber(value)} %`;
 
@@ -170,14 +176,26 @@ export async function createSceneEditor(app, id) {
       el('legend', {}, title), ...content, button(t('scenes.removeEffect', { name: title }), onRemove, 'quiet'));
   }
 
+  // The fixtures of this scene with an effect, or with none, in the order of the
+  // list. The scene can have another order.
+  function fixturesWith(key, index) {
+    return app.fixtures
+      .filter((fixture) => SUITS[key](capabilitiesOf(fixture)))
+      .map(({ id: fixture }) => scene.fixtures.find((entry) => entry.id === fixture))
+      .filter((assignment) => assignment?.[key] === index);
+  }
+
+  // Lets all fixtures without an effect of this type use this one.
+  function useOnFreeFixtures(key, index) {
+    for (const assignment of fixturesWith(key, null)) assignment[key] = index;
+  }
+
   // Buttons that set the shifts of all fixtures with this effect at once.
   function spreadControls(key, index) {
     const result = el('small', { role: 'status' }, t('scenes.spreadHint'));
     const apply = (name) => () => {
-      // The fixtures of a scene can be in another order than the list.
-      const users = app.fixtures
-        .map(({ id: fixture }) => scene.fixtures.find((entry) => entry.id === fixture))
-        .filter((assignment) => assignment?.[key] === index);
+      if (fixturesWith(key, index).length === 0) useOnFreeFixtures(key, index);
+      const users = fixturesWith(key, index);
       spread(name, users.length).forEach((offset, i) => { users[i][`${key}Offset`] = offset; });
       result.textContent = users.length > 0
         ? t('scenes.spreadDone', { name: t(`spread.${name}`), fixtures: users.length })
@@ -433,6 +451,7 @@ export async function createSceneEditor(app, id) {
     const section = (title, list, createCard, limits, create) => {
       const add = button(t('scenes.addEffect'), () => {
         scene[list].push(create());
+        if (list === 'dimmers') useOnFreeFixtures('dimmer', scene.dimmers.length - 1);
         renderEffects();
         renderFixtures();
         changed();
@@ -545,14 +564,14 @@ export async function createSceneEditor(app, id) {
     join.dataset.key = 'join';
     const content = [join];
     if (assignment) {
-      if (['red', 'green', 'blue'].some((name) => capabilities.includes(name))) {
+      if (SUITS.gradient(capabilities)) {
         content.push(...effectControls(assignment, 'gradient', 'gradients', 'scenes.noGradient', 'scenes.gradientName'));
       }
-      if (hasLight(capabilities)) {
+      if (SUITS.dimmer(capabilities)) {
         content.push(...effectControls(assignment, 'dimmer', 'dimmers', 'scenes.noDimmer', 'scenes.dimmerName',
           (effect) => effect.shape !== 'chase'));
       }
-      if (['pan', 'tilt'].some((name) => capabilities.includes(name))) {
+      if (SUITS.movement(capabilities)) {
         content.push(...effectControls(assignment, 'movement', 'movements', 'scenes.noMovement', 'scenes.movementName'));
       }
       content.push(...baseControls(assignment, capabilities));
