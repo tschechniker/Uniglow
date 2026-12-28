@@ -76,14 +76,20 @@ Up to four devices can connect, and three browsers can show live data at the sam
 
 You need a module with a MAX485 and an XLR socket. Uniglow only sends, so DE and RE are always high.
 
+This section describes the simplest setup, powered over the USB port of the board. The [build guide](docs/hardware/README.md) describes a complete device with its own 5 V input, and has a wiring diagram for each board.
+
 | MAX485 | ESP32-S3-DevKitC-1 | Arduino Nano ESP32 | LOLIN S3 |
 |---|---|---|---|
 | VCC, DE and RE | `5V` | `VBUS`, only if powered over USB | the 5 V pin, check the label |
 | GND | `GND` | `GND` | `GND` |
-| DI | GPIO21 | `D10` (GPIO21) | GPIO17 |
+| DI, through 1 kΩ | GPIO21 | `D10` (GPIO21) | GPIO17 |
 | RO | not connected | not connected | not connected |
 
 > **Never connect RO:** it carries 5 V and can damage the ESP32.
+
+**Clones of the DevKitC-1:** some label the pin `5Vin` and do not supply 5 V there from USB. The module then has no power. Use the [build guide](docs/hardware/README.md) for these boards.
+
+**1 kΩ in series with DI** limits the current if the ESP32 runs while the module has no power. Connect the resistor from the table below on the side of the module.
 
 **Measure before you connect DI.** Without power, measure the resistance between DI and VCC on the module:
 
@@ -225,6 +231,7 @@ test/integration/run.py             # tests of the running program
 test/embed_web/run.py               # tests of the script that embeds the web files
 test/storage/run.py                 # tests of the storage, with ESP-IDF also for the ESP32
 test/commit-msg/run.sh              # tests of the commit message check
+test/hardware/run.py                # compares the wiring diagrams with the pins of the firmware
 test/release/run.py                 # tests of the version rules, needs git-cliff for all of them
 ```
 
