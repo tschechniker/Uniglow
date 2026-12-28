@@ -12,9 +12,9 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 |---|---|
 | One DMX universe with 512 channels | works |
 | Fixtures: dimmer, RGB, white/amber/UV, 8/16-bit pan/tilt, color wheel, gobo, shutter | works |
-| Effects: color gradient; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
+| Effects: color gradient; brightness as sine, triangle, ramp, pulse or chase; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
 | Scenes with crossfade | works |
-| Colors, movements and fades in time with the beat | works, with simulated music |
+| Colors, brightness, movements and fades in time with the beat | works, with simulated music |
 | Reactions: speed follows the tempo, scene changes after a number of beats | works, with simulated music |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
 | Analysis of a line input | planned |
@@ -215,11 +215,12 @@ audio input -> analysis -> features -> reaction rules
 - `src/platform` connects the core to the ESP32 and to Linux. Both use the same web server in `src/platform/sockets`.
 - Effects work with capabilities such as "RGB" or "pan/tilt" instead of channel numbers.
 - Effects run on a continuous phase. The speed can change at any time without a jump in light or movement.
-- Effects can also follow the beat: each color, round of a movement or fade takes a chosen number of beats and ends on one. With your own points, the head reaches each point on a beat.
+- Effects can also follow the beat: each color, brightness wave, step of a chase, round of a movement or fade takes a chosen number of beats and ends on one. With your own points, the head reaches each point on a beat.
+- Each fixture can be shifted within the cycle of an effect. The scene editor can spread these shifts across all fixtures, for example in a row or from the center. A chase uses the order of the fixture list instead.
 
 ### Safety
 
-Color effects are limited to three flashes per second by default. Fixture strobe channels are not supported until the same limit covers them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
+Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit. Fixture strobe channels are not supported until the same limit covers them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
 
 ## Development
 
