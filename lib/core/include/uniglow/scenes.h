@@ -23,9 +23,11 @@ struct FixtureAssignment {
   FixtureState base{};
   int8_t gradient = kNone;  // index in Scene::gradients
   int8_t movement = kNone;  // index in Scene::movements
+  int8_t dimmer = kNone;    // index in Scene::dimmers, scales the base dimmer
   // Shift within the cycle, so that fixtures can follow each other.
   uint32_t gradientOffset = 0;
   uint32_t movementOffset = 0;
+  uint32_t dimmerOffset = 0;
 };
 
 // Fixtures that use the same effect share its phase and stay in sync.
@@ -34,9 +36,11 @@ struct Scene {
   std::array<FixtureAssignment, kMaxFixtures> assignments{};
   std::array<ColorGradient, kMaxSceneEffects> gradients{};
   std::array<Movement, kMaxSceneEffects> movements{};
+  std::array<DimmerEffect, kMaxSceneEffects> dimmers{};
   uint8_t assignmentCount = 0;
   uint8_t gradientCount = 0;
   uint8_t movementCount = 0;
+  uint8_t dimmerCount = 0;
   uint32_t fadeMs = 2000;  // how long it takes to fade to this scene
   uint8_t fadeBeats = 0;   // not 0: fade for this many beats instead
 
@@ -68,11 +72,23 @@ class ScenePlayer {
   const Scene& scene() const { return scene_; }
 
  private:
+  // Finds out which effects act on the same fixture and the order of chases.
+  void prepare();
+
   Scene scene_{};
   std::array<Phase, kMaxSceneEffects> gradientPhases_{};
   std::array<Phase, kMaxSceneEffects> movementPhases_{};
+  std::array<Phase, kMaxSceneEffects> dimmerPhases_{};
   std::array<BeatCycle, kMaxSceneEffects> gradientBeats_{};
   std::array<BeatCycle, kMaxSceneEffects> movementBeats_{};
+  std::array<BeatCycle, kMaxSceneEffects> dimmerBeats_{};
+  // Color and brightness of a fixture may both flash. Then each effect gets
+  // half of the flash limit, so that they stay below it together.
+  std::array<bool, kMaxSceneEffects> gradientShares_{};
+  std::array<bool, kMaxSceneEffects> dimmerShares_{};
+  // The fixtures of a chase follow each other in the order of the patch.
+  std::array<uint8_t, kMaxFixtures> dimmerPositions_{};  // for each assignment
+  std::array<uint8_t, kMaxSceneEffects> dimmerFixtures_{};
 };
 
 // Crossfades between scenes. Continuous values fade, discrete ones switch in

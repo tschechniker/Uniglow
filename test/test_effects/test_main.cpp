@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <string>
 
 #include "uniglow/effects.h"
 
@@ -340,6 +341,186 @@ static void test_changing_speed_every_frame_never_jumps() {
   }
 }
 
+// --- Brightness ---
+
+static DimmerEffect dimmerOf(DimmerShape shape) {
+  DimmerEffect effect;
+  effect.shape = shape;
+  return effect;
+}
+
+static void test_waves_reach_their_levels() {
+  struct Expected {
+    DimmerShape shape;
+    uint16_t start, quarter, half, end;
+  };
+  for (const Expected& expected : {Expected{DimmerShape::Sine, 65535, 32768, 0, 65535},
+                                   Expected{DimmerShape::Triangle, 65535, 32768, 0, 65535},
+                                   Expected{DimmerShape::RampUp, 0, 16384, 32768, 65535},
+                                   Expected{DimmerShape::RampDown, 65535, 49151, 32768, 0},
+                                   Expected{DimmerShape::Pulse, 65535, 65535, 0, 0}}) {
+    const DimmerEffect effect = dimmerOf(expected.shape);
+    TEST_ASSERT_UINT16_WITHIN(1, expected.start, effect.sample(Phase(0)));
+    TEST_ASSERT_UINT16_WITHIN(1, expected.quarter, effect.sample(Phase(kQuarter)));
+    TEST_ASSERT_UINT16_WITHIN(1, expected.half, effect.sample(Phase(kHalf)));
+    TEST_ASSERT_UINT16_WITHIN(1, expected.end, effect.sample(Phase(0xFFFFFFFFU)));
+  }
+}
+
+static void test_waves_stay_between_their_levels() {
+  for (size_t shape = 0; shape < kDimmerShapeCount; ++shape) {
+    if (static_cast<DimmerShape>(shape) == DimmerShape::Chase) continue;
+    DimmerEffect effect = dimmerOf(static_cast<DimmerShape>(shape));
+    effect.low = 1000;
+    effect.high = 50000;
+    effect.fade = 65535;
+    uint16_t lowest = 65535;
+    uint16_t highest = 0;
+    for (uint32_t i = 0; i < 4096; ++i) {
+      const uint16_t value = effect.sample(Phase(i << 20));
+      lowest = std::min(lowest, value);
+      highest = std::max(highest, value);
+    }
+    TEST_ASSERT_UINT16_WITHIN(20, 1000, lowest);
+    TEST_ASSERT_UINT16_WITHIN(20, 50000, highest);
+    TEST_ASSERT_TRUE(lowest >= 1000 && highest <= 50000);
+  }
+}
+
+static void test_pulse_edges() {
+  DimmerEffect effect = dimmerOf(DimmerShape::Pulse);
+  effect.hold = 16384;  // a quarter
+  TEST_ASSERT_EQUAL_UINT16(65535, effect.sample(Phase(kQuarter - 1024)));
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(kQuarter)));
+  effect.fade = 65535;  // both edges take a quarter
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(0)));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, effect.sample(Phase(kQuarter / 2)));
+  TEST_ASSERT_EQUAL_UINT16(65535, effect.sample(Phase(kQuarter)));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, effect.sample(Phase(kQuarter + kQuarter / 2)));
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(kHalf)));
+  effect.hold = 0;
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(0)));
+}
+
+static void test_dimmer_validation() {
+  DimmerEffect effect;
+  TEST_ASSERT_TRUE(effect.isValid());
+  effect.hold = DimmerEffect::kMaxHold + 1;
+  TEST_ASSERT_FALSE(effect.isValid());
+  effect = DimmerEffect();
+  effect.cyclesPerSecond = NAN;
+  TEST_ASSERT_FALSE(effect.isValid());
+  TEST_ASSERT_FALSE(dimmerOf(static_cast<DimmerShape>(kDimmerShapeCount)).isValid());
+}
+
+static void test_wave_speed_respects_the_flash_limit() {
+  const DimmerEffect effect;
+  TEST_ASSERT_EQUAL_FLOAT(3.0F, effect.maxSpeed(3.0F));
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, effect.maxSpeed(-1.0F));
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, effect.maxSpeed(NAN));
+}
+
+static DimmerEffect chaseOf(ChasePattern pattern, uint8_t width = 1) {
+  DimmerEffect effect = dimmerOf(DimmerShape::Chase);
+  effect.pattern = pattern;
+  effect.width = width;
+  return effect;
+}
+
+// The middle of a step.
+static Phase stepPhase(uint32_t step, uint32_t steps) {
+  return Phase(static_cast<uint32_t>(((uint64_t{step} * 2 + 1) << 31) / steps));
+}
+
+// All steps of a chase, for example "X-- -X- --X".
+static std::string chart(const DimmerEffect& effect, uint32_t count) {
+  std::string text;
+  const uint32_t steps = effect.steps(count);
+  for (uint32_t step = 0; step < steps; ++step) {
+    if (step > 0) text += ' ';
+    for (uint32_t i = 0; i < count; ++i) {
+      text += effect.sample(stepPhase(step, steps), i, count) == 65535 ? 'X' : '-';
+    }
+  }
+  return text;
+}
+
+static void test_chase_patterns() {
+  struct Expected {
+    ChasePattern pattern;
+    uint8_t width;
+    uint32_t count;
+    const char* steps;
+  };
+  const Expected all[] = {
+      {ChasePattern::Forward, 1, 1, "X"},
+      {ChasePattern::Forward, 1, 3, "X-- -X- --X"},
+      {ChasePattern::Forward, 2, 4, "X--X XX-- -XX- --XX"},
+      {ChasePattern::Forward, 9, 2, "XX XX"},
+      {ChasePattern::Bounce, 1, 1, "X"},
+      {ChasePattern::Bounce, 1, 2, "X- -X"},
+      {ChasePattern::Bounce, 1, 3, "X-- -X- --X -X-"},
+      {ChasePattern::Bounce, 2, 4, "XX-- -XX- --XX -XX-"},
+      {ChasePattern::Bounce, 9, 3, "XXX"},
+      {ChasePattern::Center, 1, 1, "X"},
+      {ChasePattern::Center, 1, 2, "XX"},
+      {ChasePattern::Center, 1, 5, "--X-- -X-X- X---X"},
+      {ChasePattern::Center, 1, 6, "--XX-- -X--X- X----X"},
+      {ChasePattern::Alternate, 1, 1, "X -"},
+      {ChasePattern::Alternate, 1, 4, "X-X- -X-X"},
+      {ChasePattern::Alternate, 2, 5, "XX--X --XX-"},
+      {ChasePattern::Fill, 1, 1, "- X"},
+      {ChasePattern::Fill, 1, 3, "--- X-- XX- XXX"},
+      {ChasePattern::Fill, 2, 3, "--- XX- XXX"},
+  };
+  for (const Expected& expected : all) {
+    TEST_ASSERT_EQUAL_STRING(
+        expected.steps, chart(chaseOf(expected.pattern, expected.width), expected.count).c_str());
+  }
+}
+
+static void test_chase_fades_between_steps() {
+  DimmerEffect effect = chaseOf(ChasePattern::Forward);
+  effect.fade = 65535;
+  // The first step of four begins with the last fixture and ends with the first.
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(0), 0, 4));
+  TEST_ASSERT_EQUAL_UINT16(65535, effect.sample(Phase(0), 3, 4));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, effect.sample(Phase(kQuarter / 2), 0, 4));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, effect.sample(Phase(kQuarter / 2), 3, 4));
+  TEST_ASSERT_EQUAL_UINT16(65535, effect.sample(Phase(kQuarter), 0, 4));
+}
+
+// Between two frames, a soft chase only moves as far as the phase does.
+static void test_soft_chases_never_jump() {
+  constexpr uint32_t kFrames = 65536;
+  for (size_t pattern = 0; pattern < kChasePatternCount; ++pattern) {
+    for (const uint32_t count : {1U, 2U, 3U, 64U}) {
+      for (const uint8_t width : {uint8_t{1}, uint8_t{3}, uint8_t{255}}) {
+        DimmerEffect effect = chaseOf(static_cast<ChasePattern>(pattern), width);
+        effect.fade = 65535;
+        const int most = static_cast<int>(65536 * effect.steps(count) / kFrames) + 2;
+        for (const uint32_t position : {0U, count / 2, count - 1}) {
+          int last = effect.sample(Phase(0U - 65536U), position, count);
+          for (uint32_t frame = 0; frame < kFrames; ++frame) {
+            const int value = effect.sample(Phase(frame << 16), position, count);
+            TEST_ASSERT_LESS_OR_EQUAL_INT(most, std::abs(value - last));
+            last = value;
+          }
+        }
+      }
+    }
+  }
+}
+
+static void test_chase_ignores_unknown_places() {
+  const DimmerEffect effect = chaseOf(ChasePattern::Center);
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(0), 0, 0));
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(0), 5, 5));
+  TEST_ASSERT_EQUAL_FLOAT(6.0F, effect.maxSpeed(3.0F));
+  TEST_ASSERT_FALSE(chaseOf(ChasePattern::Forward, 0).isValid());
+  TEST_ASSERT_FALSE(chaseOf(static_cast<ChasePattern>(kChasePatternCount)).isValid());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_phase_advances_by_speed);
@@ -365,5 +546,14 @@ int main() {
   RUN_TEST(test_movement_validation);
   RUN_TEST(test_no_shape_jumps);
   RUN_TEST(test_changing_speed_every_frame_never_jumps);
+  RUN_TEST(test_waves_reach_their_levels);
+  RUN_TEST(test_waves_stay_between_their_levels);
+  RUN_TEST(test_pulse_edges);
+  RUN_TEST(test_dimmer_validation);
+  RUN_TEST(test_wave_speed_respects_the_flash_limit);
+  RUN_TEST(test_chase_patterns);
+  RUN_TEST(test_chase_fades_between_steps);
+  RUN_TEST(test_soft_chases_never_jump);
+  RUN_TEST(test_chase_ignores_unknown_places);
   return UNITY_END();
 }

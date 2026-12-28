@@ -231,6 +231,13 @@ static void test_reports_the_dmx_output() {
   expectState(DmxState::Failed, R"("dmx":"failed")");
 }
 
+static void test_effects_list_all_brightness_effects() {
+  const std::string effects = bodyOf(send(HttpMethod::Get, "/api/effects"));
+  TEST_ASSERT_TRUE(effects.find(R"("shapes":["sine","triangle","rampUp","rampDown","pulse",)"
+                                R"("chase"],"patterns":["forward","bounce","center","alternate",)"
+                                R"("fill"],"maxWidth":64)") != std::string::npos);
+}
+
 static void test_effects_list_all_movement_shapes() {
   const std::string effects = bodyOf(send(HttpMethod::Get, "/api/effects"));
   TEST_ASSERT_TRUE(effects.find("\"shapes\":[\"circle\",\"line\",\"eight\",\"rectangle\","
@@ -252,5 +259,6 @@ int main() {
   RUN_TEST(test_frame_contains_all_fixtures);
   RUN_TEST(test_reports_the_dmx_output);
   RUN_TEST(test_effects_list_all_movement_shapes);
+  RUN_TEST(test_effects_list_all_brightness_effects);
   return UNITY_END();
 }
