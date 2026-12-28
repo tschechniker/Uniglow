@@ -149,6 +149,9 @@ jobs:
       - if: inputs.version
         run: scripts/set_version.py "$VERSION"
       - run: pio run -e "$BOARD"
+      # Only checks that it builds. It runs on a board and is never published.
+      - if: matrix.board == 'esp32s3_n16r8' && !inputs.version
+        run: pio run -e esp32s3_n16r8_selftest
       # Here, because it needs the NVS code of ESP-IDF.
       - if: matrix.board == 'esp32s3_n16r8'
         run: test/storage/run.py
