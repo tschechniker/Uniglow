@@ -231,6 +231,12 @@ static void test_reports_the_dmx_output() {
   expectState(DmxState::Failed, R"("dmx":"failed")");
 }
 
+static void test_effects_list_all_movement_shapes() {
+  const std::string effects = bodyOf(send(HttpMethod::Get, "/api/effects"));
+  TEST_ASSERT_TRUE(effects.find("\"shapes\":[\"circle\",\"line\",\"eight\",\"rectangle\","
+                                "\"star\",\"random\",\"points\"]") != std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_reads_the_state);
@@ -245,5 +251,6 @@ int main() {
   RUN_TEST(test_dmx_event_contains_all_channels);
   RUN_TEST(test_frame_contains_all_fixtures);
   RUN_TEST(test_reports_the_dmx_output);
+  RUN_TEST(test_effects_list_all_movement_shapes);
   return UNITY_END();
 }

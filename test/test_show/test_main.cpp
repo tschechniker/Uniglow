@@ -104,7 +104,7 @@ static uint32_t addFixture(uint32_t address) {
 // --- Format ---
 
 static void test_first_start_saves_the_sample_show() {
-  TEST_ASSERT_EQUAL_size_t(4 + 3 + 2, storage.documents.size());
+  TEST_ASSERT_EQUAL_size_t(4 + 3 + 2 + 1, storage.documents.size());
   const std::string first = sceneJson(controller->show(), 0);
   restart();
   TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
@@ -132,6 +132,12 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
     scene->gradients[i].cyclesPerSecond = -0.12345678F;
     scene->gradients[i].beatsPerColor = 64;
     scene->movements[i] = {{12345, 54321}, 23456, 34567, -0.12345678F, 256};
+    scene->movements[i].shape = MovementShape::Points;
+    scene->movements[i].rotation = 0x1F9ADD37U;
+    scene->movements[i].seed = 54321;
+    scene->movements[i].hold = 23456;
+    scene->movements[i].pointCount = kMaxMovementPoints;
+    scene->movements[i].points.fill({12345, 54321});
   }
   scene->assignmentCount = kMaxFixtures;
   for (uint8_t i = 0; i < kMaxFixtures; ++i) {
@@ -152,6 +158,12 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
   restart();
   TEST_ASSERT_TRUE(storage.broken.empty());
   TEST_ASSERT_EQUAL_STRING(before.c_str(), sceneJson(controller->show(), 3).c_str());
+  const Movement& movement = controller->show().scenes[3].movements[7];
+  TEST_ASSERT_TRUE(movement.shape == MovementShape::Points);
+  TEST_ASSERT_EQUAL_UINT16(54321, movement.seed);
+  TEST_ASSERT_EQUAL_UINT16(23456, movement.hold);
+  TEST_ASSERT_EQUAL_UINT8(kMaxMovementPoints, movement.pointCount);
+  TEST_ASSERT_EQUAL_UINT16(54321, movement.points[7].tilt);
   TEST_ASSERT_EQUAL_UINT16(8091 + 137 * 63,
                            controller->show().scenes[3].assignments[63].base.get(Capability::Tilt));
 }
@@ -236,6 +248,18 @@ static void test_rejects_invalid_scenes() {
       {"\"beatsPerColor\":4", "\"beatsPerColor\":0.5"},
       {"\"beatsPerCycle\":16", "\"beatsPerCycle\":257"},
       {"\"beatsPerCycle\":16", "\"beatsPerCycle\":null"},
+      {"\"shape\":\"circle\"", "\"shape\":\"spiral\""},
+      {"\"shape\":\"circle\"", "\"shape\":\"a name that is far too long\""},
+      {"\"shape\":\"circle\"", "\"shape\":null"},
+      {"\"shape\":\"circle\"", "\"shape\":\"points\""},
+      {"\"rotation\":0", "\"rotation\":1.1"},
+      {"\"seed\":0", "\"seed\":65536"},
+      {"\"hold\":0", "\"hold\":0.91"},
+      {"\"points\":[]", "\"points\":{}"},
+      {"\"points\":[]", "\"points\":[[0.5]]"},
+      {"\"points\":[]", "\"points\":[[0,0,0]]"},
+      {"\"points\":[]", "\"points\":[[0,1.1]]"},
+      {"\"points\":[]", "\"points\":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]]"},
       {"\"followsTempo\":true", "\"followsTempo\":1"},
       {"\"colors\":[\"#ff1800\",\"#ff8400\"]", "\"colors\":[]"},
       {"\"#ff1800\"", "\"ff1800\""},
@@ -273,6 +297,23 @@ static void test_scenes_from_older_versions_stay_free_of_beats() {
   TEST_ASSERT_EQUAL_UINT8(0, scene->fadeBeats);
   TEST_ASSERT_EQUAL_UINT8(0, scene->gradients[0].beatsPerColor);
   TEST_ASSERT_EQUAL_UINT16(0, scene->movements[0].beatsPerCycle);
+}
+
+static void test_movements_from_older_versions_are_circles() {
+  const std::string text = replaced(
+      replaced(storage.scene(1), "\"shape\":\"circle\",", ""),
+      "\"rotation\":0,\"seed\":0,\"hold\":0,\"points\":[],", "");
+  JsonDocument document;
+  JsonProblem problem;
+  auto scene = std::make_unique<Scene>(controller->show().scenes[0]);
+  scene->movements[0].shape = MovementShape::Star;  // from an earlier scene
+  scene->movements[0].rotation = 5;
+  scene->movements[0].pointCount = 3;
+  TEST_ASSERT_TRUE(document.parse(text) == JsonError::None);
+  TEST_ASSERT_TRUE(readScene(document.root(), controller->show(), false, *scene, problem));
+  TEST_ASSERT_TRUE(scene->movements[0].shape == MovementShape::Circle);
+  TEST_ASSERT_EQUAL_UINT32(0, scene->movements[0].rotation);
+  TEST_ASSERT_EQUAL_UINT8(0, scene->movements[0].pointCount);
 }
 
 static void test_rejects_invalid_settings() {
@@ -510,7 +551,7 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":2}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":3}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
@@ -521,10 +562,33 @@ static void test_newer_format_is_not_touched() {
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
 
+// Older versions must see the new format before they see a new scene.
+static void test_format_is_raised_before_the_first_scene() {
+  const std::pair<StorageKind, uint32_t> format{StorageKind::Format, 0};
+  storage.documents.erase(format);  // as an older version left it
+  restart();
+  addFixture(100);
+  TEST_ASSERT_EQUAL_size_t(0, storage.documents.count(format));  // it can still read that
+  const std::string before = storage.scene(1);
+  uint32_t id = 1;
+  storage.writesUntilFailure = 0;
+  TEST_ASSERT_TRUE(controller->saveScene(id, 1, controller->show().scenes[0]) ==
+                   EditResult::StorageFailed);
+  storage.writesUntilFailure = 1;
+  TEST_ASSERT_TRUE(controller->saveScene(id, 1, controller->show().scenes[0]) ==
+                   EditResult::StorageFailed);
+  TEST_ASSERT_EQUAL_STRING("{\"format\":2}", storage.documents[format].c_str());
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), storage.scene(1).c_str());
+  storage.writesUntilFailure = 1;  // the format is not written again
+  TEST_ASSERT_TRUE(controller->saveScene(id, 1, controller->show().scenes[0]) == EditResult::Ok);
+  restart();
+  TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
+}
+
 // The power can fail after every document.
 static void test_interrupted_first_start_is_completed() {
   const std::string sample = show();
-  for (int writes = 0; writes < 9; ++writes) {
+  for (int writes = 0; writes < 10; ++writes) {
     storage = MemoryStorage();
     storage.writesUntilFailure = writes;
     TEST_ASSERT_FALSE(std::make_unique<Controller>()->open(storage));
@@ -625,6 +689,7 @@ int main() {
   RUN_TEST(test_rejects_invalid_fixtures);
   RUN_TEST(test_rejects_invalid_scenes);
   RUN_TEST(test_scenes_from_older_versions_stay_free_of_beats);
+  RUN_TEST(test_movements_from_older_versions_are_circles);
   RUN_TEST(test_rejects_invalid_settings);
   RUN_TEST(test_fixture_edits);
   RUN_TEST(test_deleted_fixture_leaves_all_scenes);
@@ -638,6 +703,7 @@ int main() {
   RUN_TEST(test_failing_storage_changes_nothing);
   RUN_TEST(test_unreadable_storage_is_not_touched);
   RUN_TEST(test_newer_format_is_not_touched);
+  RUN_TEST(test_format_is_raised_before_the_first_scene);
   RUN_TEST(test_interrupted_first_start_is_completed);
   RUN_TEST(test_show_without_settings_is_not_replaced);
   RUN_TEST(test_live_state_waits_until_nobody_operates);

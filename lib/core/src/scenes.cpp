@@ -92,9 +92,9 @@ void ScenePlayer::advance(uint32_t elapsedMs, float speed, float maxFlashHz,
         elapsedMs, gradient.limitedSpeed(gradient.cyclesPerSecond * speed, maxFlashHz));
   }
   for (size_t i = 0; i < scene_.movementCount; ++i) {
-    const CircleMovement& movement = scene_.movements[i];
+    const Movement& movement = scene_.movements[i];
     if (movement.beatsPerCycle > 0) {
-      movementBeats_[i].advance(time, movement.beatsPerCycle, 1,
+      movementBeats_[i].advance(time, movement.beatsPerCycle, movement.beatSteps(),
                                 std::numeric_limits<float>::infinity());
       movementPhases_[i] = phaseOf(movementBeats_[i], movement.cyclesPerSecond);
     } else {

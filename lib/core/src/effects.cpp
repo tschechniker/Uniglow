@@ -16,6 +16,115 @@ uint16_t interpolate(uint16_t from, uint16_t to, uint32_t fraction) {
   return static_cast<uint16_t>(from + difference * fraction / 65536);
 }
 
+// A position relative to the center, before it gets its size.
+struct Offset {
+  float pan = 0.0F;
+  float tilt = 0.0F;
+};
+
+constexpr float kTwoPi = 6.28318530718F;
+
+float angleOf(uint32_t phase) { return static_cast<float>(phase) / kCycle * kTwoPi; }
+
+// Where a phase is between equally long steps.
+struct Step {
+  uint32_t index;
+  float fraction;  // 0..1
+};
+
+Step stepAt(Phase phase, uint32_t count) {
+  const uint64_t position = uint64_t{phase.value()} * count;
+  return {static_cast<uint32_t>(position >> 32),
+          static_cast<float>(position & 0xFFFFFFFFU) / kCycle};
+}
+
+float mix(float from, float to, float fraction) { return from + (to - from) * fraction; }
+
+template <size_t N>
+Offset alongEdges(const std::array<Offset, N>& corners, Phase phase) {
+  const Step step = stepAt(phase, N);
+  const Offset& from = corners[step.index];
+  const Offset& to = corners[(step.index + 1) % N];
+  return {mix(from.pan, to.pan, step.fraction), mix(from.tilt, to.tilt, step.fraction)};
+}
+
+// The preview in web/js/movement.js computes the same positions.
+Offset randomPoint(uint16_t seed, uint32_t index) {
+  uint32_t bits = uint32_t{seed} * kRandomPoints + index % kRandomPoints + 1;
+  for (int round = 0; round < 3; ++round) bits = (bits ^ bits >> 15) * 0x9E3779B1U;
+  bits ^= bits >> 16;
+  return {static_cast<float>(bits & 0xFFFFU) / 32767.5F - 1.0F,
+          static_cast<float>(bits >> 16) / 32767.5F - 1.0F};
+}
+
+// A curve through b and c (Catmull-Rom), without a stop or a bend at them.
+float curve(float a, float b, float c, float d, float t) {
+  const float value =
+      b + 0.5F * t * (c - a + t * (2.0F * a - 5.0F * b + 4.0F * c - d + t * (3.0F * (b - c) + d - a)));
+  return std::clamp(value, -1.0F, 1.0F);
+}
+
+Offset alongRandomPoints(uint16_t seed, Phase phase) {
+  const Step step = stepAt(phase, kRandomPoints);
+  const Offset a = randomPoint(seed, step.index + kRandomPoints - 1);
+  const Offset b = randomPoint(seed, step.index);
+  const Offset c = randomPoint(seed, step.index + 1);
+  const Offset d = randomPoint(seed, step.index + 2);
+  return {curve(a.pan, b.pan, c.pan, d.pan, step.fraction),
+          curve(a.tilt, b.tilt, c.tilt, d.tilt, step.fraction)};
+}
+
+// Tips of a star with radius 1, in the order in which a pen draws them.
+constexpr std::array<Offset, 5> kStar{{{0.0F, 1.0F},
+                                       {-0.58778525F, -0.80901699F},
+                                       {0.95105652F, 0.30901699F},
+                                       {-0.95105652F, 0.30901699F},
+                                       {0.58778525F, -0.80901699F}}};
+constexpr std::array<Offset, 4> kRectangle{
+    {{1.0F, 1.0F}, {-1.0F, 1.0F}, {-1.0F, -1.0F}, {1.0F, -1.0F}}};
+
+Offset shapeAt(const Movement& movement, Phase phase) {
+  const float angle = angleOf(phase.value());
+  switch (movement.shape) {
+    case MovementShape::Line:
+      return {std::cos(angle), 0.0F};
+    case MovementShape::Eight:
+      return {std::sin(angle), std::sin(2.0F * angle)};
+    case MovementShape::Rectangle:
+      return alongEdges(kRectangle, phase);
+    case MovementShape::Star:
+      return alongEdges(kStar, phase);
+    case MovementShape::Random:
+      return alongRandomPoints(movement.seed, phase);
+    case MovementShape::Circle:
+    case MovementShape::Points:
+      break;
+  }
+  return {std::cos(angle), std::sin(angle)};
+}
+
+uint16_t toPosition(float value) {
+  return static_cast<uint16_t>(std::lround(std::clamp(value, 0.0F, 65535.0F)));
+}
+
+// Rests at a point first, so that the next one is reached at the end of the
+// step, on the beat. Backwards, a step runs from its end to its start.
+PanTilt alongPoints(const Movement& movement, Phase phase) {
+  if (movement.pointCount < 1 || movement.pointCount > movement.points.size()) {
+    return movement.center;
+  }
+  const Step step = stepAt(phase, movement.pointCount);
+  const PanTilt& from = movement.points[step.index];
+  const PanTilt& to = movement.points[(step.index + 1) % movement.pointCount];
+  const float travel =
+      1.0F - static_cast<float>(std::min(movement.hold, Movement::kMaxHold)) / 65536.0F;
+  const bool backwards = movement.cyclesPerSecond < 0.0F;
+  const float start = backwards ? 0.0F : 1.0F - travel;
+  const float way = std::clamp((step.fraction - start) / travel, 0.0F, 1.0F);
+  const float eased = way * way * (3.0F - 2.0F * way);
+  return {toPosition(mix(from.pan, to.pan, eased)), toPosition(mix(from.tilt, to.tilt, eased))};
+}
+
 }  // namespace
 
 void Phase::advance(uint32_t elapsedMs, float cyclesPerSecond) {
@@ -49,17 +158,29 @@ float ColorGradient::limitedSpeed(float speed, float maxFlashHz) const {
   return std::clamp(speed, -limit, limit);
 }
 
-bool CircleMovement::isValid() const { return std::isfinite(cyclesPerSecond); }
+bool Movement::isValid() const {
+  return std::isfinite(cyclesPerSecond) && static_cast<size_t>(shape) < kMovementShapeCount &&
+         hold <= kMaxHold && pointCount <= points.size() &&
+         (shape != MovementShape::Points || pointCount >= kMinMovementPoints);
+}
 
-PanTilt CircleMovement::sample(Phase phase) const {
-  constexpr float kTwoPi = 6.28318530718F;
-  const float angle = static_cast<float>(phase.value()) / kCycle * kTwoPi;
-  const auto axis = [](uint16_t middle, uint16_t radius, float direction) {
-    const float value = static_cast<float>(middle) + static_cast<float>(radius) * direction;
-    return static_cast<uint16_t>(std::lround(std::clamp(value, 0.0F, 65535.0F)));
-  };
-  return {axis(center.pan, panRadius, std::cos(angle)),
-          axis(center.tilt, tiltRadius, std::sin(angle))};
+uint32_t Movement::beatSteps() const {
+  return shape == MovementShape::Points ? pointCount : 1;
+}
+
+PanTilt Movement::sample(Phase phase) const {
+  if (shape == MovementShape::Points) return alongPoints(*this, phase);
+  Offset offset = shapeAt(*this, phase);
+  offset.pan *= static_cast<float>(panRadius);
+  offset.tilt *= static_cast<float>(tiltRadius);
+  if (rotation != 0) {
+    const float angle = angleOf(rotation);
+    const float cosine = std::cos(angle);
+    const float sine = std::sin(angle);
+    offset = {offset.pan * cosine - offset.tilt * sine, offset.pan * sine + offset.tilt * cosine};
+  }
+  return {toPosition(static_cast<float>(center.pan) + offset.pan),
+          toPosition(static_cast<float>(center.tilt) + offset.tilt)};
 }
 
 }  // namespace uniglow

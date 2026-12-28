@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <unity.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -124,10 +125,10 @@ static void test_gradient_speed_respects_the_flash_limit() {
   TEST_ASSERT_EQUAL_FLOAT(0.0F, gradient.limitedSpeed(NAN, 3.0F));
 }
 
-// --- CircleMovement ---
+// --- Movement ---
 
 static void test_circle_quarter_points() {
-  CircleMovement circle;
+  Movement circle;
   circle.panRadius = 10000;
   circle.tiltRadius = 5000;
   const PanTilt right = circle.sample(Phase(0));
@@ -141,7 +142,7 @@ static void test_circle_quarter_points() {
 }
 
 static void test_circle_stays_inside_the_16_bit_range() {
-  CircleMovement circle;
+  Movement circle;
   circle.center = {65535, 0};
   circle.panRadius = 65535;
   circle.tiltRadius = 65535;
@@ -149,18 +150,170 @@ static void test_circle_stays_inside_the_16_bit_range() {
   const PanTilt bottom = circle.sample(Phase(0xC0000000U));
   TEST_ASSERT_EQUAL_UINT16(65535, right.pan);
   TEST_ASSERT_EQUAL_UINT16(0, bottom.tilt);
+  circle.shape = MovementShape::Rectangle;
+  const PanTilt corner = circle.sample(Phase(0));
+  TEST_ASSERT_EQUAL_UINT16(65535, corner.pan);
+  TEST_ASSERT_EQUAL_UINT16(65535, corner.tilt);
 }
 
 static void test_circle_validation() {
-  CircleMovement circle;
+  Movement circle;
   TEST_ASSERT_TRUE(circle.isValid());
   circle.cyclesPerSecond = NAN;
   TEST_ASSERT_FALSE(circle.isValid());
 }
 
+static Movement shaped(MovementShape shape) {
+  Movement movement;
+  movement.shape = shape;
+  movement.panRadius = 20000;
+  movement.tiltRadius = 10000;
+  movement.seed = 7;
+  if (shape == MovementShape::Points) {
+    movement.pointCount = 3;
+    movement.points = {PanTilt{0, 65535}, PanTilt{65535, 0}, PanTilt{30000, 40000}};
+  }
+  return movement;
+}
+
+static void expectAt(const Movement& movement, uint32_t phase, int pan, int tilt) {
+  const PanTilt position = movement.sample(Phase(phase));
+  TEST_ASSERT_INT_WITHIN(3, pan, position.pan);
+  TEST_ASSERT_INT_WITHIN(3, tilt, position.tilt);
+}
+
+static void test_line_swings_back_and_forth() {
+  Movement line = shaped(MovementShape::Line);
+  expectAt(line, 0, 52768, 32768);
+  expectAt(line, kQuarter, 32768, 32768);
+  expectAt(line, kHalf, 12768, 32768);
+  line.rotation = kQuarter;  // upright, still with the pan radius
+  expectAt(line, 0, 32768, 52768);
+  line.rotation = kQuarter / 2;
+  expectAt(line, 0, 32768 + 14142, 32768 + 14142);
+}
+
+static void test_eight_crosses_the_center() {
+  Movement eight = shaped(MovementShape::Eight);
+  expectAt(eight, 0, 32768, 32768);
+  expectAt(eight, kQuarter / 2, 32768 + 14142, 42768);
+  expectAt(eight, kQuarter, 52768, 32768);
+  expectAt(eight, kHalf, 32768, 32768);
+  expectAt(eight, kHalf + kQuarter / 2, 32768 - 14142, 42768);
+  eight.rotation = kQuarter;
+  expectAt(eight, kQuarter, 32768, 52768);
+}
+
+static void test_rectangle_reaches_its_corners() {
+  const Movement rectangle = shaped(MovementShape::Rectangle);
+  expectAt(rectangle, 0, 52768, 42768);
+  expectAt(rectangle, kQuarter / 2, 32768, 42768);
+  expectAt(rectangle, kQuarter, 12768, 42768);
+  expectAt(rectangle, kHalf, 12768, 22768);
+  expectAt(rectangle, kHalf + kQuarter, 52768, 22768);
+}
+
+static void test_star_has_five_tips_at_the_same_distance() {
+  Movement star = shaped(MovementShape::Star);
+  star.tiltRadius = star.panRadius;
+  expectAt(star, 0, 32768, 52768);
+  for (uint32_t tip = 0; tip < 5; ++tip) {
+    const PanTilt position = star.sample(Phase(858993459U * tip + (tip > 0 ? 1U : 0U)));
+    TEST_ASSERT_FLOAT_WITHIN(5.0F, 20000.0F,
+                             std::hypot(static_cast<float>(position.pan) - 32768.0F,
+                                        static_cast<float>(position.tilt) - 32768.0F));
+  }
+}
+
+static void test_random_depends_only_on_the_seed() {
+  const Movement random = shaped(MovementShape::Random);
+  Movement other = random;
+  other.seed = 8;
+  int differences = 0;
+  int minPan = 65535;
+  int maxPan = 0;
+  for (uint32_t i = 0; i < 160; ++i) {
+    const Phase phase(i * 26843545U);
+    const PanTilt a = random.sample(phase);
+    const PanTilt b = Movement(random).sample(phase);
+    TEST_ASSERT_EQUAL_UINT16(a.pan, b.pan);
+    TEST_ASSERT_EQUAL_UINT16(a.tilt, b.tilt);
+    TEST_ASSERT_INT_WITHIN(20001, 32768, a.pan);
+    TEST_ASSERT_INT_WITHIN(10001, 32768, a.tilt);
+    minPan = std::min<int>(minPan, a.pan);
+    maxPan = std::max<int>(maxPan, a.pan);
+    if (std::abs(a.pan - other.sample(phase).pan) > 500) ++differences;
+  }
+  TEST_ASSERT_GREATER_THAN_INT(80, differences);
+  TEST_ASSERT_GREATER_THAN_INT(20000, maxPan - minPan);  // uses the size
+}
+
+static void test_points_are_reached_and_held() {
+  Movement movement = shaped(MovementShape::Points);
+  movement.pointCount = 2;
+  expectAt(movement, 0, 0, 65535);
+  expectAt(movement, kQuarter, 32768, 32768);
+  expectAt(movement, kHalf, 65535, 0);
+  movement.hold = 32768;  // half of each step
+  expectAt(movement, kQuarter - 1000, 0, 65535);
+  expectAt(movement, kQuarter + kQuarter / 2, 32768, 32768);
+  expectAt(movement, kHalf - 1000, 65535, 0);
+  // Backwards, the phase falls: rest at the point above, then go down.
+  movement.cyclesPerSecond = -0.1F;
+  expectAt(movement, kHalf - 1000, 65535, 0);
+  expectAt(movement, kQuarter + 1000, 65535, 0);
+  expectAt(movement, kQuarter / 2, 32768, 32768);
+  expectAt(movement, 0, 0, 65535);
+}
+
+static void test_points_use_all_entries_and_the_whole_range() {
+  Movement movement = shaped(MovementShape::Points);
+  movement.pointCount = kMaxMovementPoints;
+  movement.points.fill({0, 0});
+  movement.points.back() = {65535, 65535};
+  expectAt(movement, 7U << 29, 65535, 65535);
+  movement.hold = Movement::kMaxHold;
+  expectAt(movement, 0xFFFFFFFFU, 0, 0);
+  expectAt(movement, 7U << 29, 65535, 65535);
+}
+
+static void test_movement_validation() {
+  for (size_t i = 0; i < kMovementShapeCount; ++i) {
+    TEST_ASSERT_TRUE(shaped(static_cast<MovementShape>(i)).isValid());
+  }
+  Movement movement = shaped(MovementShape::Points);
+  movement.pointCount = 1;
+  TEST_ASSERT_FALSE(movement.isValid());
+  movement.pointCount = kMaxMovementPoints + 1;
+  TEST_ASSERT_FALSE(movement.isValid());
+  expectAt(movement, kHalf, 32768, 32768);  // does not read beyond the end
+  movement = shaped(MovementShape::Circle);
+  movement.hold = Movement::kMaxHold + 1;
+  TEST_ASSERT_FALSE(movement.isValid());
+  movement = Movement();
+  movement.shape = static_cast<MovementShape>(kMovementShapeCount);
+  TEST_ASSERT_FALSE(movement.isValid());
+}
+
+// Also across the end of the cycle, where the phase overflows.
+static void test_no_shape_jumps() {
+  constexpr uint32_t kSteps = 4096;
+  for (size_t i = 0; i < kMovementShapeCount; ++i) {
+    Movement movement = shaped(static_cast<MovementShape>(i));
+    movement.rotation = 123456789U;
+    PanTilt last = movement.sample(Phase(0xFFFFFFFFU));
+    for (uint32_t step = 0; step <= kSteps; ++step) {
+      const PanTilt next = movement.sample(Phase(step * (0xFFFFFFFFU / kSteps)));
+      TEST_ASSERT_INT_WITHIN(250, last.pan, next.pan);
+      TEST_ASSERT_INT_WITHIN(250, last.tilt, next.tilt);
+      last = next;
+    }
+  }
+}
+
 // Speed changes at any time must not make light or movement jump.
 static void test_changing_speed_every_frame_never_jumps() {
-  CircleMovement circle;
+  Movement circle;
   circle.panRadius = 20000;
   circle.tiltRadius = 20000;
   const ColorGradient gradient = redToBlue();
@@ -202,6 +355,15 @@ int main() {
   RUN_TEST(test_circle_quarter_points);
   RUN_TEST(test_circle_stays_inside_the_16_bit_range);
   RUN_TEST(test_circle_validation);
+  RUN_TEST(test_line_swings_back_and_forth);
+  RUN_TEST(test_eight_crosses_the_center);
+  RUN_TEST(test_rectangle_reaches_its_corners);
+  RUN_TEST(test_star_has_five_tips_at_the_same_distance);
+  RUN_TEST(test_random_depends_only_on_the_seed);
+  RUN_TEST(test_points_are_reached_and_held);
+  RUN_TEST(test_points_use_all_entries_and_the_whole_range);
+  RUN_TEST(test_movement_validation);
+  RUN_TEST(test_no_shape_jumps);
   RUN_TEST(test_changing_speed_every_frame_never_jumps);
   return UNITY_END();
 }

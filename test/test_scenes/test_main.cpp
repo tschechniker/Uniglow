@@ -213,6 +213,34 @@ static void test_scene_changes_never_jump() {
   }
 }
 
+// With 3 points and 2 beats for each, a round takes 6 beats.
+static void test_points_are_reached_on_beats() {
+  Scene scene = movingScene(0.1F);
+  Movement& movement = scene.movements[0];
+  movement.shape = MovementShape::Points;
+  movement.beatsPerCycle = 2;
+  movement.hold = 32768;
+  movement.pointCount = 3;
+  movement.points = {PanTilt{1000, 0}, PanTilt{30000, 0}, PanTilt{60000, 0}};
+  for (const float direction : {0.1F, -0.1F}) {
+    movement.cyclesPerSecond = direction;
+    const uint16_t second = direction > 0.0F ? 30000 : 60000;
+    const uint16_t third = direction > 0.0F ? 60000 : 30000;
+    const uint16_t expected[] = {1000, 1000, second, second, third, third, 1000, 1000};
+    ScenePlayer player;
+    FixtureStates states;
+    BeatTime time;
+    time.bpm = 120.0F;
+    player.start(scene, time);
+    for (const uint16_t pan : expected) {
+      player.advance(0, 1.0F, kFlashHz, time);
+      player.render(states);
+      TEST_ASSERT_UINT16_WITHIN(2, pan, states[0].get(Capability::Pan));
+      time.position += BeatTime::kBeat;
+    }
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_scene_validation);
@@ -226,5 +254,6 @@ int main() {
   RUN_TEST(test_very_long_fade_does_not_overflow);
   RUN_TEST(test_playing_scene_does_not_depend_on_the_original);
   RUN_TEST(test_scene_changes_never_jump);
+  RUN_TEST(test_points_are_reached_on_beats);
   return UNITY_END();
 }

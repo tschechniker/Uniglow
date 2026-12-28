@@ -424,6 +424,7 @@ class StorageTest(unittest.TestCase):
         fixture = self.api("POST", "/api/fixtures", fixture)
         scene = self.api("GET", "/api/scenes/2")
         scene["fixtures"].append(dict(scene["fixtures"][0], id=fixture["id"]))
+        scene["movements"][0].update(shape="points", points=[[0, 0.25], [1, 0.75]], hold=0.5)
         scene = self.api("PUT", "/api/scenes/2", scene)
         self.api("DELETE", "/api/scenes/1")
         settings = self.api("GET", "/api/settings")
@@ -477,7 +478,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        (self.data / "format.json").write_text('{"format":2}')
+        (self.data / "format.json").write_text('{"format":3}')
         before = {path.name: path.read_bytes() for path in self.data.iterdir()}
         self.start()
         state = self.api("GET", "/api/state")

@@ -324,7 +324,18 @@ bool Controller::store(StorageKey key, const JsonWriter& json) {
   return !storage_ || (json.ok() && storage_->write(key, json.text()));
 }
 
+// Older versions must not take scenes they cannot read for damaged ones.
+bool Controller::storeFormat() {
+  if (!storage_ || storedFormat_ >= kStorageFormat) return true;
+  JsonWriter json = writer();
+  json.beginObject().member("format", kStorageFormat).endObject();
+  if (!store({StorageKind::Format}, json)) return false;
+  storedFormat_ = kStorageFormat;
+  return true;
+}
+
 bool Controller::storeScene(const SceneInfo& info, const Scene& scene) {
+  if (!storeFormat()) return false;
   JsonWriter json = writer();
   writeScene(json, show_, info, scene);
   return store({StorageKind::Scene, info.id}, json);
@@ -376,6 +387,7 @@ bool Controller::saveLiveState(uint32_t nowMs, bool force) {
 bool Controller::open(Storage& storage, const LiveSavePolicy& policy) {
   storage_ = &storage;
   policy_ = policy;
+  storedFormat_ = 1;
   storageState_ = checkFormat();
   if (storageState_ == StorageState::Ok && !loadStorage()) {
     storageState_ = StorageState::Unreadable;
@@ -403,11 +415,13 @@ StorageState Controller::checkFormat() {
   }
   const auto document = std::make_unique<JsonDocument>();
   uint32_t format = 0;
-  // Only newer versions write this document, so whatever it contains is newer.
+  // What this version cannot understand must come from a newer one.
   const bool known = document->parse({text_.data(), size}) == JsonError::None &&
                      document->root()["format"].get(format) && format > 0 &&
                      format <= kStorageFormat;
-  return known ? StorageState::Ok : StorageState::Newer;
+  if (!known) return StorageState::Newer;
+  storedFormat_ = format;
+  return StorageState::Ok;
 }
 
 bool Controller::loadStorage() {
