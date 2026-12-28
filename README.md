@@ -12,6 +12,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 |---|---|
 | One DMX universe with 512 channels | works |
 | Fixtures: dimmer, RGB, white/amber/UV, 8/16-bit pan/tilt, color wheel, gobo, shutter | works |
+| Groups of fixtures, in an order of your choice. Scenes do not use them yet. | works |
 | Effects: color gradient; brightness as sine, triangle, ramp, pulse or chase; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
 | Scenes with crossfade | works |
 | Colors, brightness, movements and fades in time with the beat | works, with simulated music |
@@ -20,7 +21,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Analysis of a line input | planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
-| Saving scenes, fixtures and settings | works on Linux and the ESP32 |
+| Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
 | Linux | works, with simulated music and DMX output |
 | Raspberry Pi and Docker | planned |
 | Art-Net, sACN and USB DMX | planned |
@@ -121,7 +122,7 @@ GPIO4 to GPIO7 are reserved for an audio converter on all boards.
 
 | What | When |
 |---|---|
-| Scenes, fixtures and settings | at once, before the browser shows "Saved" |
+| Scenes, fixtures, groups and settings | at once, before the browser shows "Saved" |
 | Active scene, master dimmer, speed and blackout | 10 seconds after somebody last changed one of them. Scenes that the music has chosen are not saved. |
 
 If the power fails while Uniglow saves, you find either the old or the new version of a scene after the restart, never a damaged one.
