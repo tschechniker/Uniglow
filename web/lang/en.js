@@ -175,6 +175,13 @@ export default {
   'dmx.title': 'DMX monitor',
   'dmx.grid': 'DMX channels, use the arrow keys to move',
   'dmx.channel': 'Channel {number}',
+  'dmx.active': 'Live',
+  'dmx.activeHint': 'These values go to the lights over the DMX line.',
+  'dmx.simulated': 'Simulation',
+  'dmx.simulatedHint': 'These values are only computed. This device sends nothing to real lights.',
+  'dmx.failed': 'Fault',
+  'dmx.failedHint': 'These values are computed but do not reach the lights.',
+  'dmx.fault': 'The DMX output has a fault, and the lights receive no new values. Restart the device.',
   'dmx.free': 'not used by any fixture',
 
   'error.network': 'Uniglow did not answer.',

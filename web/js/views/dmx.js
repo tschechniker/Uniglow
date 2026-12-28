@@ -24,6 +24,8 @@ export function createDmxView(app) {
   const title = el('strong');
   const value = el('output');
   const owner = el('span', { className: 'muted' });
+  const output = el('span', { className: 'badge' });
+  const hint = el('p', { className: 'muted' });
   let selected = 0;
 
   function showValue() {
@@ -77,9 +79,14 @@ export function createDmxView(app) {
 
   return {
     element: el('div', { className: 'stack' },
-      el('h2', {}, t('dmx.title')),
+      el('h2', {}, t('dmx.title'), ' ', output),
+      hint,
       el('p', { className: 'panel detail' }, title, value, owner),
       grid),
+    showState({ dmx }) {
+      output.textContent = t(`dmx.${dmx}`);
+      hint.textContent = t(`dmx.${dmx}Hint`);
+    },
     destroy: () => events.stop(),
   };
 }

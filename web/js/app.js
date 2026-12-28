@@ -11,7 +11,7 @@ import { createSceneEditor, createSceneList } from './views/scenes.js';
 
 const MESSAGE_MS = 5000;
 const page = Object.fromEntries(
-  ['view', 'connection', 'lost', 'unsaved', 'language', 'theme', 'blackout', 'navigation', 'message']
+  ['view', 'connection', 'lost', 'unsaved', 'fault', 'language', 'theme', 'blackout', 'navigation', 'message']
     .map((id) => [id, document.getElementById(id)]));
 
 // Each view returns its element and, if needed, showState(), showFrame(),
@@ -101,10 +101,19 @@ function showStorage() {
   page.unsaved.textContent = t(`storage.${storage}`);
 }
 
+// The lights do not follow the interface, so every view says it.
+function showFault() {
+  if (!app.state) return;
+  page.fault.hidden = app.state.dmx !== 'failed';
+  const text = t('dmx.fault');
+  if (page.fault.textContent !== text) page.fault.textContent = text; // announce it once
+}
+
 function showState(state) {
   if (app.state && state.revision < app.state.revision) return; // an old answer
   app.state = state;
   showStorage();
+  showFault();
   page.blackout.setAttribute('aria-pressed', state.blackout);
   page.blackout.textContent = t(state.blackout ? 'blackout.on' : 'blackout.off');
   view?.showState?.(state);
@@ -213,6 +222,7 @@ function showTexts() {
   page.blackout.textContent = t(app.state?.blackout ? 'blackout.on' : 'blackout.off');
   page.navigation.ariaLabel = t('nav.label');
   showStorage();
+  showFault();
   for (const text of page.navigation.querySelectorAll('[data-text]')) {
     text.textContent = t(text.dataset.text);
   }
