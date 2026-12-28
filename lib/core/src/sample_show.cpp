@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <initializer_list>
+
 #include "uniglow/show.h"
 
 namespace uniglow {
 
 namespace {
 
-constexpr uint32_t kHalfCycle = 0x80000000U;
-constexpr size_t kFixtures = 4;
 constexpr uint32_t kFirstRevision = 1;
-constexpr size_t kFirstHead = 2;  // fixtures 0 and 1 are spots
 
 // From 0xRRGGBB.
 constexpr Rgb color(uint32_t rgb) {
@@ -47,44 +46,66 @@ void addFixture(Show& show, const FixtureProfile& profile, uint32_t address, con
   show.fixtures[index].name.set(name);
 }
 
-// All fixtures share one gradient, the heads also one movement. The second
-// fixture of each pair is half a cycle behind.
-Scene& addScene(Show& show, const char* name, Rgb first, Rgb second, uint16_t radius,
-                float cyclesPerSecond) {
+uint32_t addGroup(Show& show, const char* name, std::initializer_list<size_t> fixtures) {
+  const size_t index = show.groupCount++;
+  show.groupInfo[index] = {static_cast<uint32_t>(index + 1), kFirstRevision};
+  show.groups[index] = FixtureGroup();
+  show.groups[index].name.set(name);
+  for (const size_t fixture : fixtures) show.groups[index].add(fixture);
+  return show.groupInfo[index].id;
+}
+
+Scene& addScene(Show& show, const char* name, ScenePart part,
+                std::initializer_list<uint32_t> groups) {
   const size_t index = show.sceneCount++;
-  show.sceneInfo[index].id = static_cast<uint32_t>(index + 1);
-  show.sceneInfo[index].revision = kFirstRevision;
+  show.sceneInfo[index] = {static_cast<uint32_t>(index + 1), kFirstRevision};
   Scene& scene = show.scenes[index];
   scene = Scene();
   scene.name.set(name);
-  scene.gradientCount = 1;
-  scene.gradients[0].colors[0] = first;
-  scene.gradients[0].colors[1] = second;
-  scene.gradients[0].colorCount = 2;
-  scene.gradients[0].cyclesPerSecond = cyclesPerSecond;
-  scene.movementCount = 1;
-  scene.movements[0].panRadius = radius;
-  scene.movements[0].tiltRadius = static_cast<uint16_t>(radius / 2);
-  scene.movements[0].cyclesPerSecond = cyclesPerSecond;
-  scene.assignmentCount = kFixtures;
-  for (uint8_t i = 0; i < kFixtures; ++i) {
-    FixtureAssignment& assignment = scene.assignments[i];
-    assignment.fixture = i;
-    assignment.base.set(Capability::Dimmer, kFullValue);
-    assignment.gradient = 0;
-    assignment.gradientOffset = i % 2 == 0 ? 0 : kHalfCycle;
-    if (i >= kFirstHead) {
-      assignment.movement = 0;
-      assignment.movementOffset = assignment.gradientOffset;
-    }
+  scene.control(part);
+  for (const uint32_t group : groups) {
+    SceneTarget& target = scene.targets[scene.targetCount++];
+    target.isGroup = true;
+    target.id = group;
+    if (part == ScenePart::Brightness) target.base.set(Capability::Dimmer, kFullValue);
   }
   return scene;
 }
 
-void followBeats(Scene& scene, uint8_t beatsPerColor, uint16_t beatsPerCycle) {
+ColorGradient& addGradient(Scene& scene, Rgb first, Rgb second) {
+  ColorGradient& gradient = scene.gradients[0];
+  scene.gradientCount = 1;
+  gradient.colors[0] = first;
+  gradient.colors[1] = second;
+  gradient.colorCount = 2;
+  gradient.beatsPerColor = 4;
+  gradient.spread = Spread::Alternate;
+  for (size_t i = 0; i < scene.targetCount; ++i) scene.targets[i].gradient = 0;
   scene.fadeBeats = 4;
-  scene.gradients[0].beatsPerColor = beatsPerColor;
-  scene.movements[0].beatsPerCycle = beatsPerCycle;
+  return gradient;
+}
+
+DimmerEffect& addDimmer(Scene& scene, DimmerShape shape, uint16_t beats) {
+  DimmerEffect& dimmer = scene.dimmers[0];
+  scene.dimmerCount = 1;
+  dimmer.shape = shape;
+  dimmer.beatsPerCycle = beats;
+  for (size_t i = 0; i < scene.targetCount; ++i) scene.targets[i].dimmer = 0;
+  scene.fadeMs = 500;
+  return dimmer;
+}
+
+Movement& addMovement(Scene& scene, MovementShape shape, uint16_t panRadius, uint16_t tiltRadius) {
+  Movement& movement = scene.movements[0];
+  scene.movementCount = 1;
+  movement.shape = shape;
+  movement.panRadius = panRadius;
+  movement.tiltRadius = tiltRadius;
+  movement.beatsPerCycle = 16;
+  movement.spread = Spread::Alternate;
+  for (size_t i = 0; i < scene.targetCount; ++i) scene.targets[i].movement = 0;
+  scene.fadeBeats = 4;
+  return movement;
 }
 
 }  // namespace
@@ -98,15 +119,30 @@ void fillSampleShow(Show& show) {
   addFixture(show, spot, 5, "Spot 2");
   addFixture(show, head, 11, "Head 1");
   addFixture(show, head, 21, "Head 2");
+  const uint32_t spots = addGroup(show, "Spots", {0, 1});
+  const uint32_t heads = addGroup(show, "Heads", {2, 3});
 
-  followBeats(addScene(show, "Sunset", color(0xFF1800), color(0xFF8400), 8000, 0.1F), 4, 16);
-  followBeats(addScene(show, "Ocean", color(0x0020FF), color(0x00D6A4), 16000, 0.2F), 2, 8);
-  Scene& white =
-      addScene(show, "Warm white", color(0xFFAC4E), color(0xFFAC4E), 4000, 0.05F);
-  white.followsTempo = false;
+  addGradient(addScene(show, "Sunset", ScenePart::Color, {spots, heads}), color(0xFF1800),
+              color(0xFF8400));
+  addGradient(addScene(show, "Ocean", ScenePart::Color, {spots, heads}), color(0x0020FF),
+              color(0x00D6A4))
+      .beatsPerColor = 2;
+  Scene& white = addScene(show, "Warm white", ScenePart::Color, {spots, heads});
+  addGradient(white, color(0xFFAC4E), {}).colorCount = 1;
+  white.gradients[0].beatsPerColor = 0;
 
-  // Scenes only change on their own once the user wants that.
-  show.config.beatScene.enabled = false;
+  addScene(show, "Full", ScenePart::Brightness, {spots, heads}).fadeMs = 500;
+  addDimmer(addScene(show, "Breathe", ScenePart::Brightness, {spots, heads}), DimmerShape::Sine, 4)
+      .low = kFullValue / 10;
+  addDimmer(addScene(show, "Chase", ScenePart::Brightness, {spots, heads}), DimmerShape::Chase, 1)
+      .fade = kFullValue / 2;
+
+  addMovement(addScene(show, "Circle", ScenePart::Movement, {heads}), MovementShape::Circle, 8000,
+              4000);
+  addMovement(addScene(show, "Eight", ScenePart::Movement, {heads}), MovementShape::Eight, 14000,
+              6000);
+  addMovement(addScene(show, "Sway", ScenePart::Movement, {heads}), MovementShape::Line, 12000, 0)
+      .beatsPerCycle = 0;
 }
 
 }  // namespace uniglow

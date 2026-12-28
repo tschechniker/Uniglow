@@ -1,10 +1,11 @@
 # Two app partitions allow updates over the air later. The show has
-# its own partition, which is never erased automatically. The largest show takes
-# about two thirds of it. The rest of the 16 MB is still free. The app starts at 0x10000, which the release workflow relies on.
+# its own partition, which is never erased automatically. Even the largest show
+# leaves room in it to save changes. The rest of the 16 MB is still free. The app
+# starts at 0x10000, which the release workflow relies on.
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x4000
 otadata,  data, ota,     0xd000,   0x2000
 phy_init, data, phy,     0xf000,   0x1000
 ota_0,    app,  ota_0,   0x10000,  0x300000
 ota_1,    app,  ota_1,   0x310000, 0x300000
-show,     data, nvs,     0x610000, 0x100000
+show,     data, nvs,     0x610000, 0x200000

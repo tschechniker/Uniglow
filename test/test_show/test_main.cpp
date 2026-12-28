@@ -81,9 +81,17 @@ void tearDown() {}
 static std::string sceneJson(const Show& show, size_t index) {
   std::string buffer(kMaxJsonBytes, '\0');
   JsonWriter json(buffer.data(), buffer.size());
-  writeScene(json, show, show.sceneInfo[index], show.scenes[index]);
+  writeScene(json, show.sceneInfo[index], show.scenes[index]);
   TEST_ASSERT_TRUE(json.ok());
   return std::string(json.text());
+}
+
+static std::string show() {
+  std::string all;
+  for (size_t i = 0; i < controller->show().sceneCount; ++i) {
+    all += sceneJson(controller->show(), i);
+  }
+  return all;
 }
 
 static FixtureDraft dimmerAt(uint32_t address, const char* name = "Dimmer") {
@@ -105,11 +113,12 @@ static uint32_t addFixture(uint32_t address) {
 // --- Format ---
 
 static void test_first_start_saves_the_sample_show() {
-  TEST_ASSERT_EQUAL_size_t(4 + 3 + 2 + 1, storage.documents.size());
+  TEST_ASSERT_EQUAL_size_t(4 + 2 + 9 + 2 + 1, storage.documents.size());
   const std::string first = sceneJson(controller->show(), 0);
   restart();
   TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
-  TEST_ASSERT_EQUAL_size_t(3, controller->show().sceneCount);
+  TEST_ASSERT_EQUAL_size_t(9, controller->show().sceneCount);
+  TEST_ASSERT_EQUAL_size_t(2, controller->show().groupCount);
   TEST_ASSERT_EQUAL_STRING(first.c_str(), sceneJson(controller->show(), 0).c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
@@ -125,6 +134,7 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
 
   auto scene = std::make_unique<Scene>();
   scene->name.set(std::string(Name::kMaxBytes, '"'));
+  scene->parts.fill(true);
   scene->fadeMs = 59999;
   scene->fadeBeats = 64;
   scene->gradientCount = scene->movementCount = scene->dimmerCount = kMaxSceneEffects;
@@ -141,34 +151,40 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
     scene->movements[i].points.fill({12345, 54321});
     scene->dimmers[i] = {DimmerShape::RampDown, 12345, 54321, -0.12345678F, 256, 23456, 34567,
                          ChasePattern::Alternate, kMaxFixtures};
+    scene->gradients[i].spread = Spread::Alternate;
+    scene->movements[i].spread = Spread::Alternate;
+    scene->dimmers[i].spread = Spread::Center;
+    scene->gradients[i].followsTempo = false;
+    scene->movements[i].followsTempo = false;
+    scene->dimmers[i].followsTempo = false;
   }
-  scene->assignmentCount = kMaxFixtures;
+  scene->targetCount = kMaxFixtures;
   for (uint8_t i = 0; i < kMaxFixtures; ++i) {
-    FixtureAssignment& assignment = scene->assignments[i];
-    assignment.fixture = i;
-    assignment.gradient = assignment.movement = assignment.dimmer = 7;
-    assignment.gradientOffset = assignment.movementOffset = 0x1F9ADD37U;
-    assignment.dimmerOffset = 0x1F9ADD37U;
+    SceneTarget& target = scene->targets[i];
+    target.id = controller->show().fixtures[i].id;
+    target.gradient = target.movement = target.dimmer = 7;
+    target.gradientOffset = target.movementOffset = 0x1F9ADD37U;
+    target.dimmerOffset = 0x1F9ADD37U;
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
       const int value = isDiscrete(capability) ? 200 : 8091 + 137 * i;
-      assignment.base.set(capability, static_cast<uint16_t>(value));
+      target.base.set(capability, static_cast<uint16_t>(value));
     }
-    assignment.base.set(Capability::Shutter, 0);
+    target.base.set(Capability::Shutter, 0);
   }
   TEST_ASSERT_TRUE(controller->saveScene(id, 0, *scene) == EditResult::Ok);
-  const std::string before = sceneJson(controller->show(), 3);
-  TEST_ASSERT_LESS_THAN_size_t(kMaxJsonBytes, before.size());
+  const std::string before = sceneJson(controller->show(), 9);
+  TEST_ASSERT_LESS_THAN_size_t(26000, before.size());  // see test/storage/nvs_storage.cpp
   restart();
   TEST_ASSERT_TRUE(storage.broken.empty());
-  TEST_ASSERT_EQUAL_STRING(before.c_str(), sceneJson(controller->show(), 3).c_str());
-  const Movement& movement = controller->show().scenes[3].movements[7];
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), sceneJson(controller->show(), 9).c_str());
+  const Movement& movement = controller->show().scenes[9].movements[7];
   TEST_ASSERT_TRUE(movement.shape == MovementShape::Points);
   TEST_ASSERT_EQUAL_UINT16(54321, movement.seed);
   TEST_ASSERT_EQUAL_UINT16(23456, movement.hold);
   TEST_ASSERT_EQUAL_UINT8(kMaxMovementPoints, movement.pointCount);
   TEST_ASSERT_EQUAL_UINT16(54321, movement.points[7].tilt);
-  const DimmerEffect& dimmer = controller->show().scenes[3].dimmers[7];
+  const DimmerEffect& dimmer = controller->show().scenes[9].dimmers[7];
   TEST_ASSERT_TRUE(dimmer.shape == DimmerShape::RampDown);
   TEST_ASSERT_TRUE(dimmer.pattern == ChasePattern::Alternate);
   TEST_ASSERT_EQUAL_UINT16(12345, dimmer.low);
@@ -177,28 +193,35 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
   TEST_ASSERT_EQUAL_UINT16(34567, dimmer.fade);
   TEST_ASSERT_EQUAL_UINT8(kMaxFixtures, dimmer.width);
   TEST_ASSERT_EQUAL_UINT16(256, dimmer.beatsPerCycle);
-  TEST_ASSERT_EQUAL_INT8(7, controller->show().scenes[3].assignments[63].dimmer);
+  TEST_ASSERT_TRUE(dimmer.spread == Spread::Center);
+  TEST_ASSERT_FALSE(dimmer.followsTempo);
+  TEST_ASSERT_EQUAL_INT8(7, controller->show().scenes[9].targets[63].dimmer);
   TEST_ASSERT_EQUAL_UINT16(8091 + 137 * 63,
-                           controller->show().scenes[3].assignments[63].base.get(Capability::Tilt));
+                           controller->show().scenes[9].targets[63].base.get(Capability::Tilt));
 }
 
 static void test_every_16_bit_value_survives() {
   const Show& show = controller->show();
   auto scene = std::make_unique<Scene>(show.scenes[0]);
+  scene->targetCount = 4;
+  for (uint32_t i = 0; i < 4; ++i) {
+    scene->targets[i] = SceneTarget();
+    scene->targets[i].id = i + 1;
+  }
   JsonDocument document;
   JsonProblem problem;
   std::string buffer(kMaxJsonBytes, '\0');
   for (uint32_t value = 0; value <= 65535; value += 4) {
     for (size_t i = 0; i < 4; ++i) {
       const auto shifted = static_cast<uint16_t>(value + i);
-      scene->assignments[i].base.set(Capability::Pan, shifted);
+      scene->targets[i].base.set(Capability::Pan, shifted);
     }
     JsonWriter json(buffer.data(), buffer.size());
-    writeScene(json, show, show.sceneInfo[0], *scene);
+    writeScene(json, show.sceneInfo[0], *scene);
     TEST_ASSERT_TRUE(document.parse(json.text()) == JsonError::None);
     TEST_ASSERT_TRUE(readScene(document.root(), show, false, *scene, problem));
     for (size_t i = 0; i < 4; ++i) {
-      TEST_ASSERT_EQUAL_UINT16(value + i, scene->assignments[i].base.get(Capability::Pan));
+      TEST_ASSERT_EQUAL_UINT16(value + i, scene->targets[i].base.get(Capability::Pan));
     }
   }
 }
@@ -243,18 +266,72 @@ static void test_rejects_invalid_fixtures() {
   }
 }
 
+// Scene 1 of the sample show with everything in it, for tests that break it.
+static const char* const kScene =
+    R"({"id":1,"revision":1,"name":"All","parts":["color","brightness","movement"],)"
+    R"("fadeMs":2000,"fadeBeats":4,"gradients":[{"colors":["#ff1800","#ff8400"],)"
+    R"("cyclesPerSecond":0.1,"beatsPerColor":4,"followsTempo":true,"spread":"alternate"}],)"
+    R"("movements":[{"shape":"circle","center":[0.50001,0.50001],"radius":[0.10001,0.05],"rotation":0,)"
+    R"("seed":0,"hold":0,"points":[],"cyclesPerSecond":0.2,"beatsPerCycle":16,)"
+    R"("followsTempo":false,"spread":"row"}],"dimmers":[{"shape":"chase","low":0,"high":1,)"
+    R"("hold":0.50001,"fade":0.25,"pattern":"bounce","width":2,"cyclesPerSecond":1.5,)"
+    R"("beatsPerCycle":3,"followsTempo":true,"spread":"same"}],"targets":[{"group":1,)"
+    R"("base":{"dimmer":1},"gradient":0,"gradientOffset":0,"movement":null,"movementOffset":0,)"
+    R"("dimmer":0,"dimmerOffset":0.5},{"fixture":4,"base":{"dimmer":1,"gobo":7},"gradient":0,)"
+    R"("gradientOffset":0,"movement":0,"movementOffset":0.5,"dimmer":null,"dimmerOffset":0}]})";
+
+static bool readsScene(const std::string& text, Scene& scene, bool skipUnknown = false,
+                       std::string* code = nullptr) {
+  static JsonDocument document;
+  JsonProblem problem;
+  const bool ok = document.parse(text) == JsonError::None &&
+                  readScene(document.root(), controller->show(), skipUnknown, scene, problem);
+  if (code) *code = problem.code;
+  return ok;
+}
+
 static void test_rejects_invalid_scenes() {
-  const Show& show = controller->show();
-  const std::string good = storage.scene(1);
+  const std::string good = kScene;
+  static Scene scene;
   const auto reads = [&](const std::string& text, bool skipUnknown = false) {
-    static Scene scene;
-    JsonDocument document;
-    JsonProblem problem;
-    return document.parse(text) == JsonError::None &&
-           readScene(document.root(), show, skipUnknown, scene, problem);
+    return readsScene(text, scene, skipUnknown);
   };
   TEST_ASSERT_TRUE(reads(good));
+  std::string buffer(kMaxJsonBytes, '\0');
+  JsonWriter json(buffer.data(), buffer.size());
+  writeScene(json, {1, 1}, scene);
+  TEST_ASSERT_EQUAL_STRING(good.c_str(), std::string(json.text()).c_str());
+  TEST_ASSERT_EQUAL_HEX32(0x80000000U, scene.targets[0].dimmerOffset);
+  TEST_ASSERT_TRUE(scene.targets[0].isGroup);
+  TEST_ASSERT_FALSE(scene.targets[1].isGroup);
+  TEST_ASSERT_TRUE(scene.movements[0].spread == Spread::Row);
+  TEST_ASSERT_FALSE(scene.movements[0].followsTempo);
+
+  const auto nine = [&](const std::string& list) {
+    const size_t start = good.find("\"" + list + "\":[{") + list.size() + 4;
+    const std::string one = good.substr(start, good.find("}]", start) + 1 - start);
+    std::string text = one;
+    for (int i = 0; i < 8; ++i) text += "," + one;
+    return replaced(good, one, text);
+  };
+  for (const char* list : {"gradients", "movements", "dimmers"}) {
+    TEST_ASSERT_FALSE_MESSAGE(reads(nine(list)), list);
+  }
   const std::pair<const char*, const char*> changes[] = {
+      {"\"parts\":[\"color\",\"brightness\",\"movement\"]", "\"parts\":[]"},
+      {"\"parts\":[\"color\",", "\"parts\":[\"color\",\"color\","},
+      {"\"parts\":[\"color\",", "\"parts\":[\"sound\","},
+      {"\"parts\":[\"color\",", "\"parts\":[0,"},
+      {"\"parts\":[\"color\",\"brightness\",\"movement\"]", "\"parts\":null"},
+      {"\"parts\":[\"color\",\"brightness\",\"movement\"]", "\"parts\":\"color\""},
+      {"\"parts\":[\"color\",\"brightness\",\"movement\"],", ""},
+      {"\"fadeMs\":2000", "\"fadeMs\":2000,\"followsTempo\":true"},
+      {"\"fadeMs\":2000", "\"fadeMs\":2000,\"fixtures\":[]"},
+      {"\"fadeBeats\":4,", ""},
+      {",\"beatsPerColor\":4", ""},
+      {",\"followsTempo\":true", ""},
+      {",\"spread\":\"", ",\"unknown\":\""},
+      {"\"seed\":0,", ""},
       {"\"fadeMs\":2000", "\"fadeMs\":60001"},
       {"\"fadeMs\":2000", "\"fadeMs\":-1"},
       {"\"fadeBeats\":4", "\"fadeBeats\":65"},
@@ -268,13 +345,16 @@ static void test_rejects_invalid_scenes() {
       {"\"shape\":\"circle\"", "\"shape\":\"points\""},
       {"\"rotation\":0", "\"rotation\":1.1"},
       {"\"seed\":0", "\"seed\":65536"},
-      {"\"hold\":0", "\"hold\":0.91"},
+      {"\"seed\":0,\"hold\":0", "\"seed\":0,\"hold\":0.91"},
       {"\"points\":[]", "\"points\":{}"},
       {"\"points\":[]", "\"points\":[[0.5]]"},
       {"\"points\":[]", "\"points\":[[0,0,0]]"},
       {"\"points\":[]", "\"points\":[[0,1.1]]"},
       {"\"points\":[]", "\"points\":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]]"},
       {"\"followsTempo\":true", "\"followsTempo\":1"},
+      {"\"spread\":\"alternate\"", "\"spread\":\"wild\""},
+      {"\"spread\":\"row\"", "\"spread\":1"},
+      {"\"spread\":\"same\"", "\"spread\":\"\""},
       {"\"colors\":[\"#ff1800\",\"#ff8400\"]", "\"colors\":[]"},
       {"\"#ff1800\"", "\"ff1800\""},
       {"\"#ff1800\"", "\"#ff180g\""},
@@ -289,113 +369,58 @@ static void test_rejects_invalid_scenes() {
       {"\"gradient\":0", "\"gradient\":1"},
       {"\"gradient\":0", "\"gradient\":-1"},
       {"\"gradientOffset\":0", "\"gradientOffset\":1.5"},
-      {"\"id\":2,\"base\"", "\"id\":1,\"base\""},
-      {"\"id\":2,\"base\"", "\"id\":99,\"base\""},
-  };
-  for (const auto& [from, to] : changes) {
-    TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
-  }
-  TEST_ASSERT_TRUE(reads(replaced(good, "\"id\":2,\"base\"", "\"id\":99,\"base\""), true));
-}
-
-static const char* const kDimmers =
-    "\"dimmers\":[{\"shape\":\"chase\",\"low\":0,\"high\":1,\"hold\":0.5,\"fade\":0.25,"
-    "\"pattern\":\"bounce\",\"width\":2,\"cyclesPerSecond\":1.5,\"beatsPerCycle\":3}]";
-
-static void test_rejects_invalid_brightness_effects() {
-  const Show& show = controller->show();
-  const std::string good =
-      replaced(replaced(storage.scene(1), "\"dimmers\":[]", kDimmers),
-               "\"dimmer\":null,\"dimmerOffset\":0", "\"dimmer\":0,\"dimmerOffset\":0.5");
-  static Scene scene;
-  const auto reads = [&](const std::string& text) {
-    JsonDocument document;
-    JsonProblem problem;
-    return document.parse(text) == JsonError::None &&
-           readScene(document.root(), show, false, scene, problem);
-  };
-  TEST_ASSERT_TRUE(reads(good));
-  TEST_ASSERT_EQUAL_UINT8(1, scene.dimmerCount);
-  TEST_ASSERT_EQUAL_INT8(0, scene.assignments[0].dimmer);
-  TEST_ASSERT_EQUAL_HEX32(0x80000000U, scene.assignments[0].dimmerOffset);
-  TEST_ASSERT_TRUE(scene.dimmers[0].pattern == ChasePattern::Bounce);
-  std::string nine = "\"dimmers\":[{";
-  const std::string one = std::string(kDimmers).substr(nine.size());
-  for (int i = 0; i < 8; ++i) nine += one.substr(0, one.size() - 1) + ",{";
-  nine += one;
-  const std::pair<std::string, std::string> changes[] = {
       {"\"shape\":\"chase\"", "\"shape\":\"strobe\""},
       {"\"shape\":\"chase\"", "\"shape\":5"},
       {"\"shape\":\"chase\",", ""},
       {"\"pattern\":\"bounce\"", "\"pattern\":\"a name that is far too long\""},
       {"\"low\":0,\"high\":1", "\"low\":-0.1,\"high\":1"},
       {"\"low\":0,\"high\":1", "\"low\":0,\"high\":1.1"},
-      {"\"hold\":0.5", "\"hold\":0.91"},
+      {"\"hold\":0.50001", "\"hold\":0.91"},
       {"\"fade\":0.25", "\"fade\":null"},
       {"\"width\":2", "\"width\":0"},
       {"\"width\":2", "\"width\":65"},
       {"\"cyclesPerSecond\":1.5", "\"cyclesPerSecond\":-5.1"},
       {"\"beatsPerCycle\":3", "\"beatsPerCycle\":257"},
       {"\"beatsPerCycle\":3", "\"beatsPerCycle\":3,\"more\":1"},
-      {kDimmers, "\"dimmers\":{}"},
-      {kDimmers, "\"dimmers\":[1]"},
-      {kDimmers, nine},
+      {"\"dimmers\":[{", "\"dimmers\":[1,{"},
       {"\"dimmer\":0,", "\"dimmer\":1,"},
       {"\"dimmerOffset\":0.5", "\"dimmerOffset\":1.5"},
+      {"\"targets\":[", "\"targets\":[1,"},
+      {"\"targets\":[", "\"targets\":{},\"x\":["},
+      {"\"group\":1,", ""},
+      {"\"group\":1", "\"group\":\"1\""},
+      {"\"group\":1", "\"group\":99"},
+      {"\"group\":1", "\"id\":1"},
+      {"\"group\":1", "\"group\":1,\"id\":1"},
+      {"\"group\":1", "\"group\":1,\"fixture\":1"},
+      {"\"group\":1", "\"fixture\":4"},
+      {"\"fixture\":4", "\"fixture\":99"},
+      {"\"fixture\":4", "\"group\":1"},
   };
   for (const auto& [from, to] : changes) {
-    TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
   }
+  std::string code;
+  readsScene(replaced(good, "\"group\":1", "\"group\":99"), scene, false, &code);
+  TEST_ASSERT_EQUAL_STRING("unknown_group", code.c_str());
+  readsScene(replaced(good, "\"fixture\":4", "\"fixture\":99"), scene, false, &code);
+  TEST_ASSERT_EQUAL_STRING("unknown_fixture", code.c_str());
+  TEST_ASSERT_TRUE(reads(replaced(good, "\"group\":1", "\"group\":99"), true));
+  TEST_ASSERT_EQUAL_UINT8(1, scene.targetCount);
+  TEST_ASSERT_TRUE(reads(replaced(good, "\"fixture\":4", "\"fixture\":99"), true));
+  TEST_ASSERT_TRUE(scene.targets[0].isGroup);
+  // More targets than there can be fixtures.
+  std::string many;
+  for (int i = 0; i < 65; ++i) many += "{\"fixture\":4,\"base\":{}},";
+  TEST_ASSERT_FALSE(reads(replaced(good, "\"targets\":[", "\"targets\":[" + many), true));
 }
 
-static void test_scenes_from_older_versions_have_no_brightness_effects() {
-  std::string text = replaced(storage.scene(1), "\"dimmers\":[],", "");
-  const std::string member = ",\"dimmer\":null,\"dimmerOffset\":0";
-  for (int i = 0; i < 4; ++i) text = replaced(text, member, "");
-  TEST_ASSERT_TRUE(text.find("dimmerOffset") == std::string::npos);
-  JsonDocument document;
-  JsonProblem problem;
-  auto scene = std::make_unique<Scene>(controller->show().scenes[0]);
-  scene->dimmerCount = 1;  // from an earlier scene
-  scene->assignments[0].dimmer = 0;
-  scene->assignments[0].dimmerOffset = 5;
-  TEST_ASSERT_TRUE(document.parse(text) == JsonError::None);
-  TEST_ASSERT_TRUE(readScene(document.root(), controller->show(), false, *scene, problem));
-  TEST_ASSERT_EQUAL_UINT8(0, scene->dimmerCount);
-  TEST_ASSERT_EQUAL_INT8(FixtureAssignment::kNone, scene->assignments[0].dimmer);
-  TEST_ASSERT_EQUAL_UINT32(0, scene->assignments[0].dimmerOffset);
-}
-
-static void test_scenes_from_older_versions_stay_free_of_beats() {
-  std::string text = storage.scene(1);
-  for (const char* member : {",\"fadeBeats\":4", ",\"beatsPerColor\":4", ",\"beatsPerCycle\":16"}) {
-    text = replaced(text, member, "");
+static void test_truncated_scenes_are_rejected() {
+  static Scene scene;
+  const std::string good = kScene;
+  for (size_t length = 0; length < good.size(); ++length) {
+    TEST_ASSERT_FALSE(readsScene(good.substr(0, length), scene, true));
   }
-  JsonDocument document;
-  JsonProblem problem;
-  auto scene = std::make_unique<Scene>(controller->show().scenes[0]);
-  TEST_ASSERT_TRUE(document.parse(text) == JsonError::None);
-  TEST_ASSERT_TRUE(readScene(document.root(), controller->show(), false, *scene, problem));
-  TEST_ASSERT_EQUAL_UINT8(0, scene->fadeBeats);
-  TEST_ASSERT_EQUAL_UINT8(0, scene->gradients[0].beatsPerColor);
-  TEST_ASSERT_EQUAL_UINT16(0, scene->movements[0].beatsPerCycle);
-}
-
-static void test_movements_from_older_versions_are_circles() {
-  const std::string text = replaced(
-      replaced(storage.scene(1), "\"shape\":\"circle\",", ""),
-      "\"rotation\":0,\"seed\":0,\"hold\":0,\"points\":[],", "");
-  JsonDocument document;
-  JsonProblem problem;
-  auto scene = std::make_unique<Scene>(controller->show().scenes[0]);
-  scene->movements[0].shape = MovementShape::Star;  // from an earlier scene
-  scene->movements[0].rotation = 5;
-  scene->movements[0].pointCount = 3;
-  TEST_ASSERT_TRUE(document.parse(text) == JsonError::None);
-  TEST_ASSERT_TRUE(readScene(document.root(), controller->show(), false, *scene, problem));
-  TEST_ASSERT_TRUE(scene->movements[0].shape == MovementShape::Circle);
-  TEST_ASSERT_EQUAL_UINT32(0, scene->movements[0].rotation);
-  TEST_ASSERT_EQUAL_UINT8(0, scene->movements[0].pointCount);
 }
 
 static void test_rejects_invalid_settings() {
@@ -409,9 +434,8 @@ static void test_rejects_invalid_settings() {
   TEST_ASSERT_TRUE(reads(good));
   const std::pair<const char*, const char*> changes[] = {
       {"\"maxFlashHz\":3", "\"maxFlashHz\":3.1"}, {"\"maxFlashHz\":3", "\"maxFlashHz\":0"},
-      {"\"beats\":32", "\"beats\":0"},           {"\"minDurationMs\":8000", "\"minDurationMs\":999"},
       {"\"smoothingMs\":1000", "\"smoothingMs\":0"}, {"\"minFactor\":0.5", "\"minFactor\":2"},
-      {"\"beatScene\":{", "\"beatScene\":{\"x\":1,"}};
+      {"\"tempoSpeed\":{", "\"tempoSpeed\":{\"x\":1,"}};
   for (const auto& [from, to] : changes) {
     TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
   }
@@ -421,7 +445,7 @@ static void test_rejects_invalid_settings() {
 
 static void test_fixture_edits() {
   uint32_t id = addFixture(512);
-  TEST_ASSERT_EQUAL_UINT32(5, id);
+  TEST_ASSERT_EQUAL_UINT32(10, id);
   TEST_ASSERT_TRUE(controller->saveFixture(id, 7, dimmerAt(1)) == EditResult::Conflict);
   TEST_ASSERT_TRUE(controller->saveFixture(id, 1, dimmerAt(1)) == EditResult::Overlap);
   FixtureDraft wide = dimmerAt(512);
@@ -437,45 +461,67 @@ static void test_fixture_edits() {
   TEST_ASSERT_EQUAL_UINT32(2, controller->show().fixtures[index].revision);
 }
 
+// Lets every scene of a pair have its own fixtures instead of groups.
+static void useSingleFixtures(uint32_t sceneId) {
+  const size_t index = controller->show().findScene(sceneId);
+  auto scene = std::make_unique<Scene>(controller->show().scenes[index]);
+  const SceneTarget target = scene->targets[0];
+  scene->targetCount = 4;
+  for (uint32_t i = 0; i < 4; ++i) {
+    scene->targets[i] = target;
+    scene->targets[i].isGroup = false;
+    scene->targets[i].id = i + 1;
+  }
+  TEST_ASSERT_TRUE(controller->saveScene(sceneId, controller->show().sceneInfo[index].revision,
+                                         *scene) == EditResult::Ok);
+}
+
+static uint32_t layer(size_t fixture, ScenePart part) {
+  return controller->live().layers.get(fixture, part);
+}
+
 static void test_deleted_fixture_leaves_all_scenes() {
+  for (const uint32_t id : {1U, 4U}) useSingleFixtures(id);
   controller->renderFrame(0);
   controller->renderFrame(3000);
   TEST_ASSERT_EQUAL_UINT8(255, controller->renderFrame(3025).get(0));
   TEST_ASSERT_TRUE(controller->deleteFixture(1) == EditResult::Ok);
   TEST_ASSERT_TRUE(controller->deleteFixture(1) == EditResult::NotFound);
   TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(3050).get(0));
-  for (size_t i = 0; i < 3; ++i) {
-    TEST_ASSERT_EQUAL_UINT8(3, controller->show().scenes[i].assignmentCount);
-    TEST_ASSERT_EQUAL_UINT32(2, controller->show().sceneInfo[i].revision);
+  for (const size_t i : {0U, 3U}) {
+    TEST_ASSERT_EQUAL_UINT8(3, controller->show().scenes[i].targetCount);
+    TEST_ASSERT_EQUAL_UINT32(3, controller->show().sceneInfo[i].revision);
   }
+  TEST_ASSERT_EQUAL_UINT32(1, controller->show().sceneInfo[1].revision);  // only has groups
   // A new fixture takes the free place, but does not join the scenes.
-  TEST_ASSERT_EQUAL_UINT32(5, addFixture(1));
+  TEST_ASSERT_EQUAL_UINT32(10, addFixture(1));
   controller->renderFrame(3075);
   TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(9000).get(0));
+  TEST_ASSERT_EQUAL_UINT32(LayerTable::kNone, layer(0, ScenePart::Brightness));
   restart();
   TEST_ASSERT_TRUE(storage.broken.empty());
-  TEST_ASSERT_EQUAL_UINT8(3, controller->show().scenes[0].assignmentCount);
+  TEST_ASSERT_EQUAL_UINT8(3, controller->show().scenes[0].targetCount);
 }
 
 static void test_scene_edits() {
   controller->renderFrame(0);
   controller->renderFrame(3000);
-  auto scene = std::make_unique<Scene>(controller->show().scenes[0]);
-  scene->assignments[0].base.set(Capability::Dimmer, 0x8000);
-  uint32_t id = 1;
+  auto scene = std::make_unique<Scene>(controller->show().scenes[3]);
+  scene->targets[0].base.set(Capability::Dimmer, 0x8000);
+  uint32_t id = 4;
   TEST_ASSERT_TRUE(controller->saveScene(id, 9, *scene) == EditResult::Conflict);
   TEST_ASSERT_TRUE(controller->saveScene(id, 1, *scene) == EditResult::Ok);
-  controller->renderFrame(3025);  // the active scene changes at once
+  controller->renderFrame(3025);  // the running scene changes at once
   TEST_ASSERT_EQUAL_HEX8(0x80, controller->renderFrame(4000).get(0));
 
+  id = 1;
   TEST_ASSERT_TRUE(controller->duplicateScene(id) == EditResult::Ok);
-  TEST_ASSERT_EQUAL_UINT32(5, id);
-  TEST_ASSERT_EQUAL_STRING("Sunset 2", controller->show().scenes[3].name.c_str());
-  LiveChange select;
-  select.scene = 3;
-  TEST_ASSERT_TRUE(controller->change(select));
+  TEST_ASSERT_EQUAL_UINT32(10, id);
+  TEST_ASSERT_EQUAL_STRING("Sunset 2", controller->show().scenes[9].name.c_str());
+  TEST_ASSERT_EQUAL_UINT32(1, layer(0, ScenePart::Color));  // a copy does not start
+  TEST_ASSERT_TRUE(controller->startScene(id) == EditResult::Ok);
   controller->renderFrame(4025);
-  TEST_ASSERT_EQUAL_size_t(3, controller->live().scene);
+  TEST_ASSERT_EQUAL_UINT32(10, layer(0, ScenePart::Color));
   while (controller->show().sceneCount < kMaxScenes) {
     uint32_t copy = 2;
     TEST_ASSERT_TRUE(controller->duplicateScene(copy) == EditResult::Ok);
@@ -491,42 +537,64 @@ static void test_copy_name_is_not_cut_inside_a_character() {
   TEST_ASSERT_TRUE(controller->saveScene(id, 1, *scene) == EditResult::Ok);
   TEST_ASSERT_TRUE(controller->duplicateScene(id) == EditResult::Ok);
   TEST_ASSERT_EQUAL_STRING("aaaaaaaaaaaaaaaaaaaaaaaaaaaaa 2",
-                           controller->show().scenes[3].name.c_str());
+                           controller->show().scenes[9].name.c_str());
 }
 
 static void test_deleting_scenes_while_they_play() {
-  LiveChange select;
-  select.scene = 2;
-  controller->change(select);
+  TEST_ASSERT_TRUE(controller->startScene(3) == EditResult::Ok);
   controller->renderFrame(0);
   controller->renderFrame(5000);
-  // Another one: the active scene stays.
+  // Another one: the active scenes stay.
   TEST_ASSERT_TRUE(controller->deleteScene(1) == EditResult::Ok);
-  TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
+  TEST_ASSERT_EQUAL_UINT32(3, layer(0, ScenePart::Color));
   controller->renderFrame(5025);
-  TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
-  // The active one: another scene follows. Both before the next frame.
+  // An active one: the light goes on without it. Both before the next frame.
   TEST_ASSERT_TRUE(controller->deleteScene(3) == EditResult::Ok);
-  TEST_ASSERT_EQUAL_size_t(0, controller->live().scene);
-  controller->renderFrame(5050);
-  TEST_ASSERT_EQUAL_size_t(0, controller->live().scene);
   TEST_ASSERT_TRUE(controller->deleteScene(2) == EditResult::Ok);
-  controller->renderFrame(5075);
-  TEST_ASSERT_EQUAL_size_t(Engine::kNoScene, controller->live().scene);
-  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(9000).get(0));
+  TEST_ASSERT_EQUAL_UINT32(LayerTable::kNone, layer(0, ScenePart::Color));
+  TEST_ASSERT_EQUAL_UINT32(4, layer(0, ScenePart::Brightness));
+  controller->renderFrame(5050);
+  const Universe& universe = controller->renderFrame(9000);
+  for (size_t channel = 0; channel < 4; ++channel) {
+    TEST_ASSERT_EQUAL_UINT8(255, universe.get(channel));  // white
+  }
+  for (uint32_t id = 4; id <= 9; ++id) {
+    TEST_ASSERT_TRUE(controller->deleteScene(id) == EditResult::Ok);
+  }
+  controller->renderFrame(9025);
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(12000).get(0));
   restart();  // no sample show, because the settings exist
   TEST_ASSERT_EQUAL_size_t(0, controller->show().sceneCount);
-  TEST_ASSERT_EQUAL_size_t(Engine::kNoScene, controller->live().scene);
+  TEST_ASSERT_TRUE(controller->live().layers.fixtures == LayerTable().fixtures);
+}
+
+// A complete scene also takes what is added to it, a partial one does not.
+static void test_edited_scene_takes_its_new_layers() {
+  auto scene = std::make_unique<Scene>(controller->show().scenes[0]);
+  scene->control(ScenePart::Movement);
+  uint32_t id = 1;
+  TEST_ASSERT_TRUE(controller->saveScene(id, 1, *scene) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT32(1, layer(2, ScenePart::Movement));
+  TEST_ASSERT_TRUE(controller->startScene(7) == EditResult::Ok);
+  scene->control(ScenePart::Brightness);
+  TEST_ASSERT_TRUE(controller->saveScene(id, 2, *scene) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT32(7, layer(2, ScenePart::Movement));
+  TEST_ASSERT_EQUAL_UINT32(4, layer(2, ScenePart::Brightness));
+  // It loses what it no longer controls.
+  scene->control(ScenePart::Color, false);
+  TEST_ASSERT_TRUE(controller->saveScene(id, 3, *scene) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT32(LayerTable::kNone, layer(0, ScenePart::Color));
+  scene->parts.fill(false);
+  TEST_ASSERT_TRUE(controller->saveScene(id, 4, *scene) == EditResult::Invalid);
 }
 
 static void test_settings_are_saved() {
   EngineConfig config = controller->show().config;
-  config.beatScene.enabled = true;
-  config.beatScene.beats = 7;
+  config.tempoSpeed.smoothingMs = 700;
   TEST_ASSERT_TRUE(controller->saveSettings(5, config) == EditResult::Conflict);
   TEST_ASSERT_TRUE(controller->saveSettings(1, config) == EditResult::Ok);
   restart();
-  TEST_ASSERT_EQUAL_UINT32(7, controller->show().config.beatScene.beats);
+  TEST_ASSERT_EQUAL_UINT32(700, controller->show().config.tempoSpeed.smoothingMs);
   TEST_ASSERT_EQUAL_UINT32(2, controller->live().revisions.settings);
 }
 
@@ -534,22 +602,61 @@ static void test_settings_are_saved() {
 
 static void test_live_state_is_restored() {
   LiveChange change;
-  change.scene = 1;
   change.master = 0.3F;
   change.speed = 2.5F;
   change.blackout = true;
   controller->change(change);
+  // A mixture: every part comes from somewhere else, also within a group.
+  TEST_ASSERT_TRUE(controller->startScene(2) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->startScene(3, 2) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->clearPart(ScenePart::Brightness, 1) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->clearPart(ScenePart::Movement) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->startScene(99) == EditResult::NotFound);
+  TEST_ASSERT_TRUE(controller->startScene(1, 99) == EditResult::NotFound);
+  TEST_ASSERT_TRUE(controller->clearPart(ScenePart::Color, 99) == EditResult::NotFound);
   const std::string before = storage.live();
   TEST_ASSERT_TRUE(controller->saveLiveState(1000));  // too early
   TEST_ASSERT_EQUAL_STRING(before.c_str(), storage.live().c_str());
   TEST_ASSERT_TRUE(controller->saveLiveState(2000));
+  TEST_ASSERT_TRUE(storage.live().find(R"("layers":[[1,2,0,null],[2,2,0,null],[3,3,4,null],)"
+                                       R"([4,3,4,null]])") != std::string::npos);
+  const LayerTable layers = controller->live().layers;
   restart();
-  TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
+  TEST_ASSERT_TRUE(layers.fixtures == controller->live().layers.fixtures);
   TEST_ASSERT_EQUAL_FLOAT(0.3F, controller->live().master);
   TEST_ASSERT_EQUAL_FLOAT(2.5F, controller->live().speed);
   TEST_ASSERT_TRUE(controller->live().blackout);
   controller->renderFrame(0);
-  TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
+  TEST_ASSERT_TRUE(layers.fixtures == controller->live().layers.fixtures);
+}
+
+static void test_damaged_layers() {
+  const auto liveWith = [](const std::string& layers) {
+    return "{\"layers\":" + layers + R"(,"master":0.5,"speed":1,"blackout":false,"nextId":10})";
+  };
+  // Whatever no longer exists is ignored.
+  storage.live() = liveWith("[[99,1,4,7],[1,99,4,7],[2,4,1,null],[3,0,0,0]]");
+  restart();
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_EQUAL_FLOAT(0.5F, controller->live().master);
+  const LayerTable::Row spot = {LayerTable::kNone, 4, LayerTable::kNone};
+  TEST_ASSERT_TRUE(spot == controller->live().layers.fixtures[0]);
+  TEST_ASSERT_TRUE(LayerTable::Row{} == controller->live().layers.fixtures[1]);
+  const LayerTable::Row head = {LayerTable::kNone, LayerTable::kOff, LayerTable::kNone};
+  TEST_ASSERT_TRUE(head == controller->live().layers.fixtures[2]);
+  storage.live() = liveWith("[]");  // everything was ended
+  restart();
+  TEST_ASSERT_TRUE(controller->live().layers.fixtures == LayerTable().fixtures);
+
+  size_t broken = 0;
+  for (const char* bad : {"{}", "1", "[1]", "[[]]", "[[1,1,4]]", "[[1,1,4,7,1]]", "[[1,1,4,-7]]",
+                          "[[1,1,4,\"7\"]]", "[[null,1,4,7]]", "[[1,1.5,4,7]]"}) {
+    storage.live() = liveWith(bad);
+    restart();
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(++broken, storage.broken.size(), bad);
+    TEST_ASSERT_EQUAL_UINT32(1, layer(0, ScenePart::Color));  // the first scenes start
+    TEST_ASSERT_EQUAL_UINT32(7, layer(2, ScenePart::Movement));
+  }
 }
 
 static void test_ids_are_not_reused() {
@@ -563,18 +670,22 @@ static void test_ids_are_not_reused() {
 static void test_damaged_documents_are_set_aside() {
   storage.scene(2).resize(storage.scene(2).size() / 2);
   storage.fixture(4) = "";
+  storage.group(1) = "?";
   storage.live() = "[]";
   storage.documents[{StorageKind::Settings, 0}] = std::string(kMaxJsonBytes + 1, ' ');
   restart();
-  TEST_ASSERT_EQUAL_size_t(4, storage.broken.size());
-  TEST_ASSERT_EQUAL_size_t(2, controller->show().sceneCount);
+  TEST_ASSERT_EQUAL_size_t(5, storage.broken.size());
+  TEST_ASSERT_EQUAL_size_t(8, controller->show().sceneCount);
   TEST_ASSERT_EQUAL_size_t(3, controller->show().patch.size());
-  // The other scenes work without the lost fixture.
-  TEST_ASSERT_EQUAL_UINT8(3, controller->show().scenes[0].assignmentCount);
-  TEST_ASSERT_EQUAL_size_t(0, controller->live().scene);
+  // The other scenes work without the lost fixture and group.
+  TEST_ASSERT_EQUAL_UINT8(1, controller->show().scenes[0].targetCount);
+  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[0].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT32(1, layer(2, ScenePart::Color));
 }
 
 static void test_failing_storage_changes_nothing() {
+  useSingleFixtures(1);
+  useSingleFixtures(2);
   storage.writesUntilFailure = 0;
   uint32_t id = 0;
   TEST_ASSERT_TRUE(controller->saveFixture(id, 0, dimmerAt(100)) == EditResult::StorageFailed);
@@ -583,25 +694,19 @@ static void test_failing_storage_changes_nothing() {
   TEST_ASSERT_TRUE(controller->deleteScene(1) == EditResult::StorageFailed);
   TEST_ASSERT_TRUE(controller->saveSettings(1, EngineConfig()) == EditResult::StorageFailed);
   TEST_ASSERT_FALSE(controller->saveLiveState(5000));
-  storage.writesUntilFailure = 2;  // fails in the middle
+  TEST_ASSERT_TRUE(controller->deleteGroup(2) == EditResult::StorageFailed);
+  storage.writesUntilFailure = 1;  // fails in the middle
   TEST_ASSERT_TRUE(controller->deleteFixture(1) == EditResult::StorageFailed);
   TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
-  TEST_ASSERT_EQUAL_size_t(3, controller->show().sceneCount);
-  TEST_ASSERT_EQUAL_UINT8(4, controller->show().scenes[0].assignmentCount);
+  TEST_ASSERT_EQUAL_size_t(9, controller->show().sceneCount);
+  TEST_ASSERT_EQUAL_UINT8(4, controller->show().scenes[0].targetCount);
+  TEST_ASSERT_EQUAL_UINT32(1, layer(0, ScenePart::Color));
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_TRUE(storage.broken.empty());
 
   storage.failReads = true;
   TEST_ASSERT_FALSE(std::make_unique<Controller>()->open(storage));
-}
-
-static std::string show() {
-  std::string all;
-  for (size_t i = 0; i < controller->show().sceneCount; ++i) {
-    all += sceneJson(controller->show(), i);
-  }
-  return all;
 }
 
 // The light continues, but the storage stays as it is.
@@ -617,7 +722,7 @@ static void check_nothing_is_saved(StorageState state) {
   TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
   controller->renderFrame(0);
   TEST_ASSERT_TRUE(controller->renderFrame(4000).get(0) > 0);
-  TEST_ASSERT_EQUAL_UINT32(5, addFixture(100));
+  TEST_ASSERT_EQUAL_UINT32(10, addFixture(100));
   uint32_t id = 1;
   TEST_ASSERT_TRUE(controller->duplicateScene(id) == EditResult::Ok);
   TEST_ASSERT_TRUE(controller->deleteScene(2) == EditResult::Ok);
@@ -633,44 +738,38 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":4}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":5}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":1,\"later\":true}";
+  format = "{\"format\":4,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
 
-// Older versions must see the new format before they see a new scene.
-static void test_format_is_raised_before_the_first_scene() {
-  const std::pair<StorageKind, uint32_t> format{StorageKind::Format, 0};
-  storage.documents.erase(format);  // as an older version left it
-  restart();
-  addFixture(100);
-  TEST_ASSERT_EQUAL_size_t(0, storage.documents.count(format));  // it can still read that
-  const std::string before = storage.scene(1);
-  uint32_t id = 1;
-  storage.writesUntilFailure = 0;
-  TEST_ASSERT_TRUE(controller->saveScene(id, 1, controller->show().scenes[0]) ==
-                   EditResult::StorageFailed);
-  storage.writesUntilFailure = 1;
-  TEST_ASSERT_TRUE(controller->saveScene(id, 1, controller->show().scenes[0]) ==
-                   EditResult::StorageFailed);
-  TEST_ASSERT_EQUAL_STRING("{\"format\":3}", storage.documents[format].c_str());
-  TEST_ASSERT_EQUAL_STRING(before.c_str(), storage.scene(1).c_str());
-  storage.writesUntilFailure = 1;  // the format is not written again
-  TEST_ASSERT_TRUE(controller->saveScene(id, 1, controller->show().scenes[0]) == EditResult::Ok);
-  restart();
-  TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
+static void test_older_format_is_not_touched() {
+  const MemoryStorage::Key format{StorageKind::Format, 0};
+  for (const char* content : {"{\"format\":3}", "{\"format\":1}"}) {
+    storage.documents[format] = content;
+    check_nothing_is_saved(StorageState::Older);
+  }
+  // The first versions did not write it.
+  storage.documents.erase(format);
+  check_nothing_is_saved(StorageState::Older);
+  for (const StorageKind kind : {StorageKind::Fixture, StorageKind::Group, StorageKind::Settings}) {
+    storage = MemoryStorage();
+    storage.documents[{kind, 1}] = "{}";
+    if (kind == StorageKind::Settings) storage.documents = {{{kind, 0}, "{}"}};
+    check_nothing_is_saved(StorageState::Older);
+  }
 }
 
 // The power can fail after every document.
 static void test_interrupted_first_start_is_completed() {
   const std::string sample = show();
-  for (int writes = 0; writes < 10; ++writes) {
+  for (int writes = 0; writes < 18; ++writes) {
     storage = MemoryStorage();
     storage.writesUntilFailure = writes;
     TEST_ASSERT_FALSE(std::make_unique<Controller>()->open(storage));
@@ -689,7 +788,7 @@ static void test_show_without_settings_is_not_replaced() {
   storage.documents.erase({StorageKind::Settings, 0});
   storage.documents.erase({StorageKind::Live, 0});
   restart();
-  TEST_ASSERT_EQUAL_size_t(3, controller->show().sceneCount);
+  TEST_ASSERT_EQUAL_size_t(9, controller->show().sceneCount);
   TEST_ASSERT_EQUAL_UINT32(2, controller->show().sceneInfo[0].id);
 }
 
@@ -725,32 +824,25 @@ static void test_live_state_waits_until_nobody_operates() {
   TEST_ASSERT_EQUAL_FLOAT(0.5F, controller->live().master);
 }
 
-static void test_scenes_chosen_by_the_music_are_not_saved() {
-  EngineConfig config = controller->show().config;
-  config.beatScene.enabled = true;
-  config.beatScene.beats = 4;
-  TEST_ASSERT_TRUE(controller->saveSettings(1, config) == EditResult::Ok);
+static void test_quiet_policy_saves_scenes_that_were_chosen() {
   restartQuiet();
-  LiveChange change;
-  change.scene = 1;
-  controller->change(change);
   controller->saveLiveState(0);
-  TEST_ASSERT_TRUE(controller->saveLiveState(10000));
-  const std::string saved = storage.live();
-  uint32_t now = 10000;
-  while (controller->live().scene == 1 && now < 200000) controller->renderFrame(now += 25);
-  TEST_ASSERT_TRUE(now < 200000);
+  const std::string before = storage.live();
+  TEST_ASSERT_TRUE(controller->startScene(2) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->saveLiveState(1000));
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), storage.live().c_str());
+  TEST_ASSERT_TRUE(controller->saveLiveState(11000));
+  TEST_ASSERT_TRUE(controller->clearPart(ScenePart::Brightness) == EditResult::Ok);
+  // Frames alone do not count as an operation.
+  for (uint32_t now = 0; now < 5000; now += 25) controller->renderFrame(now);
+  TEST_ASSERT_TRUE(controller->saveLiveState(11000, true));
   storage.writesUntilFailure = 0;
-  TEST_ASSERT_TRUE(controller->saveLiveState(now + 100000));
-  // Also when something else is saved, the scene of the user counts.
+  for (uint32_t now = 5000; now < 9000; now += 25) controller->renderFrame(now);
+  TEST_ASSERT_TRUE(controller->saveLiveState(99000));
   storage.writesUntilFailure = 100;
-  change = {};
-  change.master = 0.5F;
-  controller->change(change);
-  TEST_ASSERT_TRUE(controller->saveLiveState(now + 100000, true));
-  TEST_ASSERT_TRUE(saved != storage.live());
   restartQuiet();
-  TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
+  TEST_ASSERT_EQUAL_UINT32(2, layer(0, ScenePart::Color));
+  TEST_ASSERT_EQUAL_UINT32(LayerTable::kOff, layer(0, ScenePart::Brightness));
 }
 
 static void test_quiet_policy_does_not_reuse_ids() {
@@ -798,18 +890,18 @@ static void test_groups_survive_a_restart() {
   const uint32_t heads = addGroup(groupOf({3, 2}, "Heads"));
   const uint32_t all = addGroup(groupOf({0, 1, 2, 3}, "All"));  // overlaps
   const uint32_t empty = addGroup(groupOf({}, "Empty"));
-  TEST_ASSERT_EQUAL_UINT32(5, heads);
-  TEST_ASSERT_EQUAL_STRING(R"({"id":5,"revision":1,"name":"Heads","fixtures":[4,3]})",
+  TEST_ASSERT_EQUAL_UINT32(10, heads);
+  TEST_ASSERT_EQUAL_STRING(R"({"id":10,"revision":1,"name":"Heads","fixtures":[4,3]})",
                            storage.group(heads).c_str());
   restart();
   const Show& loaded = controller->show();
-  TEST_ASSERT_EQUAL_size_t(3, loaded.groupCount);
-  TEST_ASSERT_EQUAL_size_t(1, loaded.findGroup(all));
-  TEST_ASSERT_EQUAL_size_t(2, loaded.findGroup(empty));
-  TEST_ASSERT_EQUAL_STRING("Heads", loaded.groups[0].name.c_str());
-  TEST_ASSERT_EQUAL_UINT8(2, loaded.groups[0].fixtureCount);
-  TEST_ASSERT_EQUAL_UINT8(3, loaded.groups[0].fixtures[0]);
-  TEST_ASSERT_EQUAL_UINT8(0, loaded.groups[2].fixtureCount);
+  TEST_ASSERT_EQUAL_size_t(5, loaded.groupCount);
+  TEST_ASSERT_EQUAL_size_t(3, loaded.findGroup(all));
+  TEST_ASSERT_EQUAL_size_t(4, loaded.findGroup(empty));
+  TEST_ASSERT_EQUAL_STRING("Heads", loaded.groups[2].name.c_str());
+  TEST_ASSERT_EQUAL_UINT8(2, loaded.groups[2].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT8(3, loaded.groups[2].fixtures[0]);
+  TEST_ASSERT_EQUAL_UINT8(0, loaded.groups[4].fixtureCount);
   TEST_ASSERT_EQUAL_UINT32(empty + 1, addFixture(100));  // ids stay unique
 }
 
@@ -821,8 +913,8 @@ static void test_group_edits() {
   TEST_ASSERT_EQUAL_UINT32(revision, controller->live().revisions.groups);
   TEST_ASSERT_TRUE(controller->saveGroup(id, 1, groupOf({2}, "New")) == EditResult::Ok);
   TEST_ASSERT_EQUAL_UINT32(revision + 1, controller->live().revisions.groups);
-  TEST_ASSERT_EQUAL_UINT32(2, controller->show().groupInfo[0].revision);
-  TEST_ASSERT_EQUAL_STRING("New", controller->show().groups[0].name.c_str());
+  TEST_ASSERT_EQUAL_UINT32(2, controller->show().groupInfo[2].revision);
+  TEST_ASSERT_EQUAL_STRING("New", controller->show().groups[2].name.c_str());
 
   uint32_t last = 0;
   while (controller->show().groupCount < kMaxGroups) last = addGroup(groupOf({1}));
@@ -846,11 +938,11 @@ static void test_deleted_fixture_leaves_all_groups() {
   addFixture(100);
   for (int round = 0; round < 2; ++round) {
     const Show& show = controller->show();
-    TEST_ASSERT_EQUAL_UINT8(2, show.groups[0].fixtureCount);
-    TEST_ASSERT_EQUAL_UINT32(3, show.fixtures[show.groups[0].fixtures[0]].id);
-    TEST_ASSERT_EQUAL_UINT32(1, show.fixtures[show.groups[0].fixtures[1]].id);
-    TEST_ASSERT_EQUAL_UINT32(2, show.groupInfo[0].revision);
-    TEST_ASSERT_EQUAL_UINT32(1, show.groupInfo[1].revision);  // did not contain it
+    TEST_ASSERT_EQUAL_UINT8(2, show.groups[2].fixtureCount);
+    TEST_ASSERT_EQUAL_UINT32(3, show.fixtures[show.groups[2].fixtures[0]].id);
+    TEST_ASSERT_EQUAL_UINT32(1, show.fixtures[show.groups[2].fixtures[1]].id);
+    TEST_ASSERT_EQUAL_UINT32(2, show.groupInfo[2].revision);
+    TEST_ASSERT_EQUAL_UINT32(1, show.groupInfo[3].revision);  // did not contain it
     restart();
   }
   TEST_ASSERT_TRUE(storage.broken.empty());
@@ -862,14 +954,14 @@ static void test_failing_storage_does_not_change_groups() {
   storage.writesUntilFailure = 0;
   TEST_ASSERT_TRUE(controller->saveGroup(same, 1, groupOf({})) == EditResult::StorageFailed);
   TEST_ASSERT_TRUE(controller->deleteGroup(id) == EditResult::StorageFailed);
-  // The scenes and the group are written, but the fixture cannot be removed.
-  storage.writesUntilFailure = 4;
+  // The groups are written, but the fixture cannot be removed.
+  storage.writesUntilFailure = 2;
   TEST_ASSERT_TRUE(controller->deleteFixture(1) == EditResult::StorageFailed);
-  TEST_ASSERT_EQUAL_UINT8(2, controller->show().groups[0].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT8(2, controller->show().groups[2].fixtureCount);
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
-  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[0].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[2].fixtureCount);
 }
 
 static void test_damaged_groups_are_set_aside() {
@@ -886,31 +978,65 @@ static void test_damaged_groups_are_set_aside() {
         std::string(R"({"name":"A","fixtures":[],"more":1})")}) {
     storage.group(id) = bad;
     restart();
-    TEST_ASSERT_EQUAL_size_t_MESSAGE(0, controller->show().groupCount, bad.c_str());
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(2, controller->show().groupCount, bad.c_str());
     TEST_ASSERT_EQUAL_size_t(++broken, storage.broken.size());
     TEST_ASSERT_EQUAL_STRING(bad.c_str(), storage.broken.back().c_str());
   }
   // A missing fixture is no damage.
   storage.group(id) = R"({"name":"A","fixtures":[99,2]})";
   restart();
-  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[0].fixtureCount);
-  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[0].fixtures[0]);
-}
-
-static void test_groups_do_not_raise_the_format() {
-  const std::pair<StorageKind, uint32_t> format{StorageKind::Format, 0};
-  storage.documents.erase(format);
-  restart();
-  addGroup(groupOf({0}));
-  TEST_ASSERT_EQUAL_size_t(0, storage.documents.count(format));
+  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[2].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[2].fixtures[0]);
 }
 
 static void test_show_with_groups_is_not_replaced() {
-  addGroup(groupOf({0}));
-  storage.documents.erase({StorageKind::Settings, 0});
-  storage.documents.erase({StorageKind::Live, 0});
+  storage = MemoryStorage();
+  storage.documents[{StorageKind::Format, 0}] = "{\"format\":4}";
+  storage.group(7) = R"({"name":"Mine","fixtures":[]})";
   restart();
   TEST_ASSERT_EQUAL_size_t(1, controller->show().groupCount);
+  TEST_ASSERT_EQUAL_size_t(0, controller->show().sceneCount);
+}
+
+static void test_deleted_group_leaves_all_scenes() {
+  controller->renderFrame(0);
+  controller->renderFrame(3000);
+  TEST_ASSERT_TRUE(controller->deleteGroup(1) == EditResult::Ok);
+  for (int round = 0; round < 2; ++round) {
+    const Show& current = controller->show();
+    for (const size_t i : {0U, 1U, 2U, 3U, 4U, 5U}) {
+      TEST_ASSERT_EQUAL_UINT8(1, current.scenes[i].targetCount);
+      TEST_ASSERT_EQUAL_UINT32(2, current.scenes[i].targets[0].id);
+      TEST_ASSERT_EQUAL_UINT32(2, current.sceneInfo[i].revision);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1, current.sceneInfo[6].revision);
+    TEST_ASSERT_TRUE(LayerTable::Row{} == controller->live().layers.fixtures[0]);
+    TEST_ASSERT_EQUAL_UINT32(1, layer(2, ScenePart::Color));
+    controller->saveLiveState(0, true);
+    restart();
+  }
+  controller->renderFrame(0);
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(5000).get(0));
+}
+
+// Fixtures that are added to a group show the same, others are not affected.
+static void test_new_member_joins_the_running_scenes() {
+  const uint32_t id = addFixture(100);
+  uint32_t spots = 1;
+  TEST_ASSERT_TRUE(controller->startScene(2, 1) == EditResult::Ok);
+  controller->renderFrame(0);
+  controller->renderFrame(3000);
+  TEST_ASSERT_TRUE(controller->saveGroup(spots, 1, groupOf({0, 1, 4})) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_size_t(4, controller->show().findFixture(id));
+  TEST_ASSERT_EQUAL_UINT32(LayerTable::kNone, layer(4, ScenePart::Color));  // only has a dimmer
+  TEST_ASSERT_EQUAL_UINT32(4, layer(4, ScenePart::Brightness));
+  TEST_ASSERT_EQUAL_UINT32(1, layer(2, ScenePart::Color));
+  controller->renderFrame(3025);
+  TEST_ASSERT_EQUAL_UINT8(255, controller->renderFrame(5000).get(99));
+  // Whoever leaves the group goes dark.
+  TEST_ASSERT_TRUE(controller->saveGroup(spots, 2, groupOf({0, 1})) == EditResult::Ok);
+  controller->renderFrame(5025);
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(9000).get(99));
 }
 
 // Names and ids that need many characters.
@@ -925,7 +1051,7 @@ static void test_largest_group_fits() {
   const uint32_t id = addGroup(group);
   TEST_ASSERT_TRUE(storage.group(id).size() < 1000);
   restart();
-  TEST_ASSERT_EQUAL_UINT8(kMaxFixtures, controller->show().groups[0].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT8(kMaxFixtures, controller->show().groups[2].fixtureCount);
 }
 
 int main() {
@@ -935,28 +1061,27 @@ int main() {
   RUN_TEST(test_every_16_bit_value_survives);
   RUN_TEST(test_rejects_invalid_fixtures);
   RUN_TEST(test_rejects_invalid_scenes);
-  RUN_TEST(test_rejects_invalid_brightness_effects);
-  RUN_TEST(test_scenes_from_older_versions_have_no_brightness_effects);
-  RUN_TEST(test_scenes_from_older_versions_stay_free_of_beats);
-  RUN_TEST(test_movements_from_older_versions_are_circles);
+  RUN_TEST(test_truncated_scenes_are_rejected);
   RUN_TEST(test_rejects_invalid_settings);
   RUN_TEST(test_fixture_edits);
   RUN_TEST(test_deleted_fixture_leaves_all_scenes);
   RUN_TEST(test_scene_edits);
   RUN_TEST(test_copy_name_is_not_cut_inside_a_character);
   RUN_TEST(test_deleting_scenes_while_they_play);
+  RUN_TEST(test_edited_scene_takes_its_new_layers);
   RUN_TEST(test_settings_are_saved);
   RUN_TEST(test_live_state_is_restored);
+  RUN_TEST(test_damaged_layers);
   RUN_TEST(test_ids_are_not_reused);
   RUN_TEST(test_damaged_documents_are_set_aside);
   RUN_TEST(test_failing_storage_changes_nothing);
   RUN_TEST(test_unreadable_storage_is_not_touched);
   RUN_TEST(test_newer_format_is_not_touched);
-  RUN_TEST(test_format_is_raised_before_the_first_scene);
+  RUN_TEST(test_older_format_is_not_touched);
   RUN_TEST(test_interrupted_first_start_is_completed);
   RUN_TEST(test_show_without_settings_is_not_replaced);
   RUN_TEST(test_live_state_waits_until_nobody_operates);
-  RUN_TEST(test_scenes_chosen_by_the_music_are_not_saved);
+  RUN_TEST(test_quiet_policy_saves_scenes_that_were_chosen);
   RUN_TEST(test_quiet_policy_does_not_reuse_ids);
   RUN_TEST(test_group_keeps_the_order_of_its_fixtures);
   RUN_TEST(test_groups_survive_a_restart);
@@ -964,8 +1089,9 @@ int main() {
   RUN_TEST(test_deleted_fixture_leaves_all_groups);
   RUN_TEST(test_failing_storage_does_not_change_groups);
   RUN_TEST(test_damaged_groups_are_set_aside);
-  RUN_TEST(test_groups_do_not_raise_the_format);
   RUN_TEST(test_show_with_groups_is_not_replaced);
+  RUN_TEST(test_deleted_group_leaves_all_scenes);
+  RUN_TEST(test_new_member_joins_the_running_scenes);
   RUN_TEST(test_largest_group_fits);
   return UNITY_END();
 }

@@ -5,14 +5,15 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "uniglow/engine.h"
 #include "uniglow/fixtures.h"
+#include "uniglow/groups.h"
 #include "uniglow/name.h"
+#include "uniglow/reactions.h"
 #include "uniglow/scenes.h"
 
 namespace uniglow {
 
-constexpr size_t kMaxScenes = 24;
+constexpr size_t kMaxScenes = 64;
 constexpr size_t kMaxGroups = 16;
 
 struct FixtureInfo {
@@ -26,27 +27,13 @@ struct SceneInfo {
   uint32_t revision = 0;
 };
 
-// Everything a user can edit. FixtureInfo has the same index as the fixture in
-// the patch, SceneInfo the same as the scene.
-// Fixtures that belong together, in an order chosen by the user. A fixture may
-// be in several groups, and a group may be empty.
-struct FixtureGroup {
-  Name name;
-  std::array<uint8_t, kMaxFixtures> fixtures{};  // indexes in the patch
-  uint8_t fixtureCount = 0;
-
-  bool contains(size_t fixture) const;
-  // Appends a fixture. Returns false if it is already there or does not fit.
-  bool add(size_t fixture);
-  // Keeps the order of the others.
-  void remove(size_t fixture);
-};
-
 struct GroupInfo {
   uint32_t id = 0;  // never reused
   uint32_t revision = 0;
 };
 
+// Everything a user can edit. FixtureInfo has the same index as the fixture in
+// the patch, SceneInfo the same as the scene and GroupInfo the same as the group.
 struct Show {
   Patch patch;
   std::array<FixtureInfo, kMaxFixtures> fixtures{};
@@ -75,7 +62,8 @@ struct FixtureDraft {
   FixtureProfile profile{};
 };
 
-// Two RGB spots, two moving heads and three scenes. The show must be empty.
+// Two RGB spots and two moving heads in two groups, with three scenes each for
+// color, brightness and movement. The show must be empty.
 void fillSampleShow(Show& show);
 
 }  // namespace uniglow

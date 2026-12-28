@@ -8,6 +8,23 @@ namespace uniglow {
 
 namespace {
 
+constexpr uint32_t kFadeEnd = 65536;
+constexpr std::array<ScenePart, kScenePartCount> kParts = {
+    ScenePart::Color, ScenePart::Brightness, ScenePart::Movement};
+
+bool isScene(uint32_t id) { return id != LayerTable::kNone && id != LayerTable::kOff; }
+
+// Without a dimmer channel, the emitters can do the same.
+bool canDim(const FixtureProfile& profile) {
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if ((capability == Capability::Dimmer || isEmitter(capability)) && profile.has(capability)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void turnOff(FixtureState& state) {
   state.set(Capability::Dimmer, 0).set(Capability::Shutter, 0);
   for (size_t i = 0; i < kCapabilityCount; ++i) {
@@ -16,16 +33,42 @@ void turnOff(FixtureState& state) {
   }
 }
 
+void copyPart(const FixtureState& from, ScenePart part, FixtureState& to) {
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if (partOf(capability) == part) to.set(capability, from.get(capability));
+  }
+}
+
+// Continuous values fade, discrete ones switch in the middle.
+void blendPart(const FixtureState& from, ScenePart part, uint32_t progress, FixtureState& to) {
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if (partOf(capability) != part) continue;
+    const int64_t a = from.get(capability);
+    const int64_t b = to.get(capability);
+    const int64_t value = isDiscrete(capability) ? (progress < kFadeEnd / 2 ? a : b)
+                                                 : a + (b - a) * progress / kFadeEnd;
+    to.set(capability, static_cast<uint16_t>(value));
+  }
+}
+
 }  // namespace
 
-Engine::Engine(const Patch& patch, const Scene* scenes, size_t sceneCount,
-               const EngineConfig& config)
-    : patch_(patch),
-      scenes_(scenes),
-      sceneCount_(sceneCount),
-      config_(config),
-      tempoRule_(config.tempoSpeed),
-      beatRule_(config.beatScene) {}
+Engine::Engine(const EngineConfig& config) : config_(config), tempoRule_(config.tempoSpeed) {}
+
+void Engine::setConfig(const EngineConfig& config) {
+  config_ = config;
+  tempoRule_.setConfig(config.tempoSpeed);
+}
+
+void Engine::setBaseSpeed(float speed) {
+  if (std::isfinite(speed)) baseSpeed_ = std::clamp(speed, 0.0F, kMaxBaseSpeed);
+}
+
+void Engine::setMaster(float master) {
+  if (std::isfinite(master)) master_ = std::clamp(master, 0.0F, 1.0F);
+}
 
 // Fades that are counted in beats end on a beat, even if they start between two.
 uint32_t Engine::fadeMs(const Scene& scene) const {
@@ -44,78 +87,278 @@ uint32_t Engine::fadeMs(const Scene& scene) const {
   return ms > 0.0F && ms < kLongestMs ? static_cast<uint32_t>(ms) : scene.fadeMs;
 }
 
-bool Engine::selectScene(size_t index) {
-  if (index >= sceneCount_ || !scenes_[index].isValid(patch_.size())) return false;
-  if (active_ && index == sceneIndex_) return true;
-  mixer_.start(scenes_[index], fadeMs(scenes_[index]), beatClock_.time());
-  beatRule_.restart();
-  sceneIndex_ = index;
-  active_ = true;
-  changePending_ = false;
-  return true;
+// --- Changes ---
+
+void Engine::sync(const Show& show, const LayerTable& layers, bool showChanged) {
+  if (showChanged) {
+    takePatch(show);
+    refreshPlayers(show);
+  }
+  // First all layers let go of their scenes, so that there is a free player for
+  // each new one.
+  for (size_t i = 0; i < kMaxFixtures; ++i) {
+    if (fixtureIds_[i] == 0) continue;
+    for (const ScenePart part : kParts) {
+      const uint32_t next = layers.get(i, part);
+      if (layer(i, part).scene == next) continue;
+      const size_t scene = isScene(next) ? show.findScene(next) : Show::kNotFound;
+      const bool exists = scene != Show::kNotFound;
+      changeLayer(i, part, exists || !isScene(next) ? next : LayerTable::kNone,
+                  exists ? fadeMs(show.scenes[scene]) : kReleaseFadeMs);
+      if (part == ScenePart::Color) {
+        // Without any brightness, a color that ends just fades out.
+        isWhite_[i] = isScene(layers.get(i, ScenePart::Brightness));
+      } else if (part == ScenePart::Brightness && exists && !isWhite_[i]) {
+        isWhite_[i] = true;
+        if (layer(i, ScenePart::Color).isFading()) {
+          fadeFromFrozen(i, ScenePart::Color, fadeMs(show.scenes[scene]));
+        }
+      }
+    }
+  }
+  for (FixtureLayers& fixture : layers_) {
+    for (Layer& changed : fixture) {
+      if (isScene(changed.scene) && changed.player == kNoPlayer) {
+        changed.player = playerFor(show, show.findScene(changed.scene));
+      }
+    }
+  }
+  stopUnusedPlayers();
+  updateShares();
 }
 
-void Engine::setScenes(const Scene* scenes, size_t sceneCount, size_t activeScene) {
-  static const Scene kDark;
-  scenes_ = scenes;
-  sceneCount_ = sceneCount;
-  changePending_ = false;
-  if (!active_) return;
-  active_ = activeScene < sceneCount;
-  sceneIndex_ = active_ ? activeScene : 0;
-  if (!active_) mixer_.start(kDark);
-}
-
-void Engine::refreshScene() {
-  if (active_ && scenes_[sceneIndex_].isValid(patch_.size())) {
-    mixer_.replace(scenes_[sceneIndex_], beatClock_.time());
+// The place of a deleted fixture may belong to another one now. That one starts
+// in the dark.
+void Engine::takePatch(const Show& show) {
+  patch_ = show.patch;
+  for (size_t i = 0; i < kMaxFixtures; ++i) {
+    const uint32_t id = patch_.has(i) ? show.fixtures[i].id : 0;
+    if (fixtureIds_[i] == id) continue;
+    fixtureIds_[i] = id;
+    layers_[i] = {};
+    isWhite_[i] = false;
+    raw_[i] = FixtureState();
   }
 }
 
-void Engine::setConfig(const EngineConfig& config) {
-  config_ = config;
-  tempoRule_.setConfig(config.tempoSpeed);
-  beatRule_.setConfig(config.beatScene);
-}
+void Engine::refreshPlayers(const Show& show) {
+  for (size_t p = 0; p < players_.size(); ++p) {
+    ScenePlayer& player = players_[p];
+    if (player.info().id == 0) continue;
+    // A deleted scene continues until everything has faded to others.
+    const size_t scene = show.findScene(player.info().id);
+    if (scene == Show::kNotFound) continue;
+    uses_.resolve(show, show.scenes[scene]);
+    const SceneInfo& info = show.sceneInfo[scene];
+    if (player.info().revision == info.revision && player.uses() == uses_) continue;
 
-void Engine::selectNextScene() {
-  for (size_t step = 1; step < sceneCount_; ++step) {
-    if (selectScene((sceneIndex_ + step) % sceneCount_)) return;
+    for (size_t i = 0; i < kMaxFixtures; ++i) {
+      for (const ScenePart part : kParts) {
+        Layer& used = layer(i, part);
+        if (used.player == p) {
+          fadeFromFrozen(i, part, kReplaceFadeMs);
+        } else if (used.previous == p) {
+          player.render(i, part, frozen_[i]);
+          used.previous = kNoPlayer;
+        }
+      }
+    }
+    player.replace(info, show.scenes[scene], uses_, beatClock_.time());
   }
 }
 
-void Engine::setBaseSpeed(float speed) {
-  if (std::isfinite(speed)) baseSpeed_ = std::clamp(speed, 0.0F, kMaxBaseSpeed);
+// Continues with what is visible right now, even during another fade.
+void Engine::fadeFromFrozen(size_t fixture, ScenePart part, uint32_t fadeMs) {
+  Layer& changed = layer(fixture, part);
+  copyPart(raw_[fixture], part, frozen_[fixture]);
+  changed.previous = kNoPlayer;
+  changed.fadeMs = fadeMs;
+  changed.elapsedMs = 0;
 }
 
-void Engine::setMaster(float master) {
-  if (std::isfinite(master)) master_ = std::clamp(master, 0.0F, 1.0F);
+void Engine::changeLayer(size_t fixture, ScenePart part, uint32_t scene, uint32_t fadeMs) {
+  Layer& changed = layer(fixture, part);
+  // Without a brightness, the light depends on whether there is a color.
+  Layer& brightness = layer(fixture, ScenePart::Brightness);
+  if (part == ScenePart::Color && isScene(changed.scene) != isScene(scene) &&
+      brightness.scene == LayerTable::kNone) {
+    fadeFromFrozen(fixture, ScenePart::Brightness, fadeMs);
+  }
+  if (changed.isFading() || changed.player == kNoPlayer) {
+    fadeFromFrozen(fixture, part, fadeMs);
+  } else {
+    changed.previous = fadeMs > 0 ? changed.player : kNoPlayer;
+    changed.fadeMs = fadeMs;
+    changed.elapsedMs = 0;
+  }
+  changed.scene = scene;
+  changed.player = kNoPlayer;
 }
 
-void Engine::update(uint32_t nowMs, const AudioFeatures& features, bool scenesAvailable) {
+uint8_t Engine::findPlayer(uint32_t scene) const {
+  for (size_t i = 0; i < players_.size(); ++i) {
+    if (players_[i].info().id == scene) return static_cast<uint8_t>(i);
+  }
+  return kNoPlayer;
+}
+
+// The scene that is running already or, if it is not, a new start. The current
+// layers never need more players than there are scenes.
+uint8_t Engine::playerFor(const Show& show, size_t scene) {
+  const SceneInfo& info = show.sceneInfo[scene];
+  const uint8_t running = findPlayer(info.id);
+  if (running != kNoPlayer) return running;
+  uint8_t free = findPlayer(0);
+  if (free == kNoPlayer) {
+    stopUnusedPlayers();
+    free = findPlayer(0);
+  }
+  if (free == kNoPlayer) {
+    freezePrevious();
+    stopUnusedPlayers();
+    free = findPlayer(0);
+  }
+  uses_.resolve(show, show.scenes[scene]);
+  players_[free].start(info, show.scenes[scene], uses_, beatClock_.time());
+  return free;
+}
+
+void Engine::stopUnusedPlayers() {
+  std::array<bool, kMaxScenes> isUsed{};
+  for (const FixtureLayers& fixture : layers_) {
+    for (const Layer& used : fixture) {
+      if (used.player != kNoPlayer) isUsed[used.player] = true;
+      if (used.previous != kNoPlayer) isUsed[used.previous] = true;
+    }
+  }
+  for (size_t i = 0; i < players_.size(); ++i) {
+    if (!isUsed[i]) players_[i].stop();
+  }
+}
+
+void Engine::freezePrevious() {
+  for (size_t i = 0; i < kMaxFixtures; ++i) {
+    for (const ScenePart part : kParts) {
+      Layer& fading = layer(i, part);
+      if (fading.previous == kNoPlayer) continue;
+      players_[fading.previous].render(i, part, frozen_[i]);
+      fading.previous = kNoPlayer;
+    }
+  }
+}
+
+void Engine::updateShares() {
+  for (ScenePlayer& player : players_) player.clearShares();
+  for (size_t i = 0; i < kMaxFixtures; ++i) {
+    const Layer& color = layer(i, ScenePart::Color);
+    const Layer& brightness = layer(i, ScenePart::Brightness);
+    for (const uint8_t a : {color.player, color.previous}) {
+      if (a == kNoPlayer || !players_[a].changesColor(i)) continue;
+      for (const uint8_t b : {brightness.player, brightness.previous}) {
+        if (b == kNoPlayer || !players_[b].changesBrightness(i)) continue;
+        players_[a].shareGradient(i);
+        players_[b].shareDimmer(i);
+      }
+    }
+  }
+}
+
+// --- Rendering ---
+
+bool Engine::isFading() const {
+  return std::any_of(layers_.begin(), layers_.end(), [](const FixtureLayers& fixture) {
+    return std::any_of(fixture.begin(), fixture.end(),
+                       [](const Layer& used) { return used.isFading(); });
+  });
+}
+
+void Engine::advance(uint32_t elapsedMs) {
+  bool hasFinished = false;
+  for (FixtureLayers& fixture : layers_) {
+    for (Layer& fading : fixture) {
+      if (!fading.isFading()) continue;
+      fading.elapsedMs += std::min(elapsedMs, fading.fadeMs - fading.elapsedMs);  // cannot overflow
+      if (!fading.isFading()) hasFinished = true;
+    }
+  }
+  if (hasFinished) {
+    for (FixtureLayers& fixture : layers_) {
+      for (Layer& finished : fixture) {
+        if (!finished.isFading()) finished.previous = kNoPlayer;
+      }
+    }
+    stopUnusedPlayers();
+    updateShares();
+  }
+  const EffectSpeed speed{baseSpeed_, tempoRule_.factor()};
+  for (ScenePlayer& player : players_) {
+    if (player.info().id == 0) continue;
+    player.advance(elapsedMs, speed, config_.maxFlashHz, beatClock_.time());
+  }
+}
+
+void Engine::renderDefault(size_t fixture, ScenePart part, FixtureState& state) const {
+  const FixtureProfile& profile = patch_.profile(fixture);
+  copyPart(FixtureState(), part, state);
+  if (part == ScenePart::Color && isWhite_[fixture]) {
+    if (profile.has(Capability::White)) {
+      state.set(Capability::White, kFullValue);
+      return;
+    }
+    const bool hasRgb = profile.has(Capability::Red) || profile.has(Capability::Green) ||
+                        profile.has(Capability::Blue);
+    for (size_t i = 0; i < kCapabilityCount; ++i) {
+      const auto capability = static_cast<Capability>(i);
+      const bool isRgb = capability >= Capability::Red && capability <= Capability::Blue;
+      if (isEmitter(capability) && isRgb == hasRgb) state.set(capability, kFullValue);
+    }
+  } else if (part == ScenePart::Brightness) {
+    const bool isOff = layer(fixture, part).scene == LayerTable::kOff;
+    if (!isOff && isScene(layer(fixture, ScenePart::Color).scene)) {
+      state.set(Capability::Dimmer, kFullValue);
+    } else if (!canDim(profile)) {
+      state.set(Capability::Shutter, 0);
+    }
+  }
+}
+
+void Engine::renderFixture(size_t fixture) {
+  FixtureState state;
+  for (const ScenePart part : kParts) {
+    const Layer& used = layer(fixture, part);
+    if (used.player != kNoPlayer) {
+      players_[used.player].render(fixture, part, state);
+    } else {
+      renderDefault(fixture, part, state);
+    }
+    if (!used.isFading()) continue;
+    FixtureState from = frozen_[fixture];
+    if (used.previous != kNoPlayer) players_[used.previous].render(fixture, part, from);
+    const auto progress =
+        static_cast<uint32_t>(uint64_t{used.elapsedMs} * kFadeEnd / used.fadeMs);
+    blendPart(from, part, progress, state);
+  }
+  raw_[fixture] = state;
+}
+
+void Engine::update(uint32_t nowMs, const AudioFeatures& features) {
   const uint32_t elapsedMs = started_ ? nowMs - lastMs_ : 0;  // correct across the overflow
   started_ = true;
   lastMs_ = nowMs;
 
-  const Scene& active = mixer_.scene();
-  tempoRule_.update(features, elapsedMs, active_ && active.followsTempo);
+  tempoRule_.update(features, elapsedMs);
   beatClock_.update(features, elapsedMs, config_.tempoSpeed.minConfidence,
                     config_.tempoSpeed.referenceBpm * baseSpeed_);
-  mixer_.advance(elapsedMs, speed(), config_.maxFlashHz, beatClock_.time());
-
-  // A fade always finishes before the music starts the next one.
-  const bool mayChange = active_ && active.changesOnBeats && !mixer_.isFading();
-  if (beatRule_.update(features, elapsedMs, mayChange)) changePending_ = true;
-  if (changePending_ && scenesAvailable) {
-    changePending_ = false;
-    selectNextScene();
-  }
+  advance(elapsedMs);
 
   const bool dark = blackout_ || master_ <= 0.0F;
-  output_ = mixer_.states();
   universe_.clear();  // fixtures may have moved to other addresses
-  for (size_t i = 0; i < patch_.size(); ++i) {
+  for (size_t i = 0; i < kMaxFixtures; ++i) {
     FixtureState& state = output_[i];
+    state = FixtureState();
+    if (!patch_.has(i)) continue;
+    renderFixture(i);
+    state = raw_[i];
     if (dark) {
       turnOff(state);
     } else {

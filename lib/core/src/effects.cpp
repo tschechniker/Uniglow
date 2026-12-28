@@ -202,8 +202,28 @@ void Phase::advance(uint32_t elapsedMs, float cyclesPerSecond) {
   value_ += static_cast<uint32_t>(static_cast<int64_t>(fraction * kCycle));
 }
 
+uint32_t spreadOffset(Spread spread, uint32_t position, uint32_t count) {
+  if (position >= count) return 0;
+  const auto behind = [](uint32_t step, uint32_t steps) {
+    return static_cast<uint32_t>((uint64_t{(steps - step) % steps} << 32) / steps);
+  };
+  switch (spread) {
+    case Spread::Row:
+      return behind(position, count);
+    case Spread::Center:
+      return behind(ringOf(position, count), (count + 1) / 2);
+    case Spread::Alternate:
+      return behind(position % 2, 2);
+    case Spread::Random:
+      return (position + 1) * 0x9E3779B1U;  // golden ratio: well apart from each other
+    case Spread::Same:
+      break;
+  }
+  return 0;
+}
+
 bool ColorGradient::isValid() const {
-  return colorCount >= 1 && colorCount <= colors.size() && std::isfinite(cyclesPerSecond);
+  return static_cast<size_t>(spread) < kSpreadCount && colorCount >= 1 && colorCount <= colors.size() && std::isfinite(cyclesPerSecond);
 }
 
 Rgb ColorGradient::sample(Phase phase) const {
@@ -227,6 +247,7 @@ float ColorGradient::limitedSpeed(float speed, float maxFlashHz) const {
 
 bool Movement::isValid() const {
   return std::isfinite(cyclesPerSecond) && static_cast<size_t>(shape) < kMovementShapeCount &&
+         static_cast<size_t>(spread) < kSpreadCount &&
          hold <= kMaxHold && pointCount <= points.size() &&
          (shape != MovementShape::Points || pointCount >= kMinMovementPoints);
 }
@@ -252,6 +273,7 @@ PanTilt Movement::sample(Phase phase) const {
 
 bool DimmerEffect::isValid() const {
   return std::isfinite(cyclesPerSecond) && static_cast<size_t>(shape) < kDimmerShapeCount &&
+         static_cast<size_t>(spread) < kSpreadCount &&
          hold <= kMaxHold && static_cast<size_t>(pattern) < kChasePatternCount && width > 0;
 }
 

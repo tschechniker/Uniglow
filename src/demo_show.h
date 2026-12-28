@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <array>
 #include <cstdint>
 
 #include "uniglow/engine.h"
 
 namespace uniglow {
 
-// Example fixtures, scenes and music for the demo on the console.
+// Example fixtures, scenes and music for the demo on the console. Every part of
+// the light changes at its own time.
 class DemoShow {
  public:
   static constexpr uint32_t kFrameMs = 25;  // 40 frames per second
@@ -23,10 +23,12 @@ class DemoShow {
 
   const Engine& engine() const { return engine_; }
   const AudioFeatures& features() const { return features_; }
+  // Name of the scene that controls this part of all fixtures.
+  const char* sceneName(ScenePart part) const;
 
  private:
-  Patch patch_;
-  std::array<Scene, 3> scenes_{};
+  Show show_;
+  LayerTable layers_;
   Engine engine_;
   SimulatedFeatures music_;
   AudioFeatures features_;

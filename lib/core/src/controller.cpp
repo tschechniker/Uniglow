@@ -20,29 +20,17 @@ bool isAllowed(const std::optional<float>& value, float low, float high) {
   return !value || isWithin(*value, low, high);
 }
 
-Show& filled(Show& show) {
-  fillSampleShow(show);
-  return show;
-}
-
 uint32_t readRevision(const JsonValue& value) {
   uint32_t revision = 0;
   return value["revision"].get(revision) && revision > 0 ? revision : 1;
 }
 
-void removeAssignment(Scene& scene, size_t fixture) {
-  const auto begin = scene.assignments.begin();
-  const auto end = std::remove_if(
-      begin, begin + scene.assignmentCount,
-      [fixture](const FixtureAssignment& assignment) { return assignment.fixture == fixture; });
-  scene.assignmentCount = static_cast<uint8_t>(end - begin);
-}
-
-bool uses(const Scene& scene, size_t fixture) {
-  const auto begin = scene.assignments.begin();
-  return std::any_of(
-      begin, begin + scene.assignmentCount,
-      [fixture](const FixtureAssignment& assignment) { return assignment.fixture == fixture; });
+template <typename T, size_t N>
+void eraseAt(std::array<T, N>& entries, size_t count, size_t index) {
+  const auto begin = entries.begin();
+  std::copy(begin + static_cast<std::ptrdiff_t>(index) + 1,
+            begin + static_cast<std::ptrdiff_t>(count),
+            begin + static_cast<std::ptrdiff_t>(index));
 }
 
 // Appends a number and shortens the name if necessary, without cutting a
@@ -60,23 +48,23 @@ void setCopyName(Name& name) {
 
 }  // namespace
 
-Controller::Controller()
-    : patch_(filled(show_).patch),
-      engine_(patch_, show_.scenes.data(), show_.sceneCount, show_.config) {
-  // The sample show counts its ids from 1.
-  nextId_ = static_cast<uint32_t>(std::max(show_.patch.size(), show_.sceneCount)) + 1;
-  change({0, {}, {}, {}, {}, {}, {}});
-}
+Controller::Controller() { useSampleShow(); }
 
-// After a failed attempt to load another one.
+// At first and after a failed attempt to load another one.
 void Controller::useSampleShow() {
   show_.clear();
   fillSampleShow(show_);
   show_.config = EngineConfig();
-  nextId_ = static_cast<uint32_t>(std::max(show_.patch.size(), show_.sceneCount)) + 1;
-  change({0, 1.0F, 1.0F, false, {}, {}, {}});
+  // The sample show counts the ids of fixtures, groups and scenes from 1.
+  nextId_ = static_cast<uint32_t>(
+                std::max({show_.patch.size(), show_.groupCount, show_.sceneCount})) + 1;
+  live_.layers = LayerTable();
+  startFirstScenes(live_.layers, show_);
+  live_.master = live_.speed = 1.0F;
+  live_.blackout = false;
   live_.revisions.settings = 1;
-  patchChanged_ = configChanged_ = scenesChanged_ = true;
+  ++live_.revisions.any;
+  layersChanged_ = showChanged_ = configChanged_ = true;
 }
 
 // --- Render thread ---
@@ -86,19 +74,16 @@ const Universe& Controller::renderFrame(uint32_t nowMs) {
   const bool available = lock.owns_lock();
   if (available) takeChanges();
   features_ = music_.update(nowMs);
-  engine_.update(nowMs, features_, available);
+  engine_.update(nowMs, features_);
   ++frame_;
   if (available) publish();
   return engine_.universe();
 }
 
 void Controller::takeChanges() {
-  if (patchChanged_) patch_ = show_.patch;
   if (configChanged_) engine_.setConfig(show_.config);
-  if (scenesChanged_) engine_.setScenes(show_.scenes.data(), show_.sceneCount, playingScene_);
-  if (activeSceneEdited_) engine_.refreshScene();
-  if (sceneRequested_) engine_.selectScene(live_.scene);
-  patchChanged_ = configChanged_ = scenesChanged_ = activeSceneEdited_ = sceneRequested_ = false;
+  if (showChanged_ || layersChanged_) engine_.sync(show_, live_.layers, showChanged_);
+  showChanged_ = layersChanged_ = configChanged_ = false;
 
   engine_.setMaster(live_.master);
   engine_.setBaseSpeed(live_.speed);
@@ -109,11 +94,6 @@ void Controller::takeChanges() {
 }
 
 void Controller::publish() {
-  playingScene_ = engine_.sceneIndex();
-  if (live_.scene != playingScene_) {  // changed by the music
-    live_.scene = playingScene_;
-    ++live_.revisions.any;
-  }
   if (live_.dmx != dmxState_) {
     live_.dmx = dmxState_;
     ++live_.revisions.any;
@@ -129,19 +109,13 @@ void Controller::publish() {
 // --- Live state ---
 
 bool Controller::change(const LiveChange& change) {
-  if (change.scene && !(*change.scene < show_.sceneCount)) return false;
   if (!isAllowed(change.master, 0.0F, 1.0F)) return false;
   if (!isAllowed(change.speed, 0.0F, Engine::kMaxBaseSpeed)) return false;
   if (!isAllowed(change.bpm, kMinBpm, kMaxBpm)) return false;
   if (!isAllowed(change.level, 0.0F, 1.0F)) return false;
 
   const std::lock_guard<std::mutex> lock(mutex_);
-  if (change.scene) {
-    live_.scene = *change.scene;
-    sceneRequested_ = true;
-    chosenSceneId_ = show_.sceneInfo[*change.scene].id;
-  }
-  if (change.scene || change.master || change.speed || change.blackout) ++operations_;
+  if (change.master || change.speed || change.blackout) ++operations_;
   live_.master = change.master.value_or(live_.master);
   live_.speed = change.speed.value_or(live_.speed);
   live_.blackout = change.blackout.value_or(live_.blackout);
@@ -150,6 +124,37 @@ bool Controller::change(const LiveChange& change) {
   live_.silence = change.silence.value_or(live_.silence);
   ++live_.revisions.any;
   return true;
+}
+
+void Controller::useLayers(const LayerTable& layers) {
+  live_.layers = layers;
+  layersChanged_ = true;
+  ++live_.revisions.any;
+}
+
+EditResult Controller::startScene(uint32_t id, uint32_t groupId) {
+  const size_t scene = show_.findScene(id);
+  const size_t group = groupId == 0 ? kAllGroups : show_.findGroup(groupId);
+  if (scene == Show::kNotFound || (groupId != 0 && group == Show::kNotFound)) {
+    return EditResult::NotFound;
+  }
+  LayerTable layers = live_.layers;
+  uniglow::startScene(layers, show_, scene, group);
+  ++operations_;
+  const std::lock_guard<std::mutex> lock(mutex_);
+  useLayers(layers);
+  return EditResult::Ok;
+}
+
+EditResult Controller::clearPart(ScenePart part, uint32_t groupId) {
+  const size_t group = groupId == 0 ? kAllGroups : show_.findGroup(groupId);
+  if (groupId != 0 && group == Show::kNotFound) return EditResult::NotFound;
+  LayerTable layers = live_.layers;
+  uniglow::clearPart(layers, show_, part, group);
+  ++operations_;
+  const std::lock_guard<std::mutex> lock(mutex_);
+  useLayers(layers);
+  return EditResult::Ok;
 }
 
 LiveState Controller::live() const {
@@ -195,9 +200,11 @@ EditResult Controller::saveFixture(uint32_t& id, uint32_t revision, const Fixtur
   const std::lock_guard<std::mutex> lock(mutex_);
   show_.patch.set(index, draft.profile, draft.address);
   show_.fixtures[index] = info;
-  patchChanged_ = true;
+  showChanged_ = true;
+  LayerTable layers = live_.layers;
+  cleanLayers(layers, show_);
+  useLayers(layers);
   ++live_.revisions.fixtures;
-  ++live_.revisions.any;
   return EditResult::Ok;
 }
 
@@ -207,14 +214,7 @@ EditResult Controller::deleteFixture(uint32_t id) {
 
   // Scenes and groups come first. After a crash, they never refer to a missing
   // fixture.
-  for (size_t i = 0; i < show_.sceneCount; ++i) {
-    if (!uses(show_.scenes[i], index)) continue;
-    draft_ = show_.scenes[i];
-    removeAssignment(draft_, index);
-    if (!storeScene({show_.sceneInfo[i].id, show_.sceneInfo[i].revision + 1}, draft_)) {
-      return EditResult::StorageFailed;
-    }
-  }
+  if (!storeScenesWithout(false, id)) return EditResult::StorageFailed;
   for (size_t i = 0; i < show_.groupCount; ++i) {
     if (!show_.groups[i].contains(index)) continue;
     FixtureGroup group = show_.groups[i];
@@ -227,13 +227,7 @@ EditResult Controller::deleteFixture(uint32_t id) {
 
   ++operations_;  // saves nextId_, so that the id is not used again
   const std::lock_guard<std::mutex> lock(mutex_);
-  for (size_t i = 0; i < show_.sceneCount; ++i) {
-    if (!uses(show_.scenes[i], index)) continue;
-    removeAssignment(show_.scenes[i], index);
-    ++show_.sceneInfo[i].revision;
-    if (i == playingScene_) activeSceneEdited_ = true;
-    ++live_.revisions.scenes;
-  }
+  removeTargets(false, id);
   for (size_t i = 0; i < show_.groupCount; ++i) {
     if (!show_.groups[i].contains(index)) continue;
     show_.groups[i].remove(index);
@@ -241,9 +235,11 @@ EditResult Controller::deleteFixture(uint32_t id) {
     ++live_.revisions.groups;
   }
   show_.patch.remove(index);
-  patchChanged_ = true;
+  showChanged_ = true;
+  LayerTable layers = live_.layers;
+  cleanLayers(layers, show_);
+  useLayers(layers);
   ++live_.revisions.fixtures;
-  ++live_.revisions.any;
   return EditResult::Ok;
 }
 
@@ -253,7 +249,7 @@ EditResult Controller::saveScene(uint32_t& id, uint32_t revision, const Scene& s
   if (index == Show::kNotFound) return EditResult::NotFound;
   if (index >= show_.scenes.size()) return EditResult::Full;
   if (!isNew && show_.sceneInfo[index].revision != revision) return EditResult::Conflict;
-  if (!scene.isValid(show_.patch.size())) return EditResult::Invalid;
+  if (!scene.isValid()) return EditResult::Invalid;
 
   const SceneInfo info{isNew ? nextId_ : id, isNew ? 1 : revision + 1};
   if (!storeScene(info, scene)) return EditResult::StorageFailed;
@@ -261,16 +257,18 @@ EditResult Controller::saveScene(uint32_t& id, uint32_t revision, const Scene& s
   if (isNew) ++nextId_;
   id = info.id;
   const std::lock_guard<std::mutex> lock(mutex_);
+  // A scene that is completely visible also takes the parts and fixtures that
+  // were added to it.
+  const bool wasComplete = !isNew && isComplete(live_.layers, show_, index);
   show_.scenes[index] = scene;
   show_.sceneInfo[index] = info;
-  if (isNew) {
-    ++show_.sceneCount;
-    scenesChanged_ = true;
-  } else if (index == playingScene_) {
-    activeSceneEdited_ = true;
-  }
+  if (isNew) ++show_.sceneCount;
+  showChanged_ = true;
+  LayerTable layers = live_.layers;
+  cleanLayers(layers, show_);
+  if (wasComplete) uniglow::startScene(layers, show_, index);
+  useLayers(layers);
   ++live_.revisions.scenes;
-  ++live_.revisions.any;
   return EditResult::Ok;
 }
 
@@ -292,30 +290,14 @@ EditResult Controller::deleteScene(uint32_t id) {
 
   ++operations_;  // saves nextId_, so that the id is not used again
   const std::lock_guard<std::mutex> lock(mutex_);
-  const auto offset = static_cast<std::ptrdiff_t>(index);
-  const auto count = static_cast<std::ptrdiff_t>(show_.sceneCount);
-  std::copy(show_.scenes.begin() + offset + 1, show_.scenes.begin() + count,
-            show_.scenes.begin() + offset);
-  std::copy(show_.sceneInfo.begin() + offset + 1, show_.sceneInfo.begin() + count,
-            show_.sceneInfo.begin() + offset);
+  eraseAt(show_.scenes, show_.sceneCount, index);
+  eraseAt(show_.sceneInfo, show_.sceneCount, index);
   --show_.sceneCount;
-
-  if (playingScene_ == index) {
-    playingScene_ = Engine::kNoScene;
-    activeSceneEdited_ = false;
-  } else if (playingScene_ != Engine::kNoScene && playingScene_ > index) {
-    --playingScene_;
-  }
-  if (live_.scene == index) {
-    // Continue with the scene that takes its place.
-    sceneRequested_ = show_.sceneCount > 0;
-    live_.scene = sceneRequested_ ? std::min(index, show_.sceneCount - 1) : Engine::kNoScene;
-  } else if (live_.scene != Engine::kNoScene && live_.scene > index) {
-    --live_.scene;
-  }
-  scenesChanged_ = true;
+  showChanged_ = true;
+  LayerTable layers = live_.layers;
+  cleanLayers(layers, show_);
+  useLayers(layers);
   ++live_.revisions.scenes;
-  ++live_.revisions.any;
   return EditResult::Ok;
 }
 
@@ -335,38 +317,42 @@ EditResult Controller::saveGroup(uint32_t& id, uint32_t revision, const FixtureG
   if (isNew) ++nextId_;
   id = info.id;
   const std::lock_guard<std::mutex> lock(mutex_);
+  const FixtureGroup before = isNew ? group : show_.groups[index];
   show_.groups[index] = group;
   show_.groupInfo[index] = info;
   if (isNew) ++show_.groupCount;
+  showChanged_ = true;
+  LayerTable layers = live_.layers;
+  cleanLayers(layers, show_);
+  joinGroup(layers, show_, index, before);
+  useLayers(layers);
   ++live_.revisions.groups;
-  ++live_.revisions.any;
   return EditResult::Ok;
 }
 
 EditResult Controller::deleteGroup(uint32_t id) {
   const size_t index = show_.findGroup(id);
   if (index == Show::kNotFound) return EditResult::NotFound;
+  if (!storeScenesWithout(true, id)) return EditResult::StorageFailed;
   if (storage_ && !storage_->remove({StorageKind::Group, id})) return EditResult::StorageFailed;
 
   ++operations_;  // saves nextId_, so that the id is not used again
   const std::lock_guard<std::mutex> lock(mutex_);
-  const auto offset = static_cast<std::ptrdiff_t>(index);
-  const auto count = static_cast<std::ptrdiff_t>(show_.groupCount);
-  std::copy(show_.groups.begin() + offset + 1, show_.groups.begin() + count,
-            show_.groups.begin() + offset);
-  std::copy(show_.groupInfo.begin() + offset + 1, show_.groupInfo.begin() + count,
-            show_.groupInfo.begin() + offset);
+  eraseAt(show_.groups, show_.groupCount, index);
+  eraseAt(show_.groupInfo, show_.groupCount, index);
   --show_.groupCount;
+  removeTargets(true, id);
+  showChanged_ = true;
+  LayerTable layers = live_.layers;
+  cleanLayers(layers, show_);
+  useLayers(layers);
   ++live_.revisions.groups;
-  ++live_.revisions.any;
   return EditResult::Ok;
 }
 
 EditResult Controller::saveSettings(uint32_t revision, const EngineConfig& config) {
   if (revision != live().revisions.settings) return EditResult::Conflict;
-  JsonWriter json = writer();
-  writeSettings(json, config, revision + 1);
-  if (!store({StorageKind::Settings}, json)) return EditResult::StorageFailed;
+  if (!storeSettings(config, revision + 1)) return EditResult::StorageFailed;
 
   const std::lock_guard<std::mutex> lock(mutex_);
   show_.config = config;
@@ -382,48 +368,92 @@ bool Controller::store(StorageKey key, const JsonWriter& json) {
   return !storage_ || (json.ok() && storage_->write(key, json.text()));
 }
 
-// Older versions must not take scenes they cannot read for damaged ones.
 bool Controller::storeFormat() {
-  if (!storage_ || storedFormat_ >= kStorageFormat) return true;
   JsonWriter json = writer();
   json.beginObject().member("format", kStorageFormat).endObject();
-  if (!store({StorageKind::Format}, json)) return false;
-  storedFormat_ = kStorageFormat;
-  return true;
+  return store({StorageKind::Format}, json);
 }
 
 bool Controller::storeScene(const SceneInfo& info, const Scene& scene) {
-  if (!storeFormat()) return false;
   JsonWriter json = writer();
-  writeScene(json, show_, info, scene);
+  writeScene(json, info, scene);
   return store({StorageKind::Scene, info.id}, json);
 }
 
-// Older versions ignore groups, so the format stays the same.
 bool Controller::storeGroup(const GroupInfo& info, const FixtureGroup& group) {
   JsonWriter json = writer();
   writeGroup(json, show_, info, group);
   return store({StorageKind::Group, info.id}, json);
 }
 
-uint32_t Controller::playingSceneId(const LiveState& live) const {
-  return live.scene < show_.sceneCount ? show_.sceneInfo[live.scene].id : 0;
+bool Controller::storeSettings(const EngineConfig& config, uint32_t revision) {
+  JsonWriter json = writer();
+  writeSettings(json, config, revision);
+  return store({StorageKind::Settings}, json);
 }
 
-bool Controller::storeLiveState(const LiveState& live, uint32_t sceneId) {
-  JsonWriter json = writer();
-  json.beginObject().key("scene");
-  if (sceneId != 0) {
-    json.value(sceneId);
-  } else {
-    json.null();
+// For a group or fixture that will be deleted.
+bool Controller::storeScenesWithout(bool isGroup, uint32_t id) {
+  for (size_t i = 0; i < show_.sceneCount; ++i) {
+    if (!show_.scenes[i].hasTarget(isGroup, id)) continue;
+    draft_ = show_.scenes[i];
+    draft_.removeTarget(isGroup, id);
+    if (!storeScene({show_.sceneInfo[i].id, show_.sceneInfo[i].revision + 1}, draft_)) return false;
   }
-  json.member("master", live.master)
+  return true;
+}
+
+void Controller::removeTargets(bool isGroup, uint32_t id) {
+  for (size_t i = 0; i < show_.sceneCount; ++i) {
+    if (!show_.scenes[i].hasTarget(isGroup, id)) continue;
+    show_.scenes[i].removeTarget(isGroup, id);
+    ++show_.sceneInfo[i].revision;
+    ++live_.revisions.scenes;
+  }
+}
+
+// Layers as [fixture, color, brightness, movement] with the ids of scenes, 0
+// for "off" and null for nothing.
+bool Controller::storeLiveState(const LiveState& live) {
+  JsonWriter json = writer();
+  json.beginObject().key("layers").beginArray();
+  for (size_t i = 0; i < show_.patch.size(); ++i) {
+    const LayerTable::Row& row = live.layers.fixtures[i];
+    if (!show_.patch.has(i) || row == LayerTable::Row{}) continue;
+    json.beginArray().value(show_.fixtures[i].id);
+    writeLayers(json, row);
+    json.endArray();
+  }
+  json.endArray()
+      .member("master", live.master)
       .member("speed", live.speed)
       .member("blackout", live.blackout)
       .member("nextId", nextId_)
       .endObject();
   return store({StorageKind::Live}, json);
+}
+
+// Scenes and fixtures that no longer exist are ignored.
+bool Controller::readLayers(const JsonValue& value, LayerTable& layers) const {
+  if (!value.is(JsonType::Array)) return false;
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    uint32_t id = 0;
+    if (!v.is(JsonType::Array) || v.size() != 1 + kScenePartCount || !v.first().get(id)) {
+      return false;
+    }
+    const size_t fixture = show_.findFixture(id);
+    JsonValue entry = v.first().next();
+    for (size_t part = 0; part < kScenePartCount; ++part, entry = entry.next()) {
+      uint32_t scene = LayerTable::kNone;
+      if (!entry.is(JsonType::Null)) {
+        if (!entry.get(scene)) return false;
+        if (scene == 0) scene = LayerTable::kOff;
+      }
+      if (fixture != Show::kNotFound) layers.fixtures[fixture][part] = scene;
+    }
+  }
+  cleanLayers(layers, show_);
+  return true;
 }
 
 bool Controller::saveLiveState(uint32_t nowMs, bool force) {
@@ -437,14 +467,14 @@ bool Controller::saveLiveState(uint32_t nowMs, bool force) {
     if (operations_ == savedOperations_) return true;
     if (!force && nowMs - operatedAtMs_ < policy_.quietMs) return true;
     operatedAtMs_ = nowMs;  // after a failure, wait as long again
-    if (!storeLiveState(state, chosenSceneId_)) return false;
+    if (!storeLiveState(state)) return false;
     savedOperations_ = operations_;
     return true;
   }
   if (state.revisions.any == savedRevision_) return true;
   if (!force && nowMs - savedAtMs_ < policy_.intervalMs) return true;
   savedAtMs_ = nowMs;
-  if (!storeLiveState(state, playingSceneId(state))) return false;
+  if (!storeLiveState(state)) return false;
   savedRevision_ = state.revisions.any;
   return true;
 }
@@ -452,7 +482,6 @@ bool Controller::saveLiveState(uint32_t nowMs, bool force) {
 bool Controller::open(Storage& storage, const LiveSavePolicy& policy) {
   storage_ = &storage;
   policy_ = policy;
-  storedFormat_ = 1;
   storageState_ = checkFormat();
   if (storageState_ == StorageState::Ok && !loadStorage()) {
     storageState_ = StorageState::Unreadable;
@@ -470,7 +499,7 @@ StorageState Controller::checkFormat() {
   size_t size = 0;
   switch (storage_->read({StorageKind::Format}, text_.data(), kMaxJsonBytes, size)) {
     case ReadResult::Missing:
-      return StorageState::Ok;  // version 1
+      return isEmpty() ? StorageState::Ok : StorageState::Older;
     case ReadResult::Failed:
       return StorageState::Unreadable;
     case ReadResult::TooLarge:
@@ -485,54 +514,52 @@ StorageState Controller::checkFormat() {
                      document->root()["format"].get(format) && format > 0 &&
                      format <= kStorageFormat;
   if (!known) return StorageState::Newer;
-  storedFormat_ = format;
-  return StorageState::Ok;
+  return format < kStorageFormat ? StorageState::Older : StorageState::Ok;
+}
+
+// True if there are no fixtures, groups, scenes and settings.
+bool Controller::isEmpty() {
+  std::array<uint32_t, 1> ids{};
+  size_t count = 0;
+  size_t size = 0;
+  for (const StorageKind kind : {StorageKind::Fixture, StorageKind::Scene, StorageKind::Group}) {
+    // More than one document is "too many" here, but also means "not empty".
+    if (!storage_->list(kind, ids.data(), ids.size(), count) || count > 0) return false;
+  }
+  return storage_->read({StorageKind::Settings}, text_.data(), kMaxJsonBytes, size) ==
+         ReadResult::Missing;
 }
 
 bool Controller::loadStorage() {
-  std::array<uint32_t, 1> ids{};
-  size_t fixtures = 0;
-  size_t scenes = 0;
-  size_t groups = 0;
-  size_t size = 0;
-  // More than one document is "too many" here, but also means "not empty".
-  const bool noFixtures =
-      storage_->list(StorageKind::Fixture, ids.data(), 1, fixtures) && fixtures == 0;
-  const bool noScenes = storage_->list(StorageKind::Scene, ids.data(), 1, scenes) && scenes == 0;
-  const bool noGroups = storage_->list(StorageKind::Group, ids.data(), 1, groups) && groups == 0;
-  const ReadResult settings =
-      storage_->read({StorageKind::Settings}, text_.data(), kMaxJsonBytes, size);
-  if (settings != ReadResult::Missing) return loadShow();
-  // The sample show has no groups.
-  if (!noGroups) return loadShow();
-  const bool isEmpty = noFixtures && noScenes;
-  return isEmpty || isUnfinishedSampleShow() ? saveSampleShow() : loadShow();
+  return isEmpty() || isUnfinishedSampleShow() ? saveSampleShow() : loadShow();
 }
 
-// Settings and live state come last, see isUnfinishedSampleShow().
+// The format comes first, settings and live state last, see checkFormat() and
+// isUnfinishedSampleShow().
 bool Controller::saveSampleShow() {
-  bool ok = true;
+  bool ok = storeFormat();
   for (size_t i = 0; i < show_.patch.size(); ++i) {
     JsonWriter json = writer();
     writeFixture(json, show_, i);
     ok = ok && store({StorageKind::Fixture, show_.fixtures[i].id}, json);
   }
+  for (size_t i = 0; i < show_.groupCount; ++i) {
+    ok = ok && storeGroup(show_.groupInfo[i], show_.groups[i]);
+  }
   for (size_t i = 0; i < show_.sceneCount; ++i) {
     ok = ok && storeScene(show_.sceneInfo[i], show_.scenes[i]);
   }
-  JsonWriter json = writer();
-  writeSettings(json, show_.config, live_.revisions.settings);
-  return ok && store({StorageKind::Settings}, json) &&
-         storeLiveState(live_, playingSceneId(live_));
+  return ok && storeSettings(show_.config, live_.revisions.settings) && storeLiveState(live_);
 }
 
 // True if the power failed while the sample show was saved for the first time.
 // Then there are no settings yet, and all documents are still the original ones.
 bool Controller::isUnfinishedSampleShow() {
   size_t size = 0;
-  if (storage_->read({StorageKind::Live}, text_.data(), kMaxJsonBytes, size) !=
-      ReadResult::Missing) {
-    return false;
+  for (const StorageKind kind : {StorageKind::Settings, StorageKind::Live}) {
+    if (storage_->read({kind}, text_.data(), kMaxJsonBytes, size) != ReadResult::Missing) {
+      return false;
+    }
   }
   std::array<uint32_t, kMaxFixtures> ids{};
   size_t count = 0;
@@ -544,12 +571,20 @@ bool Controller::isUnfinishedSampleShow() {
     writeFixture(json, show_, index);
     if (!isStored({StorageKind::Fixture, ids[i]}, json)) return false;
   }
+  if (!storage_->list(StorageKind::Group, ids.data(), ids.size(), count)) return false;
+  for (size_t i = 0; i < count; ++i) {
+    const size_t index = show_.findGroup(ids[i]);
+    if (index == Show::kNotFound) return false;
+    JsonWriter json = writer();
+    writeGroup(json, show_, show_.groupInfo[index], show_.groups[index]);
+    if (!isStored({StorageKind::Group, ids[i]}, json)) return false;
+  }
   if (!storage_->list(StorageKind::Scene, ids.data(), ids.size(), count)) return false;
   for (size_t i = 0; i < count; ++i) {
     const size_t index = show_.findScene(ids[i]);
     if (index == Show::kNotFound) return false;
     JsonWriter json = writer();
-    writeScene(json, show_, show_.sceneInfo[index], show_.scenes[index]);
+    writeScene(json, show_.sceneInfo[index], show_.scenes[index]);
     if (!isStored({StorageKind::Scene, ids[i]}, json)) return false;
   }
   return true;
@@ -611,18 +646,6 @@ bool Controller::loadShow() {
     nextId_ = std::max(nextId_, ids[i] + 1);
   }
 
-  if (!storage_->list(StorageKind::Scene, ids.data(), ids.size(), count)) return false;
-  for (size_t i = 0; i < count; ++i) {
-    const auto read = [&](const JsonValue& value) {
-      if (show_.sceneCount >= show_.scenes.size()) return false;
-      if (!readScene(value, show_, true, show_.scenes[show_.sceneCount], problem)) return false;
-      show_.sceneInfo[show_.sceneCount++] = {ids[i], readRevision(value)};
-      return true;
-    };
-    if (!loadDocument({StorageKind::Scene, ids[i]}, *document, read)) return false;
-    nextId_ = std::max(nextId_, ids[i] + 1);
-  }
-
   if (!storage_->list(StorageKind::Group, ids.data(), ids.size(), count)) return false;
   for (size_t i = 0; i < count; ++i) {
     const auto read = [&](const JsonValue& value) {
@@ -632,6 +655,19 @@ bool Controller::loadShow() {
       return true;
     };
     if (!loadDocument({StorageKind::Group, ids[i]}, *document, read)) return false;
+    nextId_ = std::max(nextId_, ids[i] + 1);
+  }
+
+  // Scenes refer to both.
+  if (!storage_->list(StorageKind::Scene, ids.data(), ids.size(), count)) return false;
+  for (size_t i = 0; i < count; ++i) {
+    const auto read = [&](const JsonValue& value) {
+      if (show_.sceneCount >= show_.scenes.size()) return false;
+      if (!readScene(value, show_, true, show_.scenes[show_.sceneCount], problem)) return false;
+      show_.sceneInfo[show_.sceneCount++] = {ids[i], readRevision(value)};
+      return true;
+    };
+    if (!loadDocument({StorageKind::Scene, ids[i]}, *document, read)) return false;
     nextId_ = std::max(nextId_, ids[i] + 1);
   }
 
@@ -645,22 +681,19 @@ bool Controller::loadShow() {
   if (!loadDocument({StorageKind::Settings}, *document, readConfig)) return false;
   if (!loadLiveState(*document)) return false;
 
-  patchChanged_ = configChanged_ = scenesChanged_ = true;
+  layersChanged_ = showChanged_ = configChanged_ = true;
   ++live_.revisions.any;
   return true;
 }
 
 bool Controller::loadLiveState(JsonDocument& document) {
-  const size_t first = show_.sceneCount > 0 ? 0 : Engine::kNoScene;
-  live_.scene = first;
-  sceneRequested_ = first != Engine::kNoScene;
-  chosenSceneId_ = playingSceneId(live_);
+  live_.layers = LayerTable();
+  startFirstScenes(live_.layers, show_);
   return loadDocument({StorageKind::Live}, document, [&](const JsonValue& value) {
     double master = 0.0;
     double speed = 0.0;
     bool blackout = false;
     uint32_t nextId = 0;
-    uint32_t scene = 0;
     if (!value["master"].get(master) || !value["speed"].get(speed) ||
         !value["blackout"].get(blackout) || !value["nextId"].get(nextId) ||
         nextId > kMaxStoredId) {
@@ -670,11 +703,9 @@ bool Controller::loadLiveState(JsonDocument& document) {
     saved.master = static_cast<float>(master);
     saved.speed = static_cast<float>(speed);
     saved.blackout = blackout;
-    if (value["scene"].get(scene)) {
-      const size_t index = show_.findScene(scene);
-      if (index != Show::kNotFound) saved.scene = index;
-    }
-    if (!change(saved)) return false;
+    LayerTable layers;
+    if (!readLayers(value["layers"], layers) || !change(saved)) return false;
+    live_.layers = layers;
     nextId_ = std::max(nextId_, nextId);
     return true;
   });

@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "uniglow/json.h"
+#include "uniglow/layers.h"
 #include "uniglow/show.h"
 
 namespace uniglow {
@@ -20,6 +21,13 @@ struct JsonProblem {
 // Name of a capability in JSON, for example "red".
 std::string_view capabilityName(Capability capability);
 
+// Name of a part in JSON, for example "color", and the other way round.
+std::string_view scenePartName(ScenePart part);
+bool readScenePart(const JsonValue& value, ScenePart& part);
+
+// Name of a spread in JSON, for example "center".
+std::string_view spreadName(Spread spread);
+
 // Name of a movement shape in JSON, for example "circle".
 std::string_view movementShapeName(MovementShape shape);
 
@@ -28,10 +36,16 @@ std::string_view dimmerShapeName(DimmerShape shape);
 std::string_view chasePatternName(ChasePattern pattern);
 
 void writeFixture(JsonWriter& json, const Show& show, size_t fixture);
-void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const Scene& scene);
+void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene);
+// Only the member "parts".
+void writeParts(JsonWriter& json, const Scene& scene);
 void writeGroup(JsonWriter& json, const Show& show, const GroupInfo& info,
                 const FixtureGroup& group);
 void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revision);
+
+// The layers of a fixture as three values: the id of a scene, 0 for "off" or
+// null for nothing.
+void writeLayers(JsonWriter& json, const LayerTable::Row& row);
 
 // For a fixture that is not part of a show yet.
 void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfile& profile,
@@ -42,12 +56,12 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
 bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& problem);
 bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& problem);
 
-// Scenes and groups refer to fixtures by id. A stored one may refer to a fixture
-// that no longer exists. With skipUnknownFixtures, that part is ignored.
-bool readScene(const JsonValue& value, const Show& show, bool skipUnknownFixtures, Scene& scene,
+// Scenes and groups refer to others by id. A stored one may refer to something
+// that no longer exists. With skipUnknown, that part is ignored.
+bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene& scene,
                JsonProblem& problem);
-bool readGroup(const JsonValue& value, const Show& show, bool skipUnknownFixtures,
-               FixtureGroup& group, JsonProblem& problem);
+bool readGroup(const JsonValue& value, const Show& show, bool skipUnknown, FixtureGroup& group,
+               JsonProblem& problem);
 
 // True if the object has no other members than these.
 bool hasOnlyMembers(const JsonValue& object, std::initializer_list<std::string_view> names);

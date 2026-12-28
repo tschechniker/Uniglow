@@ -46,11 +46,10 @@ bool readWhole(const JsonValue& value, uint32_t low, uint32_t high, uint32_t& re
   return true;
 }
 
-// Beats are missing in scenes from older versions. That means 0.
 template <typename T>
 bool readBeats(const JsonValue& value, uint32_t high, T& result) {
   uint32_t number = 0;
-  if (value.exists() && !readWhole(value, 0, high, number)) return false;
+  if (!readWhole(value, 0, high, number)) return false;
   result = static_cast<T>(number);
   return true;
 }
@@ -131,69 +130,6 @@ bool readPair(const JsonValue& value, uint16_t& pan, uint16_t& tilt) {
   return readFraction(value.first(), pan) && readFraction(value.first().next(), tilt);
 }
 
-bool readGradient(const JsonValue& value, ColorGradient& gradient) {
-  if (!hasOnlyMembers(value, {"colors", "cyclesPerSecond", "beatsPerColor"})) return false;
-  const JsonValue colors = value["colors"];
-  if (!colors.is(JsonType::Array)) return false;
-  gradient = ColorGradient();
-  for (JsonValue color = colors.first(); color.exists(); color = color.next()) {
-    if (gradient.colorCount >= kMaxGradientColors) return false;
-    if (!readColor(color, gradient.colors[gradient.colorCount])) return false;
-    ++gradient.colorCount;
-  }
-  return gradient.colorCount > 0 && readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond,
-                                              kMaxCyclesPerSecond, gradient.cyclesPerSecond) &&
-         readBeats(value["beatsPerColor"], kMaxBeats, gradient.beatsPerColor);
-}
-
-// Only circles have no shape: they come from versions without other shapes.
-bool readShape(const JsonValue& value, MovementShape& shape) {
-  shape = MovementShape::Circle;
-  if (!value.exists()) return true;
-  char buffer[16];
-  std::string_view text;
-  if (!value.getText(buffer, sizeof(buffer), text)) return false;
-  for (size_t i = 0; i < kMovementShapeCount; ++i) {
-    shape = static_cast<MovementShape>(i);
-    if (movementShapeName(shape) == text) return true;
-  }
-  return false;
-}
-
-bool readPoints(const JsonValue& value, Movement& movement) {
-  if (!value.exists()) return true;
-  if (!value.is(JsonType::Array)) return false;
-  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
-    if (movement.pointCount >= movement.points.size()) return false;
-    PanTilt& point = movement.points[movement.pointCount];
-    if (!readPair(v, point.pan, point.tilt)) return false;
-    ++movement.pointCount;
-  }
-  return true;
-}
-
-bool readMovement(const JsonValue& value, Movement& movement) {
-  if (!hasOnlyMembers(value, {"shape", "center", "radius", "rotation", "seed", "hold", "points",
-                              "cyclesPerSecond", "beatsPerCycle"})) {
-    return false;
-  }
-  movement = Movement();
-  uint32_t seed = 0;
-  if (!readShape(value["shape"], movement.shape) || !readPoints(value["points"], movement) ||
-      (value["rotation"].exists() && !readOffset(value["rotation"], movement.rotation)) ||
-      (value["hold"].exists() && !readFraction(value["hold"], movement.hold)) ||
-      (value["seed"].exists() && !readWhole(value["seed"], 0, 65535, seed))) {
-    return false;
-  }
-  movement.seed = static_cast<uint16_t>(seed);
-  return movement.isValid() &&
-         readPair(value["center"], movement.center.pan, movement.center.tilt) &&
-         readPair(value["radius"], movement.panRadius, movement.tiltRadius) &&
-         readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond, kMaxCyclesPerSecond,
-                   movement.cyclesPerSecond) &&
-         readBeats(value["beatsPerCycle"], kMaxBeatsPerCycle, movement.beatsPerCycle);
-}
-
 // Finds the value whose name is the text.
 template <typename T>
 bool readNamed(const JsonValue& value, size_t count, std::string_view (*nameOf)(T), T& result) {
@@ -207,9 +143,72 @@ bool readNamed(const JsonValue& value, size_t count, std::string_view (*nameOf)(
   return false;
 }
 
+template <typename Effect>
+bool readCommon(const JsonValue& value, Effect& effect) {
+  return value["followsTempo"].get(effect.followsTempo) &&
+         readNamed(value["spread"], kSpreadCount, spreadName, effect.spread);
+}
+
+template <typename Effect>
+void writeCommon(JsonWriter& json, const Effect& effect) {
+  json.member("followsTempo", effect.followsTempo).member("spread", spreadName(effect.spread));
+}
+
+bool readGradient(const JsonValue& value, ColorGradient& gradient) {
+  if (!hasOnlyMembers(value, {"colors", "cyclesPerSecond", "beatsPerColor", "followsTempo",
+                              "spread"})) return false;
+  const JsonValue colors = value["colors"];
+  if (!colors.is(JsonType::Array)) return false;
+  gradient = ColorGradient();
+  for (JsonValue color = colors.first(); color.exists(); color = color.next()) {
+    if (gradient.colorCount >= kMaxGradientColors) return false;
+    if (!readColor(color, gradient.colors[gradient.colorCount])) return false;
+    ++gradient.colorCount;
+  }
+  return gradient.colorCount > 0 && readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond,
+                                              kMaxCyclesPerSecond, gradient.cyclesPerSecond) &&
+         readBeats(value["beatsPerColor"], kMaxBeats, gradient.beatsPerColor) &&
+         readCommon(value, gradient);
+}
+
+bool readPoints(const JsonValue& value, Movement& movement) {
+  if (!value.is(JsonType::Array)) return false;
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    if (movement.pointCount >= movement.points.size()) return false;
+    PanTilt& point = movement.points[movement.pointCount];
+    if (!readPair(v, point.pan, point.tilt)) return false;
+    ++movement.pointCount;
+  }
+  return true;
+}
+
+bool readMovement(const JsonValue& value, Movement& movement) {
+  if (!hasOnlyMembers(value, {"shape", "center", "radius", "rotation", "seed", "hold", "points",
+                              "cyclesPerSecond", "beatsPerCycle", "followsTempo", "spread"})) {
+    return false;
+  }
+  movement = Movement();
+  uint32_t seed = 0;
+  if (!readNamed(value["shape"], kMovementShapeCount, movementShapeName, movement.shape) ||
+      !readPoints(value["points"], movement) ||
+      !readOffset(value["rotation"], movement.rotation) ||
+      !readFraction(value["hold"], movement.hold) ||
+      !readWhole(value["seed"], 0, 65535, seed)) {
+    return false;
+  }
+  movement.seed = static_cast<uint16_t>(seed);
+  return movement.isValid() &&
+         readPair(value["center"], movement.center.pan, movement.center.tilt) &&
+         readPair(value["radius"], movement.panRadius, movement.tiltRadius) &&
+         readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond, kMaxCyclesPerSecond,
+                   movement.cyclesPerSecond) &&
+         readBeats(value["beatsPerCycle"], kMaxBeatsPerCycle, movement.beatsPerCycle) &&
+         readCommon(value, movement);
+}
+
 bool readDimmer(const JsonValue& value, DimmerEffect& dimmer) {
   if (!hasOnlyMembers(value, {"shape", "low", "high", "hold", "fade", "pattern", "width",
-                              "cyclesPerSecond", "beatsPerCycle"})) {
+                              "cyclesPerSecond", "beatsPerCycle", "followsTempo", "spread"})) {
     return false;
   }
   dimmer = DimmerEffect();
@@ -225,6 +224,7 @@ bool readDimmer(const JsonValue& value, DimmerEffect& dimmer) {
   return readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond, kMaxCyclesPerSecond,
                    dimmer.cyclesPerSecond) &&
          readBeats(value["beatsPerCycle"], kMaxBeatsPerCycle, dimmer.beatsPerCycle) &&
+         readCommon(value, dimmer) &&
          dimmer.isValid();
 }
 
@@ -250,7 +250,7 @@ bool readBase(const JsonValue& value, FixtureState& state) {
 // Reads the index of an effect or null.
 bool readEffect(const JsonValue& value, uint8_t count, int8_t& result) {
   if (value.is(JsonType::Null)) {
-    result = FixtureAssignment::kNone;
+    result = SceneTarget::kNone;
     return true;
   }
   uint32_t index = 0;
@@ -259,31 +259,57 @@ bool readEffect(const JsonValue& value, uint8_t count, int8_t& result) {
   return true;
 }
 
-// Both members are missing in scenes from older versions.
-bool readDimmerChoice(const JsonValue& value, uint8_t count, FixtureAssignment& assignment) {
-  assignment.dimmer = FixtureAssignment::kNone;
-  assignment.dimmerOffset = 0;
-  const JsonValue dimmer = value["dimmer"];
-  const JsonValue offset = value["dimmerOffset"];
-  return (!dimmer.exists() || readEffect(dimmer, count, assignment.dimmer)) &&
-         (!offset.exists() || readOffset(offset, assignment.dimmerOffset));
+// Everything but the id.
+bool readTarget(const JsonValue& value, const Scene& scene, SceneTarget& target) {
+  return hasOnlyMembers(value, {"group", "fixture", "base", "gradient", "gradientOffset", "movement",
+                                "movementOffset", "dimmer", "dimmerOffset"}) &&
+         readBase(value["base"], target.base) &&
+         readEffect(value["gradient"], scene.gradientCount, target.gradient) &&
+         readOffset(value["gradientOffset"], target.gradientOffset) &&
+         readEffect(value["movement"], scene.movementCount, target.movement) &&
+         readOffset(value["movementOffset"], target.movementOffset) &&
+         readEffect(value["dimmer"], scene.dimmerCount, target.dimmer) &&
+         readOffset(value["dimmerOffset"], target.dimmerOffset);
 }
 
-bool readAssignment(const JsonValue& value, const Scene& scene, FixtureAssignment& assignment) {
-  return hasOnlyMembers(value, {"id", "base", "gradient", "gradientOffset", "movement",
-                                "movementOffset", "dimmer", "dimmerOffset"}) &&
-         readBase(value["base"], assignment.base) &&
-         readEffect(value["gradient"], scene.gradientCount, assignment.gradient) &&
-         readOffset(value["gradientOffset"], assignment.gradientOffset) &&
-         readEffect(value["movement"], scene.movementCount, assignment.movement) &&
-         readOffset(value["movementOffset"], assignment.movementOffset) &&
-         readDimmerChoice(value, scene.dimmerCount, assignment);
+bool readParts(const JsonValue& value, Scene& scene) {
+  if (!value.is(JsonType::Array)) return false;
+  scene.parts.fill(false);
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    ScenePart part = ScenePart::Color;
+    if (!readScenePart(v, part) || scene.controls(part)) return false;
+    scene.control(part);
+  }
+  return true;
+}
+
+bool readTargets(const JsonValue& value, const Show& show, bool skipUnknown, Scene& scene,
+                 JsonProblem& problem) {
+  if (!value.is(JsonType::Array)) return fail(problem, "targets");
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    if (scene.targetCount >= scene.targets.size()) return fail(problem, "targets");
+    SceneTarget& target = scene.targets[scene.targetCount];
+    target.isGroup = v["group"].exists();
+    const bool isFixture = v["fixture"].exists();
+    if (target.isGroup == isFixture || !readTarget(v, scene, target) ||
+        !v[target.isGroup ? "group" : "fixture"].get(target.id)) {
+      return fail(problem, "targets");
+    }
+    const size_t index =
+        target.isGroup ? show.findGroup(target.id) : show.findFixture(target.id);
+    if (index == Show::kNotFound) {
+      if (skipUnknown) continue;
+      return fail(problem, "targets", target.isGroup ? "unknown_group" : "unknown_fixture");
+    }
+    ++scene.targetCount;
+  }
+  return true;
 }
 
 void writeEffect(JsonWriter& json, std::string_view name, std::string_view offsetName, int8_t index,
                  uint32_t offset) {
   json.key(name);
-  if (index == FixtureAssignment::kNone) {
+  if (index == SceneTarget::kNone) {
     json.null();
   } else {
     json.value(static_cast<uint32_t>(index));
@@ -292,6 +318,38 @@ void writeEffect(JsonWriter& json, std::string_view name, std::string_view offse
 }
 
 }  // namespace
+
+bool readScenePart(const JsonValue& value, ScenePart& part) {
+  return readNamed(value, kScenePartCount, scenePartName, part);
+}
+
+std::string_view scenePartName(ScenePart part) {
+  switch (part) {
+    case ScenePart::Color:
+      return "color";
+    case ScenePart::Brightness:
+      return "brightness";
+    case ScenePart::Movement:
+      return "movement";
+  }
+  return {};
+}
+
+std::string_view spreadName(Spread spread) {
+  switch (spread) {
+    case Spread::Same:
+      return "same";
+    case Spread::Row:
+      return "row";
+    case Spread::Center:
+      return "center";
+    case Spread::Alternate:
+      return "alternate";
+    case Spread::Random:
+      return "random";
+  }
+  return {};
+}
 
 std::string_view movementShapeName(MovementShape shape) {
   switch (shape) {
@@ -441,15 +499,22 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
 
 // --- Scenes ---
 
-void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const Scene& scene) {
+void writeParts(JsonWriter& json, const Scene& scene) {
+  json.key("parts").beginArray();
+  for (size_t i = 0; i < kScenePartCount; ++i) {
+    const auto part = static_cast<ScenePart>(i);
+    if (scene.controls(part)) json.value(scenePartName(part));
+  }
+  json.endArray();
+}
+
+void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
   json.beginObject()
       .member("id", info.id)
       .member("revision", info.revision)
-      .member("name", scene.name.view())
-      .member("fadeMs", scene.fadeMs)
-      .member("fadeBeats", uint32_t{scene.fadeBeats})
-      .member("followsTempo", scene.followsTempo)
-      .member("changesOnBeats", scene.changesOnBeats);
+      .member("name", scene.name.view());
+  writeParts(json, scene);
+  json.member("fadeMs", scene.fadeMs).member("fadeBeats", uint32_t{scene.fadeBeats});
 
   json.key("gradients").beginArray();
   for (size_t i = 0; i < scene.gradientCount; ++i) {
@@ -458,8 +523,9 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
     for (size_t k = 0; k < gradient.colorCount; ++k) writeColor(json, gradient.colors[k]);
     json.endArray()
         .member("cyclesPerSecond", gradient.cyclesPerSecond)
-        .member("beatsPerColor", uint32_t{gradient.beatsPerColor})
-        .endObject();
+        .member("beatsPerColor", uint32_t{gradient.beatsPerColor});
+    writeCommon(json, gradient);
+    json.endObject();
   }
   json.endArray().key("movements").beginArray();
   for (size_t i = 0; i < scene.movementCount; ++i) {
@@ -477,8 +543,9 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
     }
     json.endArray()
         .member("cyclesPerSecond", movement.cyclesPerSecond)
-        .member("beatsPerCycle", uint32_t{movement.beatsPerCycle})
-        .endObject();
+        .member("beatsPerCycle", uint32_t{movement.beatsPerCycle});
+    writeCommon(json, movement);
+    json.endObject();
   }
 
   json.endArray().key("dimmers").beginArray();
@@ -493,19 +560,20 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
         .member("pattern", chasePatternName(dimmer.pattern))
         .member("width", uint32_t{dimmer.width})
         .member("cyclesPerSecond", dimmer.cyclesPerSecond)
-        .member("beatsPerCycle", uint32_t{dimmer.beatsPerCycle})
-        .endObject();
+        .member("beatsPerCycle", uint32_t{dimmer.beatsPerCycle});
+    writeCommon(json, dimmer);
+    json.endObject();
   }
 
-  json.endArray().key("fixtures").beginArray();
+  json.endArray().key("targets").beginArray();
   const FixtureState defaults;
-  for (size_t i = 0; i < scene.assignmentCount; ++i) {
-    const FixtureAssignment& assignment = scene.assignments[i];
-    json.beginObject().member("id", show.fixtures[assignment.fixture].id);
+  for (size_t i = 0; i < scene.targetCount; ++i) {
+    const SceneTarget& target = scene.targets[i];
+    json.beginObject().member(target.isGroup ? "group" : "fixture", target.id);
     json.key("base").beginObject();
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
-      const uint16_t value = assignment.base.get(capability);
+      const uint16_t value = target.base.get(capability);
       if (value == defaults.get(capability)) continue;
       if (isDiscrete(capability)) {
         json.member(capabilityName(capability), uint32_t{value});
@@ -514,27 +582,24 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
       }
     }
     json.endObject();
-    writeEffect(json, "gradient", "gradientOffset", assignment.gradient, assignment.gradientOffset);
-    writeEffect(json, "movement", "movementOffset", assignment.movement, assignment.movementOffset);
-    writeEffect(json, "dimmer", "dimmerOffset", assignment.dimmer, assignment.dimmerOffset);
+    writeEffect(json, "gradient", "gradientOffset", target.gradient, target.gradientOffset);
+    writeEffect(json, "movement", "movementOffset", target.movement, target.movementOffset);
+    writeEffect(json, "dimmer", "dimmerOffset", target.dimmer, target.dimmerOffset);
     json.endObject();
   }
   json.endArray().endObject();
 }
 
-bool readScene(const JsonValue& value, const Show& show, bool skipUnknownFixtures, Scene& scene,
+bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene& scene,
                JsonProblem& problem) {
-  if (!hasOnlyMembers(value, {"id", "revision", "name", "fadeMs", "fadeBeats", "followsTempo",
-                              "changesOnBeats", "gradients", "movements", "dimmers",
-                              "fixtures"})) {
+  if (!hasOnlyMembers(value, {"id", "revision", "name", "parts", "fadeMs", "fadeBeats", "gradients",
+                              "movements", "dimmers", "targets"})) {
     return fail(problem, {}, "unknown_field");
   }
-  scene.assignmentCount = scene.gradientCount = scene.movementCount = scene.dimmerCount = 0;
+  scene.targetCount = scene.gradientCount = scene.movementCount = scene.dimmerCount = 0;
   if (!readName(value["name"], scene.name)) return fail(problem, "name");
   if (!readWhole(value["fadeMs"], 0, kMaxFadeMs, scene.fadeMs)) return fail(problem, "fadeMs");
   if (!readBeats(value["fadeBeats"], kMaxBeats, scene.fadeBeats)) return fail(problem, "fadeBeats");
-  if (!value["followsTempo"].get(scene.followsTempo)) return fail(problem, "followsTempo");
-  if (!value["changesOnBeats"].get(scene.changesOnBeats)) return fail(problem, "changesOnBeats");
 
   const JsonValue gradients = value["gradients"];
   if (!gradients.is(JsonType::Array)) return fail(problem, "gradients");
@@ -554,8 +619,8 @@ bool readScene(const JsonValue& value, const Show& show, bool skipUnknownFixture
     }
     ++scene.movementCount;
   }
-  const JsonValue dimmers = value["dimmers"];  // missing in scenes from older versions
-  if (dimmers.exists() && !dimmers.is(JsonType::Array)) return fail(problem, "dimmers");
+  const JsonValue dimmers = value["dimmers"];
+  if (!dimmers.is(JsonType::Array)) return fail(problem, "dimmers");
   for (JsonValue v = dimmers.first(); v.exists(); v = v.next()) {
     if (scene.dimmerCount >= scene.dimmers.size() ||
         !readDimmer(v, scene.dimmers[scene.dimmerCount])) {
@@ -564,22 +629,19 @@ bool readScene(const JsonValue& value, const Show& show, bool skipUnknownFixture
     ++scene.dimmerCount;
   }
 
-  const JsonValue fixtures = value["fixtures"];
-  if (!fixtures.is(JsonType::Array)) return fail(problem, "fixtures");
-  for (JsonValue v = fixtures.first(); v.exists(); v = v.next()) {
-    if (scene.assignmentCount >= scene.assignments.size()) return fail(problem, "fixtures");
-    FixtureAssignment& assignment = scene.assignments[scene.assignmentCount];
-    uint32_t id = 0;
-    if (!readAssignment(v, scene, assignment) || !v["id"].get(id)) return fail(problem, "fixtures");
-    const size_t fixture = show.findFixture(id);
-    if (fixture == Show::kNotFound) {
-      if (skipUnknownFixtures) continue;
-      return fail(problem, "fixtures", "unknown_fixture");
+  if (!readParts(value["parts"], scene)) return fail(problem, "parts");
+  return readTargets(value["targets"], show, skipUnknown, scene, problem) &&
+         (scene.isValid() || fail(problem, "targets"));
+}
+
+void writeLayers(JsonWriter& json, const LayerTable::Row& row) {
+  for (const uint32_t scene : row) {
+    if (scene == LayerTable::kNone) {
+      json.null();
+    } else {
+      json.value(scene == LayerTable::kOff ? 0U : scene);
     }
-    assignment.fixture = static_cast<uint8_t>(fixture);
-    ++scene.assignmentCount;
   }
-  return scene.isValid(show.patch.size()) || fail(problem, "fixtures");
 }
 
 // --- Groups ---
@@ -596,7 +658,7 @@ void writeGroup(JsonWriter& json, const Show& show, const GroupInfo& info,
   json.endArray().endObject();
 }
 
-bool readGroup(const JsonValue& value, const Show& show, bool skipUnknownFixtures,
+bool readGroup(const JsonValue& value, const Show& show, bool skipUnknown,
                FixtureGroup& group, JsonProblem& problem) {
   if (!hasOnlyMembers(value, {"id", "revision", "name", "fixtures"})) {
     return fail(problem, {}, "unknown_field");
@@ -610,7 +672,7 @@ bool readGroup(const JsonValue& value, const Show& show, bool skipUnknownFixture
     if (!v.get(id)) return fail(problem, "fixtures");
     const size_t fixture = show.findFixture(id);
     if (fixture == Show::kNotFound) {
-      if (skipUnknownFixtures) continue;
+      if (skipUnknown) continue;
       return fail(problem, "fixtures", "unknown_fixture");
     }
     if (!group.add(fixture)) return fail(problem, "fixtures");
@@ -631,27 +693,17 @@ void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revisi
       .member("minConfidence", config.tempoSpeed.minConfidence)
       .member("smoothingMs", config.tempoSpeed.smoothingMs)
       .endObject();
-  json.key("beatScene")
-      .beginObject()
-      .member("enabled", config.beatScene.enabled)
-      .member("beats", config.beatScene.beats)
-      .member("minDurationMs", config.beatScene.minDurationMs)
-      .endObject()
-      .endObject();
+  json.endObject();
 }
 
 bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& problem) {
   const JsonValue tempo = value["tempoSpeed"];
-  const JsonValue beats = value["beatScene"];
-  if (!hasOnlyMembers(value, {"revision", "maxFlashHz", "tempoSpeed", "beatScene"})) {
+  if (!hasOnlyMembers(value, {"revision", "maxFlashHz", "tempoSpeed"})) {
     return fail(problem, {}, "unknown_field");
   }
   if (!hasOnlyMembers(tempo, {"enabled", "referenceBpm", "minFactor", "maxFactor", "minConfidence",
                               "smoothingMs"})) {
     return fail(problem, "tempoSpeed");
-  }
-  if (!hasOnlyMembers(beats, {"enabled", "beats", "minDurationMs"})) {
-    return fail(problem, "beatScene");
   }
   if (!readFloat(value["maxFlashHz"], 0.5F, 3.0F, config.maxFlashHz)) {
     return fail(problem, "maxFlashHz");
@@ -672,12 +724,6 @@ bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& pro
   }
   if (!readWhole(tempo["smoothingMs"], 200, 10000, speed.smoothingMs)) {
     return fail(problem, "smoothingMs");
-  }
-  BeatSceneConfig& scenes = config.beatScene;
-  if (!beats["enabled"].get(scenes.enabled)) return fail(problem, "beatScene");
-  if (!readWhole(beats["beats"], 1, 256, scenes.beats)) return fail(problem, "beats");
-  if (!readWhole(beats["minDurationMs"], kMinSceneDurationMs, 600000, scenes.minDurationMs)) {
-    return fail(problem, "minDurationMs");
   }
   return true;
 }
