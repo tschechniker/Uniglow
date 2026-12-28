@@ -12,8 +12,10 @@
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "platform/esp32/access_point.h"
+#include "platform/esp32/dmx_output.h"
 #include "platform/esp32/esp_clock.h"
 #include "platform/esp32/nvs_storage.h"
+#include "platform/esp32/selftest/dmx_selftest.h"
 #include "platform/sockets/dns_responder.h"
 #include "platform/sockets/web_files.h"
 #include "platform/sockets/web_server.h"
@@ -56,6 +58,15 @@ uniglow::Controller& controller() {
   EXT_RAM_BSS_ATTR static uniglow::Controller instance;
   return instance;
 }
+
+#ifdef UNIGLOW_DMX_SELFTEST
+uniglow::EspDmxOutput dmxOutput;
+
+void testTask(void*) {
+  if (!dmxOutput.start(xTaskGetCurrentTaskHandle())) ESP_LOGE(kTag, "No DMX output");
+  uniglow::selftest::sendTestImages(dmxOutput, UINT32_MAX);
+}
+#endif
 
 // There is no DMX output yet, so the frames are only shown in the browser.
 void renderTask(void*) {
@@ -142,7 +153,15 @@ bool openRadioSettings() {
 
 // Becomes the server task, which saves a stack.
 extern "C" void app_main() {
+  uniglow::EspDmxOutput::holdLine();
   ESP_LOGI(kTag, "Uniglow %s", uniglow::version());
+#ifdef UNIGLOW_DMX_SELFTEST
+  if (uniglow::selftest::start(dmxOutput)) {
+    xTaskCreatePinnedToCore(testTask, "test", kRenderStackBytes, nullptr, kRenderPriority, nullptr,
+                            kRenderCore);
+  }
+  return;
+#endif
   loadShow();
   // The light must not depend on anything that follows.
   if (xTaskCreatePinnedToCore(renderTask, "render", kRenderStackBytes, nullptr, kRenderPriority,
