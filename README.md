@@ -4,7 +4,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 
-> **Early development:** the lighting core works and is tested, but **Uniglow cannot control real lights yet**. Music and DMX output are simulated.
+> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. Music is still simulated, and so is the DMX output on Linux.
 
 ## Status
 
@@ -16,7 +16,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Scenes with crossfade | works |
 | Colors, movements and fades in time with the beat | works, with simulated music |
 | Reactions: speed follows the tempo, scene changes after a number of beats | works, with simulated music |
-| DMX output over RS485 | planned |
+| DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
 | Analysis of a line input | planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
@@ -58,7 +58,7 @@ Your show is kept, see [What the ESP32 saves](#what-the-esp32-saves).
 
 **Arduino Nano ESP32:** before the first installation, connect the pins `B1` and `GND`, press the reset button and remove the connection. The board is then ready for esptool. Press reset again after writing. Erase the flash once with `esptool --chip esp32s3 erase-flash` before you write the image: Uniglow never overwrites data that it does not know, and Arduino may have left some. Uniglow replaces the bootloader of Arduino. To use Arduino sketches again, follow [Arduino's instructions](https://support.arduino.cc/hc/en-us/articles/9810414060188-Reset-the-Arduino-bootloader-on-the-Nano-ESP32).
 
-Not tested yet: Android, three browsers at the same time and running for a long time.
+Not tested yet: a real light, Android, three browsers at the same time and running for a long time.
 
 ### Connect to the ESP32
 
@@ -71,6 +71,45 @@ The ESP32 opens its own Wi-Fi network. It never joins another one, so you need n
 Up to four devices can connect, and three browsers can show live data at the same time.
 
 > **Known password:** it is public, the same for all devices, and cannot be changed yet. Everyone within range can control the light.
+
+### Connect lights
+
+You need a module with a MAX485 and an XLR socket. Uniglow only sends, so DE and RE are always high.
+
+| MAX485 | ESP32-S3-DevKitC-1 | Arduino Nano ESP32 | LOLIN S3 |
+|---|---|---|---|
+| VCC, DE and RE | `5V` | `VBUS`, only if powered over USB | the 5 V pin, check the label |
+| GND | `GND` | `GND` | `GND` |
+| DI | GPIO21 | `D10` (GPIO21) | GPIO17 |
+| RO | not connected | not connected | not connected |
+
+> **Never connect RO:** it carries 5 V and can damage the ESP32.
+
+**Measure before you connect DI.** Without power, measure the resistance between DI and VCC on the module:
+
+| Result | Add |
+|---|---|
+| about 10 kΩ | 20 kΩ between DI and GND. Otherwise up to 5 V reach the ESP32 while it starts, and it tolerates about 3.6 V. |
+| no connection | 10 kΩ between DI and 3.3 V |
+
+In both cases, the line stays idle while the ESP32 starts or restarts, and the lights receive no random data.
+
+| XLR socket, 3 or 5 pins | MAX485 |
+|---|---|
+| 1 | GND |
+| 2 (data -) | B |
+| 3 (data +) | A |
+
+- **Terminator:** the last light needs 120 Ω between pins 2 and 3, for example a DMX terminator plug.
+- **No reaction or flickering:** some modules label A and B the other way round. Swap them.
+
+> **No galvanic isolation:** a fault in a light or a different ground potential can damage the ESP32 and a computer connected to it. Use an isolated RS485 module if you are not sure about your installation.
+
+The DMX monitor in the web interface shows whether the output works. If it fails, every view says so.
+
+Uniglow sends all 512 channels 40 times per second, with a break of at least 200 µs and a mark after break of at least 100 µs. If a frame is not ready in time, the last one is repeated.
+
+GPIO4 to GPIO7 are reserved for an audio converter on all boards.
 
 ### What the ESP32 saves
 
@@ -144,7 +183,15 @@ pio run -e esp32s3_n16r8
 pio run -e esp32s3_n16r8 -t upload -t monitor
 ```
 
-The large buffers are in PSRAM. This keeps the internal memory free for Wi-Fi and, later, DMX output and audio. The program runs from PSRAM as well, so that the light continues while the flash is written. Every ten seconds, it logs the free memory, the longest time and the longest delay of a frame, and the number of late frames.
+The large buffers are in PSRAM. This keeps the internal memory free for Wi-Fi, DMX output and, later, audio. The program runs from PSRAM as well, so that the light continues while the flash is written. Every ten seconds, it logs the free memory, the longest time and the longest delay of a frame, and the number of late frames. It also logs how many DMX frames were sent, repeated and late.
+
+The DMX self-test reads the signal back on the board, without a cable or a light. It checks the start code, length and content of every frame and measures the timing. It only exists for the ESP32-S3-DevKitC-1:
+
+```sh
+pio run -e esp32s3_n16r8_selftest -t upload -t monitor
+```
+
+Every ten seconds, it logs `PASS` or `FAIL`. Disconnect the lights before, because it sends test images for ten seconds. Then install the normal firmware again.
 
 After changes to `sdkconfig.defaults`, delete the files `sdkconfig.<board>` before the next build.
 

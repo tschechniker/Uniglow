@@ -20,6 +20,10 @@ CONFIG_SPIRAM_MEMTEST=n
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_NVS_ALLOCATE_CACHE_IN_SPIRAM=y
 
+# The DMX signal continues even if the cache has to be switched off.
+CONFIG_GPTIMER_ISR_CACHE_SAFE=y
+CONFIG_GPTIMER_CTRL_FUNC_IN_IRAM=y
+
 # Wi-Fi uses the internal memory. A web interface does not need the speed that
 # more memory would give.
 CONFIG_ESP_WIFI_IRAM_OPT=n

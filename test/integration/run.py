@@ -201,6 +201,7 @@ class ApiTest(ServerTest):
         self.assertEqual(scenes[1]["id"], state["scene"])
         self.assertEqual(state, self.api("GET", "/api/state"))
         self.assertTrue(state["savesShow"])
+        self.assertEqual("simulated", state["dmx"])
 
     def test_rejects_invalid_requests(self):
         before = self.api("GET", "/api/state")

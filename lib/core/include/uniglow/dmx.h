@@ -46,6 +46,12 @@ class Universe {
   std::array<uint8_t, kUniverseSize> channels_{};
 };
 
+enum class DmxState : uint8_t {
+  Simulated,  // no light receives anything
+  Active,
+  Failed,
+};
+
 // Implemented by each platform.
 class DmxOutput {
  public:
@@ -53,6 +59,8 @@ class DmxOutput {
 
   // Sends one frame. Returns false if the frame was dropped.
   virtual bool send(const Universe& universe) = 0;
+
+  virtual DmxState state() const = 0;
 };
 
 }  // namespace uniglow
