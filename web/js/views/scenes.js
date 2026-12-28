@@ -14,6 +14,7 @@ const EXAMPLE_BPM = 120;
 const FADE_BEATS = [1, 2, 4, 8, 16];
 const COLOR_BEATS = [1, 2, 4, 8, 16];
 const CYCLE_BEATS = [1, 2, 4, 8, 16, 32, 64];
+const STEP_BEATS = [1, 2, 4, 8];
 const letter = (index) => String.fromCharCode(65 + index);
 const percentText = (value) => `${formatNumber(value)} %`;
 
@@ -52,6 +53,7 @@ function newScene(app) {
     changesOnBeats: true,
     gradients: [{ colors: ['#ff8400', '#ff1800'], cyclesPerSecond: 0.1, beatsPerColor: 4 }],
     movements: [],
+    dimmers: [],
     fixtures: app.fixtures.map((fixture) => ({
       ...newAssignment(fixture),
       gradient: capabilitiesOf(fixture).includes('red') ? 0 : null,
@@ -67,6 +69,8 @@ function newAssignment(fixture) {
     gradientOffset: 0,
     movement: null,
     movementOffset: 0,
+    dimmer: null,
+    dimmerOffset: 0,
   };
 }
 
@@ -88,7 +92,8 @@ function beatSelect(label, choices, value, freeText, onChange) {
   return field(label, select([[0, freeText], ...options], value, (text) => onChange(Number(text))));
 }
 
-// Tempo and direction of an effect. beats describes how it follows the music.
+// Tempo and direction of an effect. beats describes how it follows the music and
+// what the speed counts, usually whole cycles.
 function speedControls(effect, beats, changed) {
   const size = Math.abs(effect.cyclesPerSecond);
   let speed = size;
@@ -98,7 +103,7 @@ function speedControls(effect, beats, changed) {
     changed();
   };
   const slider = createSlider({
-    label: t('scenes.effectSpeed'),
+    label: t(beats.speedLabel ?? 'scenes.effectSpeed'),
     min: 0,
     max: Math.max(USUAL_MAX_SPEED, Math.ceil(size)),
     step: 0.01,
@@ -137,7 +142,7 @@ export async function createSceneEditor(app, id) {
   const { id: sceneId, revision: loadedRevision, ...scene } = loaded;
   let revision = loadedRevision;
   let saved = isNew ? '' : JSON.stringify(scene);
-  const [gradientLimits, movementLimits] = ['gradient', 'movement'].map(
+  const [gradientLimits, movementLimits, dimmerLimits] = ['gradient', 'movement', 'dimmer'].map(
     (type) => effects.find((effect) => effect.type === type));
 
   const isDirty = () => JSON.stringify(scene) !== saved;
@@ -326,7 +331,77 @@ export async function createSceneEditor(app, id) {
       field(t('scenes.shape'), choice), preview.element, content);
   }
 
+  function dimmerCard(dimmer, index) {
+    const title = t('scenes.dimmerName', { letter: letter(index) });
+    const content = el('div', { className: 'stack' });
+    const part = (name, label) => fractionSlider(t(label), dimmer[name], (value) => {
+      dimmer[name] = value;
+      changed();
+    });
+    const choice = select(dimmerLimits.shapes.map((shape) => [shape, t(`wave.${shape}`)]), dimmer.shape, (shape) => {
+      const wasChase = dimmer.shape === 'chase';
+      dimmer.shape = shape;
+      if (wasChase !== (shape === 'chase')) {
+        // The beats now count for one step or for a whole cycle.
+        if (dimmer.beatsPerCycle > 0) dimmer.beatsPerCycle = wasChase ? 4 : 1;
+        renderFixtures(); // the place in a chase replaces the shift
+      }
+      render();
+      changed();
+    });
+
+    function shapeControls() {
+      if (dimmer.shape === 'chase') {
+        const width = createSlider({
+          label: t(dimmer.pattern === 'center' ? 'scenes.widthPerSide' : 'scenes.width'),
+          min: 1,
+          max: Math.max(2, app.fixtures.length, dimmer.width),
+          format: formatNumber,
+          onInput: (value) => { dimmer.width = value; changed(); },
+        });
+        width.set(dimmer.width);
+        const pattern = select(dimmerLimits.patterns.map((name) => [name, t(`pattern.${name}`)]), dimmer.pattern, (name) => {
+          dimmer.pattern = name;
+          render('pattern');
+          changed();
+        });
+        pattern.dataset.key = 'pattern';
+        return [el('small', {}, t('scenes.chaseHint')), field(t('scenes.pattern'), pattern),
+          el('div', { className: 'columns' }, width.element, part('fade', 'scenes.softness'))];
+      }
+      if (dimmer.shape !== 'pulse') return [];
+      const hold = createSlider({
+        label: t('scenes.pulseHold'),
+        min: 5,
+        max: dimmerLimits.hold[1] * 100,
+        step: 5,
+        format: percentText,
+        onInput: (percent) => { dimmer.hold = percent / 100; changed(); },
+      });
+      hold.set(Math.round(dimmer.hold * 100));
+      return [el('div', { className: 'columns' }, hold.element, part('fade', 'scenes.softness'))];
+    }
+
+    // After a change, the focus returns to the control that caused it.
+    function render(focusKey) {
+      const isChase = dimmer.shape === 'chase';
+      content.replaceChildren(...shapeControls(),
+        el('div', { className: 'columns' }, part('low', 'scenes.darkest'), part('high', 'scenes.brightest')),
+        ...speedControls(dimmer, {
+          key: 'beatsPerCycle',
+          label: isChase ? 'scenes.beatsPerStep' : 'scenes.beatsPerWave',
+          speedLabel: isChase ? 'scenes.stepSpeed' : 'scenes.effectSpeed',
+          choices: isChase ? STEP_BEATS : CYCLE_BEATS,
+        }, changed));
+      if (focusKey) content.querySelector(`[data-key="${focusKey}"]`)?.focus();
+    }
+    render();
+    return effectCard(title, () => removeEffect('dimmers', 'dimmer', index),
+      field(t('scenes.shape'), choice), content);
+  }
+
   const gradients = el('section', { className: 'panel' });
+  const dimmers = el('section', { className: 'panel' });
   const movements = el('section', { className: 'panel' });
 
   function renderEffects() {
@@ -344,6 +419,18 @@ export async function createSceneEditor(app, id) {
     gradients.replaceChildren(...section(t('scenes.gradients'), 'gradients', gradientCard,
       gradientLimits, () => ({ colors: ['#ffffff', '#0020ff'], cyclesPerSecond: 0.1, beatsPerColor: 4 })),
     el('small', {}, t('scenes.flashHint')));
+    dimmers.replaceChildren(...section(t('scenes.dimmers'), 'dimmers', dimmerCard,
+      dimmerLimits, () => ({
+        shape: 'sine',
+        low: 0,
+        high: 1,
+        hold: 0.5,
+        fade: 0.2,
+        pattern: 'forward',
+        width: 1,
+        cyclesPerSecond: 0.5,
+        beatsPerCycle: 4,
+      })), el('small', {}, t('scenes.dimmerHint')));
     movements.replaceChildren(...section(t('scenes.movements'), 'movements', movementCard,
       movementLimits, () => ({
         shape: 'circle',
@@ -404,7 +491,7 @@ export async function createSceneEditor(app, id) {
     return controls;
   }
 
-  function effectControls(assignment, key, list, noneText, nameKey) {
+  function effectControls(assignment, key, list, noneText, nameKey, hasOffset = () => true) {
     if (scene[list].length === 0) return [];
     const options = [['', t(noneText)], ...scene[list].map((_, i) => [i, t(nameKey, { letter: letter(i) })])];
     const controls = [field(t(`scenes.${key}Choice`), select(options, assignment[key] ?? '', (value) => {
@@ -413,7 +500,7 @@ export async function createSceneEditor(app, id) {
       changed();
     }))];
     controls[0].dataset.key = key;
-    if (assignment[key] !== null) {
+    if (assignment[key] !== null && hasOffset(scene[list][assignment[key]])) {
       controls.push(fractionSlider(t(`scenes.${key}Offset`), assignment[`${key}Offset`], (value) => {
         assignment[`${key}Offset`] = value;
         changed();
@@ -436,6 +523,10 @@ export async function createSceneEditor(app, id) {
     if (assignment) {
       if (['red', 'green', 'blue'].some((name) => capabilities.includes(name))) {
         content.push(...effectControls(assignment, 'gradient', 'gradients', 'scenes.noGradient', 'scenes.gradientName'));
+      }
+      if (hasLight(capabilities)) {
+        content.push(...effectControls(assignment, 'dimmer', 'dimmers', 'scenes.noDimmer', 'scenes.dimmerName',
+          (effect) => effect.shape !== 'chase'));
       }
       if (['pan', 'tilt'].some((name) => capabilities.includes(name))) {
         content.push(...effectControls(assignment, 'movement', 'movements', 'scenes.noMovement', 'scenes.movementName'));
@@ -534,6 +625,7 @@ export async function createSceneEditor(app, id) {
         changed();
       })),
     gradients,
+    dimmers,
     movements,
     el('section', { className: 'panel' },
       el('h3', {}, t('nav.fixtures')),
