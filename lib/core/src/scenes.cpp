@@ -92,8 +92,19 @@ void ScenePlayer::replace(const Scene& scene, const BeatTime& time) {
 void ScenePlayer::prepare() {
   gradientShares_.fill(false);
   dimmerShares_.fill(false);
+  dimmerPositions_.fill(0);
+  dimmerFixtures_.fill(0);
   for (size_t i = 0; i < scene_.assignmentCount; ++i) {
     const FixtureAssignment& assignment = scene_.assignments[i];
+    if (assignment.dimmer != FixtureAssignment::kNone) {
+      ++dimmerFixtures_[static_cast<size_t>(assignment.dimmer)];
+      for (size_t k = 0; k < scene_.assignmentCount; ++k) {
+        const FixtureAssignment& other = scene_.assignments[k];
+        if (other.dimmer == assignment.dimmer && other.fixture < assignment.fixture) {
+          ++dimmerPositions_[i];
+        }
+      }
+    }
     if (assignment.gradient == FixtureAssignment::kNone ||
         assignment.dimmer == FixtureAssignment::kNone) {
       continue;
@@ -133,12 +144,13 @@ void ScenePlayer::advance(uint32_t elapsedMs, float speed, float maxFlashHz,
   for (size_t i = 0; i < scene_.dimmerCount; ++i) {
     const DimmerEffect& dimmer = scene_.dimmers[i];
     const float limit = dimmer.maxSpeed(dimmerShares_[i] ? maxFlashHz / 2.0F : maxFlashHz);
+    const uint32_t steps = dimmer.steps(dimmerFixtures_[i]);
     if (dimmer.beatsPerCycle > 0) {
-      dimmerBeats_[i].advance(time, dimmer.beatsPerCycle, 1, limit);
+      dimmerBeats_[i].advance(time, dimmer.beatsPerCycle, steps, limit);
       dimmerPhases_[i] = phaseOf(dimmerBeats_[i], dimmer.cyclesPerSecond);
     } else {
-      dimmerPhases_[i].advance(elapsedMs,
-                               std::clamp(dimmer.cyclesPerSecond * speed, -limit, limit));
+      const float cycles = std::clamp(dimmer.cyclesPerSecond * speed, -limit, limit);
+      dimmerPhases_[i].advance(elapsedMs, cycles / static_cast<float>(steps));
     }
   }
 }
@@ -165,8 +177,11 @@ void ScenePlayer::render(FixtureStates& states) const {
     }
     if (assignment.dimmer != FixtureAssignment::kNone) {
       const auto index = static_cast<size_t>(assignment.dimmer);
-      const uint32_t level = scene_.dimmers[index].sample(
-          dimmerPhases_[index].shifted(assignment.dimmerOffset));
+      const DimmerEffect& dimmer = scene_.dimmers[index];
+      const bool isChase = dimmer.shape == DimmerShape::Chase;
+      const uint32_t level = dimmer.sample(
+          dimmerPhases_[index].shifted(isChase ? 0 : assignment.dimmerOffset),
+          dimmerPositions_[i], dimmerFixtures_[index]);
       const uint32_t base = state.get(Capability::Dimmer);
       state.set(Capability::Dimmer, static_cast<uint16_t>(base * level / kFullValue));
     }

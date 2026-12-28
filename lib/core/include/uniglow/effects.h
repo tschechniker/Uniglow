@@ -107,9 +107,21 @@ enum class DimmerShape : uint8_t {
   RampUp,    // gets brighter, then jumps back
   RampDown,  // jumps to the maximum, then gets darker
   Pulse,     // on and off, with soft or hard edges
+  Chase,     // from fixture to fixture
 };
 
-constexpr size_t kDimmerShapeCount = 5;
+constexpr size_t kDimmerShapeCount = 6;
+
+// The order in which a chase lights up its fixtures.
+enum class ChasePattern : uint8_t {
+  Forward,    // from the first to the last one
+  Bounce,     // there and back
+  Center,     // from the center to both ends
+  Alternate,  // every second one, then the others
+  Fill,       // one after the other until all are lit, then dark
+};
+
+constexpr size_t kChasePatternCount = 5;
 
 // Changes the brightness between two levels.
 struct DimmerEffect {
@@ -118,18 +130,30 @@ struct DimmerEffect {
   DimmerShape shape = DimmerShape::Sine;
   uint16_t low = 0;
   uint16_t high = 65535;
+  // With Chase, both speeds are for one step instead of a whole cycle.
   float cyclesPerSecond = 0.5F;
   // Not 0: follows the music, and only the sign of cyclesPerSecond matters.
   uint16_t beatsPerCycle = 0;
 
-  // Only for Pulse.
-  uint16_t hold = 32768;  // share of the cycle until the light goes out again
-  uint16_t fade = 0;      // softness of the edges, 65535 is as soft as possible
+  uint16_t hold = 32768;  // only for Pulse: share of the cycle until the light goes out
+  // Softness of the edges of Pulse and Chase, 65535 is as soft as possible.
+  uint16_t fade = 0;
+
+  // Only for Chase.
+  ChasePattern pattern = ChasePattern::Forward;
+  uint8_t width = 1;  // how many fixtures are lit together, with Center on each side
 
   bool isValid() const;
-  uint16_t sample(Phase phase) const;
 
-  // The highest speed at which nothing flashes more often than maxFlashHz.
+  // position: place of the fixture among the count fixtures with this effect.
+  // Only Chase uses it.
+  uint16_t sample(Phase phase, uint32_t position = 0, uint32_t count = 1) const;
+
+  // The steps of a cycle, 1 for everything but Chase.
+  uint32_t steps(uint32_t count) const;
+
+  // The highest speed at which nothing flashes more often than maxFlashHz. In a
+  // chase, one flash takes two steps: on and off.
   float maxSpeed(float maxFlashHz) const;
 };
 

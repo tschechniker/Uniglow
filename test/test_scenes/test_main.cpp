@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <string>
 
 #include "uniglow/scenes.h"
 
@@ -361,6 +362,84 @@ static void test_color_and_brightness_share_the_flash_limit() {
   TEST_ASSERT_UINT16_WITHIN(1, 32768, dimmerOf(player));
 }
 
+// Which of the fixtures 0 to 3 are lit, for example "X--X".
+static std::string litFixtures(const ScenePlayer& player) {
+  std::string text;
+  for (size_t i = 0; i < 4; ++i) text += dimmerOf(player, i) > 32768 ? 'X' : '-';
+  return text;
+}
+
+static Scene chasingScene() {
+  Scene scene = wavingScene(DimmerShape::Chase, 1.0F);
+  scene.assignmentCount = 4;
+  // The order of the assignments does not matter.
+  for (uint8_t i = 0; i < 4; ++i) {
+    scene.assignments[i] = scene.assignments[0];
+    scene.assignments[i].fixture = static_cast<uint8_t>(3 - i);
+    scene.assignments[i].dimmerOffset = i * 0x30000000U;  // has no effect
+  }
+  return scene;
+}
+
+static void test_chase_follows_the_patch() {
+  Scene scene = chasingScene();
+  ScenePlayer player;
+  player.start(scene);
+  player.advance(500, 1.0F, kFlashHz);  // the middle of the first step
+  for (const char* expected : {"X---", "-X--", "--X-", "---X", "X---"}) {
+    TEST_ASSERT_EQUAL_STRING(expected, litFixtures(player).c_str());
+    player.advance(1000, 1.0F, kFlashHz);
+  }
+  scene.assignments[1].dimmer = FixtureAssignment::kNone;  // fixture 2 is always on
+  player.start(scene);
+  player.advance(500, 1.0F, kFlashHz);
+  for (const char* expected : {"X-X-", "-XX-", "--XX", "X-X-"}) {
+    TEST_ASSERT_EQUAL_STRING(expected, litFixtures(player).c_str());
+    player.advance(1000, 1.0F, kFlashHz);
+  }
+}
+
+static void test_chase_steps_on_beats() {
+  Scene scene = chasingScene();
+  scene.dimmers[0].beatsPerCycle = 2;
+  for (const float direction : {1.0F, -1.0F}) {
+    scene.dimmers[0].cyclesPerSecond = direction;
+    ScenePlayer player;
+    BeatTime time;
+    time.bpm = 120.0F;
+    player.start(scene, time);
+    time.position += BeatTime::kBeat / 2;
+    const bool forward = direction > 0.0F;
+    for (const char* expected : {forward ? "X---" : "---X", forward ? "-X--" : "--X-",
+                                 forward ? "--X-" : "-X--", forward ? "---X" : "X---"}) {
+      for (int beat = 0; beat < 2; ++beat) {
+        player.advance(0, 1.0F, kFlashHz, time);
+        TEST_ASSERT_EQUAL_STRING(expected, litFixtures(player).c_str());
+        time.position += BeatTime::kBeat;
+      }
+    }
+  }
+}
+
+static void test_flash_limit_covers_chases() {
+  for (size_t pattern = 0; pattern < kChasePatternCount; ++pattern) {
+    for (const uint8_t fixtures : {uint8_t{1}, uint8_t{2}, uint8_t{3}, uint8_t{4}}) {
+      for (const bool beats : {false, true}) {
+        Scene scene = chasingScene();
+        scene.assignmentCount = fixtures;
+        for (uint8_t i = 0; i < fixtures; ++i) scene.assignments[i].fixture = i;
+        for (FixtureAssignment& assignment : scene.assignments) {
+          assignment.base.set(Capability::Red, kFullValue);
+        }
+        scene.dimmers[0].pattern = static_cast<ChasePattern>(pattern);
+        scene.dimmers[0].cyclesPerSecond = 5.0F;
+        scene.dimmers[0].beatsPerCycle = beats ? 1 : 0;
+        TEST_ASSERT_LESS_OR_EQUAL_INT(41, flashesIn20Seconds(scene, beats, 2.0F));
+      }
+    }
+  }
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_scene_validation);
@@ -380,5 +459,8 @@ int main() {
   RUN_TEST(test_wave_follows_beats);
   RUN_TEST(test_flash_limit_covers_color_and_brightness_together);
   RUN_TEST(test_color_and_brightness_share_the_flash_limit);
+  RUN_TEST(test_chase_follows_the_patch);
+  RUN_TEST(test_chase_steps_on_beats);
+  RUN_TEST(test_flash_limit_covers_chases);
   return UNITY_END();
 }

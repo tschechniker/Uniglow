@@ -72,7 +72,7 @@ class ScenePlayer {
   const Scene& scene() const { return scene_; }
 
  private:
-  // Finds out which effects act on the same fixture.
+  // Finds out which effects act on the same fixture and the order of chases.
   void prepare();
 
   Scene scene_{};
@@ -86,6 +86,9 @@ class ScenePlayer {
   // half of the flash limit, so that they stay below it together.
   std::array<bool, kMaxSceneEffects> gradientShares_{};
   std::array<bool, kMaxSceneEffects> dimmerShares_{};
+  // The fixtures of a chase follow each other in the order of the patch.
+  std::array<uint8_t, kMaxFixtures> dimmerPositions_{};  // for each assignment
+  std::array<uint8_t, kMaxSceneEffects> dimmerFixtures_{};
 };
 
 // Crossfades between scenes. Continuous values fade, discrete ones switch in

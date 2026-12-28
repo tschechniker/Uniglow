@@ -144,10 +144,52 @@ float waveLevel(const DimmerEffect& effect, Phase phase) {
       if (position < hold + edge) return 1.0F - (position - hold) / edge;
       return 0.0F;
     }
+    case DimmerShape::Chase:
     case DimmerShape::Sine:
       break;
   }
   return 0.5F + 0.5F * std::cos(angleOf(phase.value()));
+}
+
+// Distance from the center: 0 for the one or two fixtures in the middle.
+uint32_t ringOf(uint32_t position, uint32_t count) {
+  const uint32_t half = count / 2;
+  if (position < half) return half - 1 + count % 2 - position;
+  return position - half;
+}
+
+bool isLit(const DimmerEffect& effect, uint32_t step, uint32_t position, uint32_t count) {
+  const uint32_t width = std::max<uint32_t>(effect.width, 1);
+  const uint32_t steps = effect.steps(count);
+  switch (effect.pattern) {
+    case ChasePattern::Bounce: {
+      const uint32_t lit = std::min(width, count);
+      const uint32_t first = step <= count - lit ? step : steps - step;
+      return position >= first && position - first < lit;
+    }
+    case ChasePattern::Center:
+      return (step + steps - ringOf(position, count)) % steps < width;
+    case ChasePattern::Alternate:
+      return position / width % 2 == step;
+    case ChasePattern::Fill:
+      return position < step * width;
+    case ChasePattern::Forward:
+      break;
+  }
+  return (step + steps - position) % steps < width;
+}
+
+// Fades over from the previous step first, so that a step begins on a beat.
+float chaseLevel(const DimmerEffect& effect, Phase phase, uint32_t position, uint32_t count) {
+  if (position >= count) return 0.0F;
+  const uint32_t steps = effect.steps(count);
+  const Step step = stepAt(phase, steps);
+  const float now = isLit(effect, step.index, position, count) ? 1.0F : 0.0F;
+  const float fade = static_cast<float>(effect.fade) / 65535.0F;
+  if (step.fraction >= fade) return now;
+  const uint32_t previous = (step.index + steps - 1) % steps;
+  const float before = isLit(effect, previous, position, count) ? 1.0F : 0.0F;
+  return mix(before, now, step.fraction / fade);
 }
 
 }  // namespace
@@ -210,16 +252,36 @@ PanTilt Movement::sample(Phase phase) const {
 
 bool DimmerEffect::isValid() const {
   return std::isfinite(cyclesPerSecond) && static_cast<size_t>(shape) < kDimmerShapeCount &&
-         hold <= kMaxHold;
+         hold <= kMaxHold && static_cast<size_t>(pattern) < kChasePatternCount && width > 0;
 }
 
-uint16_t DimmerEffect::sample(Phase phase) const {
-  return toValue(
-      mix(static_cast<float>(low), static_cast<float>(high), waveLevel(*this, phase)));
+uint16_t DimmerEffect::sample(Phase phase, uint32_t position, uint32_t count) const {
+  const float level = shape == DimmerShape::Chase ? chaseLevel(*this, phase, position, count)
+                                                  : waveLevel(*this, phase);
+  return toValue(mix(static_cast<float>(low), static_cast<float>(high), level));
+}
+
+uint32_t DimmerEffect::steps(uint32_t count) const {
+  if (shape != DimmerShape::Chase || count == 0) return 1;
+  const uint32_t lit = std::clamp<uint32_t>(width, 1, count);
+  switch (pattern) {
+    case ChasePattern::Bounce:
+      return std::max<uint32_t>(2 * (count - lit), 1);
+    case ChasePattern::Center:
+      return (count + 1) / 2;
+    case ChasePattern::Alternate:
+      return 2;
+    case ChasePattern::Fill:
+      return (count + lit - 1) / lit + 1;  // the first step is dark
+    case ChasePattern::Forward:
+      break;
+  }
+  return count;
 }
 
 float DimmerEffect::maxSpeed(float maxFlashHz) const {
-  return std::isfinite(maxFlashHz) ? std::max(maxFlashHz, 0.0F) : 0.0F;
+  if (!std::isfinite(maxFlashHz) || maxFlashHz <= 0.0F) return 0.0F;
+  return shape == DimmerShape::Chase ? maxFlashHz * 2.0F : maxFlashHz;
 }
 
 }  // namespace uniglow
