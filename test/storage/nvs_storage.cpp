@@ -19,6 +19,7 @@ constexpr size_t kReal = 0x100000;        // as in partitions.csv
 // All limits used up, with names and numbers that need many characters.
 constexpr size_t kLargestScene = 18899;
 constexpr size_t kLargestFixture = 1698;
+constexpr size_t kLargestGroup = 1000;
 
 std::mt19937 generator(1);
 
@@ -225,6 +226,9 @@ void testLargestShowFits() {
   CHECK(storage.write({StorageKind::Live}, randomText(200)));
   for (uint32_t id = 1; id <= kMaxFixtures; ++id) {
     CHECK(storage.write({StorageKind::Fixture, id}, randomText(kLargestFixture)));
+  }
+  for (uint32_t id = 1; id <= kMaxGroups; ++id) {
+    CHECK(storage.write({StorageKind::Group, id}, randomText(kLargestGroup)));
   }
   for (uint32_t i = 0; i < 1000; ++i) {
     const std::string text = randomText(kLargestScene);

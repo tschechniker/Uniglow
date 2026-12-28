@@ -22,6 +22,7 @@ struct Revisions {
   uint32_t any = 1;  // everything, including the live state
   uint32_t scenes = 1;
   uint32_t fixtures = 1;
+  uint32_t groups = 1;
   uint32_t settings = 1;
 };
 
@@ -149,10 +150,12 @@ class Controller {
   // new entry, otherwise the revision must match. The id of the result is
   // returned in id.
   EditResult saveFixture(uint32_t& id, uint32_t revision, const FixtureDraft& draft);
-  EditResult deleteFixture(uint32_t id);  // also removes it from all scenes
+  EditResult deleteFixture(uint32_t id);  // also from scenes and groups
   EditResult saveScene(uint32_t& id, uint32_t revision, const Scene& scene);
   EditResult duplicateScene(uint32_t& id);
   EditResult deleteScene(uint32_t id);
+  EditResult saveGroup(uint32_t& id, uint32_t revision, const FixtureGroup& group);
+  EditResult deleteGroup(uint32_t id);
   EditResult saveSettings(uint32_t revision, const EngineConfig& config);
 
   // Saves the live state if it has changed and the policy allows it. Call regularly, and with force before the program ends.
@@ -176,6 +179,7 @@ class Controller {
   bool store(StorageKey key, const JsonWriter& json);
   JsonWriter writer() { return JsonWriter(text_.data(), kMaxJsonBytes); }
   bool storeScene(const SceneInfo& info, const Scene& scene);
+  bool storeGroup(const GroupInfo& info, const FixtureGroup& group);
   bool storeLiveState(const LiveState& live, uint32_t sceneId);
   uint32_t playingSceneId(const LiveState& live) const;
 

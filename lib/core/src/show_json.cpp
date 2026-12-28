@@ -582,6 +582,42 @@ bool readScene(const JsonValue& value, const Show& show, bool skipUnknownFixture
   return scene.isValid(show.patch.size()) || fail(problem, "fixtures");
 }
 
+// --- Groups ---
+
+void writeGroup(JsonWriter& json, const Show& show, const GroupInfo& info,
+                const FixtureGroup& group) {
+  json.beginObject()
+      .member("id", info.id)
+      .member("revision", info.revision)
+      .member("name", group.name.view())
+      .key("fixtures")
+      .beginArray();
+  for (size_t i = 0; i < group.fixtureCount; ++i) json.value(show.fixtures[group.fixtures[i]].id);
+  json.endArray().endObject();
+}
+
+bool readGroup(const JsonValue& value, const Show& show, bool skipUnknownFixtures,
+               FixtureGroup& group, JsonProblem& problem) {
+  if (!hasOnlyMembers(value, {"id", "revision", "name", "fixtures"})) {
+    return fail(problem, {}, "unknown_field");
+  }
+  group.fixtureCount = 0;
+  if (!readName(value["name"], group.name)) return fail(problem, "name");
+  const JsonValue fixtures = value["fixtures"];
+  if (!fixtures.is(JsonType::Array)) return fail(problem, "fixtures");
+  for (JsonValue v = fixtures.first(); v.exists(); v = v.next()) {
+    uint32_t id = 0;
+    if (!v.get(id)) return fail(problem, "fixtures");
+    const size_t fixture = show.findFixture(id);
+    if (fixture == Show::kNotFound) {
+      if (skipUnknownFixtures) continue;
+      return fail(problem, "fixtures", "unknown_fixture");
+    }
+    if (!group.add(fixture)) return fail(problem, "fixtures");
+  }
+  return true;
+}
+
 // --- Settings ---
 
 void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revision) {

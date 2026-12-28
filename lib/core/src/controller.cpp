@@ -205,12 +205,21 @@ EditResult Controller::deleteFixture(uint32_t id) {
   const size_t index = show_.findFixture(id);
   if (index == Show::kNotFound) return EditResult::NotFound;
 
-  // The scenes come first. After a crash, they never refer to a missing fixture.
+  // Scenes and groups come first. After a crash, they never refer to a missing
+  // fixture.
   for (size_t i = 0; i < show_.sceneCount; ++i) {
     if (!uses(show_.scenes[i], index)) continue;
     draft_ = show_.scenes[i];
     removeAssignment(draft_, index);
     if (!storeScene({show_.sceneInfo[i].id, show_.sceneInfo[i].revision + 1}, draft_)) {
+      return EditResult::StorageFailed;
+    }
+  }
+  for (size_t i = 0; i < show_.groupCount; ++i) {
+    if (!show_.groups[i].contains(index)) continue;
+    FixtureGroup group = show_.groups[i];
+    group.remove(index);
+    if (!storeGroup({show_.groupInfo[i].id, show_.groupInfo[i].revision + 1}, group)) {
       return EditResult::StorageFailed;
     }
   }
@@ -224,6 +233,12 @@ EditResult Controller::deleteFixture(uint32_t id) {
     ++show_.sceneInfo[i].revision;
     if (i == playingScene_) activeSceneEdited_ = true;
     ++live_.revisions.scenes;
+  }
+  for (size_t i = 0; i < show_.groupCount; ++i) {
+    if (!show_.groups[i].contains(index)) continue;
+    show_.groups[i].remove(index);
+    ++show_.groupInfo[i].revision;
+    ++live_.revisions.groups;
   }
   show_.patch.remove(index);
   patchChanged_ = true;
@@ -304,6 +319,49 @@ EditResult Controller::deleteScene(uint32_t id) {
   return EditResult::Ok;
 }
 
+EditResult Controller::saveGroup(uint32_t& id, uint32_t revision, const FixtureGroup& group) {
+  const bool isNew = id == 0;
+  const size_t index = isNew ? show_.groupCount : show_.findGroup(id);
+  if (index == Show::kNotFound) return EditResult::NotFound;
+  if (index >= show_.groups.size()) return EditResult::Full;
+  if (!isNew && show_.groupInfo[index].revision != revision) return EditResult::Conflict;
+  for (size_t i = 0; i < group.fixtureCount; ++i) {
+    if (!show_.patch.has(group.fixtures[i])) return EditResult::Invalid;
+  }
+
+  const GroupInfo info{isNew ? nextId_ : id, isNew ? 1 : revision + 1};
+  if (!storeGroup(info, group)) return EditResult::StorageFailed;
+
+  if (isNew) ++nextId_;
+  id = info.id;
+  const std::lock_guard<std::mutex> lock(mutex_);
+  show_.groups[index] = group;
+  show_.groupInfo[index] = info;
+  if (isNew) ++show_.groupCount;
+  ++live_.revisions.groups;
+  ++live_.revisions.any;
+  return EditResult::Ok;
+}
+
+EditResult Controller::deleteGroup(uint32_t id) {
+  const size_t index = show_.findGroup(id);
+  if (index == Show::kNotFound) return EditResult::NotFound;
+  if (storage_ && !storage_->remove({StorageKind::Group, id})) return EditResult::StorageFailed;
+
+  ++operations_;  // saves nextId_, so that the id is not used again
+  const std::lock_guard<std::mutex> lock(mutex_);
+  const auto offset = static_cast<std::ptrdiff_t>(index);
+  const auto count = static_cast<std::ptrdiff_t>(show_.groupCount);
+  std::copy(show_.groups.begin() + offset + 1, show_.groups.begin() + count,
+            show_.groups.begin() + offset);
+  std::copy(show_.groupInfo.begin() + offset + 1, show_.groupInfo.begin() + count,
+            show_.groupInfo.begin() + offset);
+  --show_.groupCount;
+  ++live_.revisions.groups;
+  ++live_.revisions.any;
+  return EditResult::Ok;
+}
+
 EditResult Controller::saveSettings(uint32_t revision, const EngineConfig& config) {
   if (revision != live().revisions.settings) return EditResult::Conflict;
   JsonWriter json = writer();
@@ -339,6 +397,13 @@ bool Controller::storeScene(const SceneInfo& info, const Scene& scene) {
   JsonWriter json = writer();
   writeScene(json, show_, info, scene);
   return store({StorageKind::Scene, info.id}, json);
+}
+
+// Older versions ignore groups, so the format stays the same.
+bool Controller::storeGroup(const GroupInfo& info, const FixtureGroup& group) {
+  JsonWriter json = writer();
+  writeGroup(json, show_, info, group);
+  return store({StorageKind::Group, info.id}, json);
 }
 
 uint32_t Controller::playingSceneId(const LiveState& live) const {
@@ -428,14 +493,18 @@ bool Controller::loadStorage() {
   std::array<uint32_t, 1> ids{};
   size_t fixtures = 0;
   size_t scenes = 0;
+  size_t groups = 0;
   size_t size = 0;
   // More than one document is "too many" here, but also means "not empty".
   const bool noFixtures =
       storage_->list(StorageKind::Fixture, ids.data(), 1, fixtures) && fixtures == 0;
   const bool noScenes = storage_->list(StorageKind::Scene, ids.data(), 1, scenes) && scenes == 0;
+  const bool noGroups = storage_->list(StorageKind::Group, ids.data(), 1, groups) && groups == 0;
   const ReadResult settings =
       storage_->read({StorageKind::Settings}, text_.data(), kMaxJsonBytes, size);
   if (settings != ReadResult::Missing) return loadShow();
+  // The sample show has no groups.
+  if (!noGroups) return loadShow();
   const bool isEmpty = noFixtures && noScenes;
   return isEmpty || isUnfinishedSampleShow() ? saveSampleShow() : loadShow();
 }
@@ -551,6 +620,18 @@ bool Controller::loadShow() {
       return true;
     };
     if (!loadDocument({StorageKind::Scene, ids[i]}, *document, read)) return false;
+    nextId_ = std::max(nextId_, ids[i] + 1);
+  }
+
+  if (!storage_->list(StorageKind::Group, ids.data(), ids.size(), count)) return false;
+  for (size_t i = 0; i < count; ++i) {
+    const auto read = [&](const JsonValue& value) {
+      if (show_.groupCount >= show_.groups.size()) return false;
+      if (!readGroup(value, show_, true, show_.groups[show_.groupCount], problem)) return false;
+      show_.groupInfo[show_.groupCount++] = {ids[i], readRevision(value)};
+      return true;
+    };
+    if (!loadDocument({StorageKind::Group, ids[i]}, *document, read)) return false;
     nextId_ = std::max(nextId_, ids[i] + 1);
   }
 

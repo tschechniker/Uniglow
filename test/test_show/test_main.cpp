@@ -55,6 +55,7 @@ class MemoryStorage : public Storage {
 
   std::string& scene(uint32_t id) { return documents[{StorageKind::Scene, id}]; }
   std::string& fixture(uint32_t id) { return documents[{StorageKind::Fixture, id}]; }
+  std::string& group(uint32_t id) { return documents[{StorageKind::Group, id}]; }
   std::string& live() { return documents[{StorageKind::Live, 0}]; }
 
   std::map<Key, std::string> documents;
@@ -762,6 +763,171 @@ static void test_quiet_policy_does_not_reuse_ids() {
   TEST_ASSERT_EQUAL_UINT32(id + 1, addFixture(100));
 }
 
+// --- Groups ---
+
+static FixtureGroup groupOf(std::initializer_list<size_t> fixtures, const char* name = "Group") {
+  FixtureGroup group;
+  group.name.set(name);
+  for (const size_t fixture : fixtures) TEST_ASSERT_TRUE(group.add(fixture));
+  return group;
+}
+
+static uint32_t addGroup(const FixtureGroup& group) {
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveGroup(id, 0, group) == EditResult::Ok);
+  return id;
+}
+
+static void test_group_keeps_the_order_of_its_fixtures() {
+  FixtureGroup group = groupOf({3, 0, 63, 2});
+  TEST_ASSERT_FALSE(group.add(0));  // already there
+  TEST_ASSERT_FALSE(group.add(kMaxFixtures));
+  group.remove(0);
+  group.remove(1);  // was not there
+  TEST_ASSERT_EQUAL_UINT8(3, group.fixtureCount);
+  TEST_ASSERT_EQUAL_UINT8(3, group.fixtures[0]);
+  TEST_ASSERT_EQUAL_UINT8(63, group.fixtures[1]);
+  TEST_ASSERT_EQUAL_UINT8(2, group.fixtures[2]);
+  TEST_ASSERT_TRUE(group.contains(63));
+  TEST_ASSERT_FALSE(group.contains(0));
+  for (size_t i = 0; i < kMaxFixtures; ++i) group.add(i);
+  TEST_ASSERT_EQUAL_UINT8(kMaxFixtures, group.fixtureCount);
+}
+
+static void test_groups_survive_a_restart() {
+  const uint32_t heads = addGroup(groupOf({3, 2}, "Heads"));
+  const uint32_t all = addGroup(groupOf({0, 1, 2, 3}, "All"));  // overlaps
+  const uint32_t empty = addGroup(groupOf({}, "Empty"));
+  TEST_ASSERT_EQUAL_UINT32(5, heads);
+  TEST_ASSERT_EQUAL_STRING(R"({"id":5,"revision":1,"name":"Heads","fixtures":[4,3]})",
+                           storage.group(heads).c_str());
+  restart();
+  const Show& loaded = controller->show();
+  TEST_ASSERT_EQUAL_size_t(3, loaded.groupCount);
+  TEST_ASSERT_EQUAL_size_t(1, loaded.findGroup(all));
+  TEST_ASSERT_EQUAL_size_t(2, loaded.findGroup(empty));
+  TEST_ASSERT_EQUAL_STRING("Heads", loaded.groups[0].name.c_str());
+  TEST_ASSERT_EQUAL_UINT8(2, loaded.groups[0].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT8(3, loaded.groups[0].fixtures[0]);
+  TEST_ASSERT_EQUAL_UINT8(0, loaded.groups[2].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT32(empty + 1, addFixture(100));  // ids stay unique
+}
+
+static void test_group_edits() {
+  uint32_t id = addGroup(groupOf({0, 1}));
+  const uint32_t revision = controller->live().revisions.groups;
+  TEST_ASSERT_TRUE(controller->saveGroup(id, 9, groupOf({2})) == EditResult::Conflict);
+  TEST_ASSERT_TRUE(controller->saveGroup(id, 1, groupOf({63})) == EditResult::Invalid);
+  TEST_ASSERT_EQUAL_UINT32(revision, controller->live().revisions.groups);
+  TEST_ASSERT_TRUE(controller->saveGroup(id, 1, groupOf({2}, "New")) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT32(revision + 1, controller->live().revisions.groups);
+  TEST_ASSERT_EQUAL_UINT32(2, controller->show().groupInfo[0].revision);
+  TEST_ASSERT_EQUAL_STRING("New", controller->show().groups[0].name.c_str());
+
+  uint32_t last = 0;
+  while (controller->show().groupCount < kMaxGroups) last = addGroup(groupOf({1}));
+  uint32_t none = 0;
+  TEST_ASSERT_TRUE(controller->saveGroup(none, 0, groupOf({})) == EditResult::Full);
+  TEST_ASSERT_TRUE(controller->deleteGroup(id) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->deleteGroup(id) == EditResult::NotFound);
+  TEST_ASSERT_TRUE(controller->saveGroup(id, 2, groupOf({})) == EditResult::NotFound);
+  TEST_ASSERT_EQUAL_size_t(kMaxGroups - 2, controller->show().findGroup(last));
+  controller->saveLiveState(0, true);
+  restart();
+  TEST_ASSERT_EQUAL_size_t(kMaxGroups - 1, controller->show().groupCount);
+  TEST_ASSERT_EQUAL_UINT32(last + 1, addGroup(groupOf({})));
+}
+
+static void test_deleted_fixture_leaves_all_groups() {
+  addGroup(groupOf({2, 1, 0}));
+  addGroup(groupOf({0}));
+  TEST_ASSERT_TRUE(controller->deleteFixture(2) == EditResult::Ok);
+  // The next fixture takes the free index, but not the place in the group.
+  addFixture(100);
+  for (int round = 0; round < 2; ++round) {
+    const Show& show = controller->show();
+    TEST_ASSERT_EQUAL_UINT8(2, show.groups[0].fixtureCount);
+    TEST_ASSERT_EQUAL_UINT32(3, show.fixtures[show.groups[0].fixtures[0]].id);
+    TEST_ASSERT_EQUAL_UINT32(1, show.fixtures[show.groups[0].fixtures[1]].id);
+    TEST_ASSERT_EQUAL_UINT32(2, show.groupInfo[0].revision);
+    TEST_ASSERT_EQUAL_UINT32(1, show.groupInfo[1].revision);  // did not contain it
+    restart();
+  }
+  TEST_ASSERT_TRUE(storage.broken.empty());
+}
+
+static void test_failing_storage_does_not_change_groups() {
+  const uint32_t id = addGroup(groupOf({0, 1}));
+  uint32_t same = id;
+  storage.writesUntilFailure = 0;
+  TEST_ASSERT_TRUE(controller->saveGroup(same, 1, groupOf({})) == EditResult::StorageFailed);
+  TEST_ASSERT_TRUE(controller->deleteGroup(id) == EditResult::StorageFailed);
+  // The scenes and the group are written, but the fixture cannot be removed.
+  storage.writesUntilFailure = 4;
+  TEST_ASSERT_TRUE(controller->deleteFixture(1) == EditResult::StorageFailed);
+  TEST_ASSERT_EQUAL_UINT8(2, controller->show().groups[0].fixtureCount);
+  storage.writesUntilFailure = 100;
+  restart();
+  TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
+  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[0].fixtureCount);
+}
+
+static void test_damaged_groups_are_set_aside() {
+  const uint32_t id = addGroup(groupOf({0, 1}));
+  const std::string good = storage.group(id);
+  size_t broken = 0;
+  for (const std::string& bad :
+       {good.substr(0, good.size() - 1), good.substr(0, good.size() / 2), std::string(),
+        std::string("[]"), std::string(R"({"name":"A"})"), std::string(R"({"fixtures":[]})"),
+        std::string(R"({"name":"","fixtures":[]})"), std::string(R"({"name":1,"fixtures":[]})"),
+        std::string(R"({"name":"A","fixtures":{}})"), std::string(R"({"name":"A","fixtures":["1"]})"),
+        std::string(R"({"name":"A","fixtures":[-1]})"), std::string(R"({"name":"A","fixtures":[1.5]})"),
+        std::string(R"({"name":"A","fixtures":[1,1]})"),
+        std::string(R"({"name":"A","fixtures":[],"more":1})")}) {
+    storage.group(id) = bad;
+    restart();
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(0, controller->show().groupCount, bad.c_str());
+    TEST_ASSERT_EQUAL_size_t(++broken, storage.broken.size());
+    TEST_ASSERT_EQUAL_STRING(bad.c_str(), storage.broken.back().c_str());
+  }
+  // A missing fixture is no damage.
+  storage.group(id) = R"({"name":"A","fixtures":[99,2]})";
+  restart();
+  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[0].fixtureCount);
+  TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[0].fixtures[0]);
+}
+
+static void test_groups_do_not_raise_the_format() {
+  const std::pair<StorageKind, uint32_t> format{StorageKind::Format, 0};
+  storage.documents.erase(format);
+  restart();
+  addGroup(groupOf({0}));
+  TEST_ASSERT_EQUAL_size_t(0, storage.documents.count(format));
+}
+
+static void test_show_with_groups_is_not_replaced() {
+  addGroup(groupOf({0}));
+  storage.documents.erase({StorageKind::Settings, 0});
+  storage.documents.erase({StorageKind::Live, 0});
+  restart();
+  TEST_ASSERT_EQUAL_size_t(1, controller->show().groupCount);
+}
+
+// Names and ids that need many characters.
+static void test_largest_group_fits() {
+  for (const uint32_t id : {1U, 2U, 3U, 4U}) controller->deleteFixture(id);
+  FixtureGroup group = groupOf({}, "");
+  group.name.set(std::string(Name::kMaxBytes, '"'));
+  for (uint32_t i = 0; i < kMaxFixtures; ++i) {
+    addFixture(i + 1);
+    TEST_ASSERT_TRUE(group.add(i));
+  }
+  const uint32_t id = addGroup(group);
+  TEST_ASSERT_TRUE(storage.group(id).size() < 1000);
+  restart();
+  TEST_ASSERT_EQUAL_UINT8(kMaxFixtures, controller->show().groups[0].fixtureCount);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_first_start_saves_the_sample_show);
@@ -792,5 +958,14 @@ int main() {
   RUN_TEST(test_live_state_waits_until_nobody_operates);
   RUN_TEST(test_scenes_chosen_by_the_music_are_not_saved);
   RUN_TEST(test_quiet_policy_does_not_reuse_ids);
+  RUN_TEST(test_group_keeps_the_order_of_its_fixtures);
+  RUN_TEST(test_groups_survive_a_restart);
+  RUN_TEST(test_group_edits);
+  RUN_TEST(test_deleted_fixture_leaves_all_groups);
+  RUN_TEST(test_failing_storage_does_not_change_groups);
+  RUN_TEST(test_damaged_groups_are_set_aside);
+  RUN_TEST(test_groups_do_not_raise_the_format);
+  RUN_TEST(test_show_with_groups_is_not_replaced);
+  RUN_TEST(test_largest_group_fits);
   return UNITY_END();
 }
