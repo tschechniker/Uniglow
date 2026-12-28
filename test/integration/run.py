@@ -83,6 +83,35 @@ class Events:
         self.connection.close()
 
 
+class ReferenceTimer:
+    """Counts frames like the render thread, but without Uniglow.
+
+    A busy or virtual machine wakes programs late, and the render thread then
+    skips frames on purpose. This shows how many frames the machine allows.
+    """
+
+    FRAME_TIME = 0.025
+
+    def __enter__(self):
+        self.ticks = 0
+        self.stopped = False
+        self.thread = threading.Thread(target=self.run)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stopped = True
+        self.thread.join()
+
+    def run(self):
+        next_tick = time.monotonic()
+        while not self.stopped:
+            self.ticks += 1
+            now = time.monotonic()
+            next_tick = max(next_tick + self.FRAME_TIME, now)
+            time.sleep(next_tick - now)
+
+
 class ServerTest(unittest.TestCase):
     arguments = ()
 
@@ -319,12 +348,15 @@ class EventsTest(ServerTest):
     def test_slow_browsers_do_not_slow_down_rendering(self):
         slow = [self.events() for _ in range(5)]  # never read
         events = self.events()
-        start, first = time.monotonic(), events.wait_for("frame")
-        while time.monotonic() - start < 3:
-            self.api("PATCH", "/api/state", {"speed": 1})
-            last = events.wait_for("frame")
-        rate = (last["frame"] - first["frame"]) / (time.monotonic() - start)
-        self.assertAlmostEqual(40, rate, delta=3)
+        first = events.wait_for("frame")
+        with ReferenceTimer() as reference:
+            start, first_tick = time.monotonic(), reference.ticks
+            while time.monotonic() - start < 3:
+                self.api("PATCH", "/api/state", {"speed": 1})
+                last = events.wait_for("frame")
+            seconds, ticks = time.monotonic() - start, reference.ticks - first_tick
+        rate = (last["frame"] - first["frame"]) / seconds
+        self.assertAlmostEqual(ticks / seconds, rate, delta=3)
         for stream in slow:
             stream.close()
 
