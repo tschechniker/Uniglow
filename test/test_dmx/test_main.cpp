@@ -8,6 +8,7 @@
 #include "uniglow/dmx.h"
 #include "uniglow/dmx_frame.h"
 #include "uniglow/dmx_timing.h"
+#include "uniglow/dmx_watchdog.h"
 
 using namespace uniglow;
 
@@ -150,6 +151,24 @@ static void test_buffer_does_not_mix_frames_of_two_threads() {
   TEST_ASSERT_EQUAL_UINT32(0, mixed);
 }
 
+static void test_watchdog_notices_a_stopped_output() {
+  DmxWatchdog watchdog;
+  const uint32_t start = UINT32_MAX - 60;  // the time overflows during the test
+  TEST_ASSERT_TRUE(watchdog.update(UINT32_MAX, start) == DmxState::Active);
+  TEST_ASSERT_TRUE(watchdog.update(0, start + 25) == DmxState::Active);
+  TEST_ASSERT_TRUE(watchdog.update(0, start + 124) == DmxState::Active);
+  TEST_ASSERT_TRUE(watchdog.update(0, start + 125) == DmxState::Failed);
+  TEST_ASSERT_TRUE(watchdog.update(0, start + 1000) == DmxState::Failed);
+  TEST_ASSERT_TRUE(watchdog.update(1, start + 1025) == DmxState::Active);
+}
+
+static void test_watchdog_notices_an_output_that_never_starts() {
+  DmxWatchdog watchdog;
+  TEST_ASSERT_TRUE(watchdog.update(0, 5000) == DmxState::Active);
+  TEST_ASSERT_TRUE(watchdog.update(0, 5099) == DmxState::Active);
+  TEST_ASSERT_TRUE(watchdog.update(0, 5100) == DmxState::Failed);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_address_converts_first_and_last_channel);
@@ -164,5 +183,7 @@ int main() {
   RUN_TEST(test_buffer_repeats_the_last_frame_if_the_next_one_is_late);
   RUN_TEST(test_buffer_never_changes_the_frame_that_is_sent);
   RUN_TEST(test_buffer_does_not_mix_frames_of_two_threads);
+  RUN_TEST(test_watchdog_notices_a_stopped_output);
+  RUN_TEST(test_watchdog_notices_an_output_that_never_starts);
   return UNITY_END();
 }

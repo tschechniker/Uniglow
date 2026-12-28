@@ -17,6 +17,7 @@ class SimulatedDmxOutput : public DmxOutput {
   SimulatedDmxOutput(std::FILE* file, size_t channelCount, uint32_t everyNthFrame);
 
   bool send(const Universe& universe) override;
+  DmxState state() const override { return DmxState::Simulated; }
 
   uint32_t frameCount() const { return frameCount_; }
 

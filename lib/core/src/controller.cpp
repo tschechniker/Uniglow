@@ -114,6 +114,10 @@ void Controller::publish() {
     live_.scene = playingScene_;
     ++live_.revisions.any;
   }
+  if (live_.dmx != dmxState_) {
+    live_.dmx = dmxState_;
+    ++live_.revisions.any;
+  }
   snapshot_.frame = frame_;
   snapshot_.speed = engine_.speed();
   snapshot_.fading = engine_.isFading();

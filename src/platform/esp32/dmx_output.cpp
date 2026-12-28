@@ -9,6 +9,7 @@
 #include "esp_intr_alloc.h"
 #include "esp_log.h"
 #include "esp_rom_gpio.h"
+#include "esp_timer.h"
 #include "hal/uart_ll.h"
 #include "hal/uart_periph.h"
 #include "platform/esp32/board_pins.h"
@@ -92,6 +93,7 @@ bool EspDmxOutput::start(TaskHandle_t frameTask) {
 
 bool EspDmxOutput::send(const Universe& universe) {
   buffer_.publish(universe);
+  watchdog_.update(sentFrames(), static_cast<uint32_t>(esp_timer_get_time() / 1000));
   return started_;
 }
 

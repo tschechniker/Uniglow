@@ -125,6 +125,19 @@ static void test_threads_work_together() {
   render.join();
 }
 
+static void test_dmx_state_reaches_user_interfaces() {
+  auto controller = std::make_unique<Controller>();
+  controller->renderFrame(0);
+  TEST_ASSERT_TRUE(controller->live().dmx == DmxState::Simulated);
+  const uint32_t revision = controller->live().revisions.any;
+  controller->setDmxState(DmxState::Failed);
+  controller->renderFrame(25);
+  TEST_ASSERT_TRUE(controller->live().dmx == DmxState::Failed);
+  TEST_ASSERT_EQUAL_UINT32(revision + 1, controller->live().revisions.any);
+  controller->renderFrame(50);
+  TEST_ASSERT_EQUAL_UINT32(revision + 1, controller->live().revisions.any);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sample_show_is_valid);
@@ -132,5 +145,6 @@ int main() {
   RUN_TEST(test_invalid_changes_have_no_effect);
   RUN_TEST(test_simulated_music_can_be_controlled);
   RUN_TEST(test_threads_work_together);
+  RUN_TEST(test_dmx_state_reaches_user_interfaces);
   return UNITY_END();
 }

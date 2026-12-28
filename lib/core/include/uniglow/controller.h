@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "uniglow/audio.h"
+#include "uniglow/dmx.h"
 #include "uniglow/engine.h"
 #include "uniglow/json.h"
 #include "uniglow/show.h"
@@ -35,6 +36,7 @@ struct LiveState {
   float bpm = 120.0F;
   float level = 1.0F;
   bool silence = false;
+  DmxState dmx = DmxState::Simulated;
 };
 
 struct LiveChange {
@@ -122,6 +124,9 @@ class Controller {
   // next call.
   const Universe& renderFrame(uint32_t nowMs);
 
+  // Tells user interfaces with the next frame whether the lights receive it.
+  void setDmxState(DmxState state) { dmxState_ = state; }
+
   // --- API thread ---
 
   // Applies everything or, if a value is invalid, nothing.
@@ -207,6 +212,7 @@ class Controller {
   SimulatedFeatures music_;
   AudioFeatures features_;
   uint32_t frame_ = 0;
+  DmxState dmxState_ = DmxState::Simulated;
 };
 
 }  // namespace uniglow

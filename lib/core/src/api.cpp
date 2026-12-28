@@ -81,6 +81,18 @@ std::string_view storageName(StorageState state) {
   return "newer";
 }
 
+std::string_view dmxName(DmxState state) {
+  switch (state) {
+    case DmxState::Simulated:
+      return "simulated";
+    case DmxState::Active:
+      return "active";
+    case DmxState::Failed:
+      break;
+  }
+  return "failed";
+}
+
 }  // namespace
 
 // --- Responses ---
@@ -410,6 +422,7 @@ void Api::writeState(JsonWriter& json) const {
       .member("version", version())
       .member("savesShow", controller_.savesShow())
       .member("storage", storageName(controller_.storageState()))
+      .member("dmx", dmxName(live.dmx))
       .member("revision", live.revisions.any);
   json.key("revisions")
       .beginObject()

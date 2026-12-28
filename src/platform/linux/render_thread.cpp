@@ -20,6 +20,7 @@ void RenderThread::run() {
   const SteadyClock clock;
   auto nextFrame = std::chrono::steady_clock::now();
   while (!stop_) {
+    controller_.setDmxState(output_.state());
     output_.send(controller_.renderFrame(clock.nowMs()));
     nextFrame += kFrameTime;
     // After a long pause, for example standby, do not catch up on old frames.

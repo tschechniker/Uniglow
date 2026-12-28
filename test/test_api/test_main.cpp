@@ -220,6 +220,17 @@ static void test_frame_contains_all_fixtures() {
   TEST_ASSERT_EQUAL_UINT32(255, dimmer);
 }
 
+static void test_reports_the_dmx_output() {
+  const auto expectState = [](DmxState state, const char* text) {
+    controller->setDmxState(state);
+    controller->renderFrame(0);
+    TEST_ASSERT_TRUE(send(HttpMethod::Get, "/api/state").body.find(text) != std::string::npos);
+  };
+  expectState(DmxState::Simulated, R"("dmx":"simulated")");
+  expectState(DmxState::Active, R"("dmx":"active")");
+  expectState(DmxState::Failed, R"("dmx":"failed")");
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_reads_the_state);
@@ -233,5 +244,6 @@ int main() {
   RUN_TEST(test_effects_describe_the_limits);
   RUN_TEST(test_dmx_event_contains_all_channels);
   RUN_TEST(test_frame_contains_all_fixtures);
+  RUN_TEST(test_reports_the_dmx_output);
   return UNITY_END();
 }

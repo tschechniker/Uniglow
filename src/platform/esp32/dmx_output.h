@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "uniglow/dmx.h"
 #include "uniglow/dmx_frame.h"
+#include "uniglow/dmx_watchdog.h"
 
 namespace uniglow {
 
@@ -30,6 +31,8 @@ class EspDmxOutput : public DmxOutput {
   bool start(TaskHandle_t frameTask);
 
   bool send(const Universe& universe) override;
+  // Up to date as long as frames are given to send().
+  DmxState state() const override { return started_ ? watchdog_.state() : DmxState::Failed; }
 
   uint32_t sentFrames() const { return sent_.load(std::memory_order_relaxed); }
   uint32_t repeatedFrames() const { return buffer_.repeated(); }
@@ -55,6 +58,7 @@ class EspDmxOutput : public DmxOutput {
   TaskHandle_t frameTask_ = nullptr;
   gptimer_handle_t timer_ = nullptr;
   bool started_ = false;
+  DmxWatchdog watchdog_;
 
   // Interrupts only.
   Step step_ = Step::Idle;
