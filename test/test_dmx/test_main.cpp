@@ -2,6 +2,8 @@
 #include <unity.h>
 
 #include "uniglow/dmx.h"
+#include "uniglow/dmx_frame.h"
+#include "uniglow/dmx_timing.h"
 
 using namespace uniglow;
 
@@ -55,6 +57,29 @@ static void test_universe_clear() {
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(511));
 }
 
+static void test_timing_fits_into_40_frames_per_second() {
+  TEST_ASSERT_EQUAL_UINT32(4, DmxTiming::kBitUs);
+  TEST_ASSERT_EQUAL_UINT32(200, DmxTiming::kBreakUs);
+  TEST_ASSERT_EQUAL_UINT32(100, DmxTiming::kMarkUs);
+  TEST_ASSERT_EQUAL_UINT32(22572, DmxTiming::kSlotsUs);
+  TEST_ASSERT_EQUAL_UINT32(22872, DmxTiming::kFrameUs);
+  TEST_ASSERT_EQUAL_UINT32(2128, DmxTiming::kReserveUs);
+}
+
+static void test_frame_has_start_code_and_all_channels() {
+  Universe universe;
+  universe.set(0, 11);
+  universe.set(511, 255);
+  DmxFrame frame;
+  frame.set(universe);
+  TEST_ASSERT_EQUAL_size_t(513, DmxFrame::size());
+  TEST_ASSERT_EQUAL_UINT8(0, frame.data()[0]);
+  TEST_ASSERT_EQUAL_UINT8(11, frame.data()[1]);
+  TEST_ASSERT_EQUAL_UINT8(0, frame.data()[2]);
+  TEST_ASSERT_EQUAL_UINT8(0, frame.data()[511]);
+  TEST_ASSERT_EQUAL_UINT8(255, frame.data()[512]);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_address_converts_first_and_last_channel);
@@ -63,5 +88,7 @@ int main() {
   RUN_TEST(test_universe_stores_first_and_last_channel);
   RUN_TEST(test_universe_ignores_indexes_outside);
   RUN_TEST(test_universe_clear);
+  RUN_TEST(test_timing_fits_into_40_frames_per_second);
+  RUN_TEST(test_frame_has_start_code_and_all_channels);
   return UNITY_END();
 }
