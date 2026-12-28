@@ -8,6 +8,7 @@ import { capabilitiesOf, hasLight } from '../fixture-model.js';
 import { formatNumber, t } from '../i18n.js';
 import { createPreview } from '../movement.js';
 import { createSlider } from '../slider.js';
+import { spread, SPREAD_NAMES } from '../spread.js';
 
 const USUAL_MAX_SPEED = 2; // cycles per second
 const EXAMPLE_BPM = 120;
@@ -169,6 +170,27 @@ export async function createSceneEditor(app, id) {
       el('legend', {}, title), ...content, button(t('scenes.removeEffect', { name: title }), onRemove, 'quiet'));
   }
 
+  // Buttons that set the shifts of all fixtures with this effect at once.
+  function spreadControls(key, index) {
+    const result = el('small', { role: 'status' }, t('scenes.spreadHint'));
+    const apply = (name) => () => {
+      // The fixtures of a scene can be in another order than the list.
+      const users = app.fixtures
+        .map(({ id: fixture }) => scene.fixtures.find((entry) => entry.id === fixture))
+        .filter((assignment) => assignment?.[key] === index);
+      spread(name, users.length).forEach((offset, i) => { users[i][`${key}Offset`] = offset; });
+      result.textContent = users.length > 0
+        ? t('scenes.spreadDone', { name: t(`spread.${name}`), fixtures: users.length })
+        : t('scenes.spreadNone');
+      renderFixtures();
+      changed();
+    };
+    return el('div', { className: 'stack tight', role: 'group', ariaLabel: t('scenes.spread') },
+      el('span', {}, t('scenes.spread')),
+      el('div', { className: 'colors' }, ...SPREAD_NAMES.map((name) => button(t(`spread.${name}`), apply(name)))),
+      result);
+  }
+
   function gradientCard(gradient, index) {
     const title = t('scenes.gradientName', { letter: letter(index) });
     const strip = el('div', { className: 'gradient', ariaHidden: 'true' });
@@ -202,7 +224,7 @@ export async function createSceneEditor(app, id) {
       strip, el('div', { className: 'colors' }, ...colors, add, remove), 
       ...speedControls(gradient, {
         key: 'beatsPerColor', label: 'scenes.beatsPerColor', choices: COLOR_BEATS,
-      }, changed));
+      }, changed), spreadControls('gradient', index));
   }
 
   // The selected point of each movement, kept while the card is drawn again.
@@ -328,12 +350,13 @@ export async function createSceneEditor(app, id) {
     }
     render();
     return effectCard(title, () => removeEffect('movements', 'movement', index),
-      field(t('scenes.shape'), choice), preview.element, content);
+      field(t('scenes.shape'), choice), preview.element, content, spreadControls('movement', index));
   }
 
   function dimmerCard(dimmer, index) {
     const title = t('scenes.dimmerName', { letter: letter(index) });
     const content = el('div', { className: 'stack' });
+    const spreading = spreadControls('dimmer', index);
     const part = (name, label) => fractionSlider(t(label), dimmer[name], (value) => {
       dimmer[name] = value;
       changed();
@@ -385,6 +408,7 @@ export async function createSceneEditor(app, id) {
     // After a change, the focus returns to the control that caused it.
     function render(focusKey) {
       const isChase = dimmer.shape === 'chase';
+      spreading.hidden = isChase;
       content.replaceChildren(...shapeControls(),
         el('div', { className: 'columns' }, part('low', 'scenes.darkest'), part('high', 'scenes.brightest')),
         ...speedControls(dimmer, {
@@ -397,7 +421,7 @@ export async function createSceneEditor(app, id) {
     }
     render();
     return effectCard(title, () => removeEffect('dimmers', 'dimmer', index),
-      field(t('scenes.shape'), choice), content);
+      field(t('scenes.shape'), choice), content, spreading);
   }
 
   const gradients = el('section', { className: 'panel' });
