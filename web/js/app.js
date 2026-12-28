@@ -35,6 +35,7 @@ let opening = 0; // counts attempts, so that only the latest one is shown
 let loadedRevisions = '';
 let saving = 0; // own edits in progress
 let messageTimer = 0;
+let layerChanges = Promise.resolve(); // one after the other, because the last one wins
 
 // What the views may use.
 const app = {
@@ -43,6 +44,11 @@ const app = {
   fixtures: [],
   groups: [],
   change: createSender((change) => request('PATCH', 'api/state', change).then(showState), showError),
+  // Starts a scene or clears a part.
+  changeLayers(change) {
+    layerChanges = layerChanges
+      .then(() => request('POST', 'api/layers', change)).then(showState).catch(showError);
+  },
   showState,
   showError,
   navigate(hash) {
