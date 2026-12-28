@@ -1,0 +1,83 @@
+{
+  "boards": {
+    "esp32s3_n16r8": {
+      "name": "ESP32-S3-DevKitC-1 N16R8",
+      "usb": "2 x USB-C",
+      "buttons": "BOOT, RST",
+      "left": ["3V3", "3V3", "RST", "4", "5", "6", "7", "15", "16", "17", "18", "8", "3", "46", "9", "10", "11", "12", "13", "14", "5Vin", "GND"],
+      "right": ["GND", "TX=43", "RX=44", "1", "2", "42", "41", "40", "39", "38", "37", "36", "35", "0", "45", "48", "47", "21", "20", "19", "GND", "GND"],
+      "roles": {"5v": "board.L21", "gnd": "board.L22", "3v3": "board.L1", "dmx": "board.R18", "mclk": "board.L4", "bclk": "board.L5", "ws": "board.L6", "din": "board.L7"},
+      "power_note": "Leave the solder bridge `IN-OUT` open. Boards from Espressif label this pin `5V`",
+      "notes": [
+        "The pin order is the same on the board from Espressif and on the clone this guide was written for. **Compare the labels on your board before you solder.**",
+        "**Clones with a pin `5Vin`:** leave the solder bridge `IN-OUT` open. The schematic of a similar clone (YD-ESP32-S3) has a diode between `5Vin` and the regulator, and the bridge bypasses it. There is no schematic for every clone, so [measure it](README.md#4-check-the-modules).",
+        "**While you flash over USB:** with `IN-OUT` open, the MAX485 module has no power. R1 limits the current into DI during this time. On a board from Espressif, USB also powers the distributor.",
+        "GPIO35 to GPIO37 are on the pin header, but the PSRAM uses them. Never connect them."
+      ]
+    },
+    "lolin_s3": {
+      "name": "LOLIN S3",
+      "usb": "2 x USB-C: OTG, UART",
+      "buttons": "RST, IO0",
+      "left": ["3V", "3V", "EN", "4", "5", "6", "7", "15", "16", "17", "18", "8", "3", "46", "9", "10", "11", "12", "5V", "GND"],
+      "right": ["GND", "1", "2", "TX=43", "RX=44", "42", "41", "40", "39", "38", "0", "45", "48", "47", "21", "14", "13", "GND", "GND", "GND"],
+      "roles": {"5v": "board.L19", "gnd": "board.L20", "3v3": "board.L1", "dmx": "board.L10", "mclk": "board.L4", "bclk": "board.L5", "ws": "board.L6", "din": "board.L7"},
+      "power_note": "Goes directly to the 3.3 V regulator",
+      "notes": [
+        "**Not tested on a real board.** The pins come from the [schematic](https://www.wemos.cc/en/latest/_static/files/sch_s3_v1.0.0.pdf) and the [pin image](https://www.wemos.cc/en/latest/s3/s3.html) of the manufacturer.",
+        "**While you flash over USB:** a diode protects the computer, but USB also feeds the distributor and the 5 V inlet with about 4.6 V. Always unplug the 5 V supply first."
+      ]
+    },
+    "arduino_nano_esp32": {
+      "name": "Arduino Nano ESP32",
+      "usb": "USB-C",
+      "buttons": "RST",
+      "left": ["TX1=43", "RX0=44", "RST", "GND", "D2=5", "D3=6", "D4=7", "D5=8", "D6=9", "D7=10", "D8=17", "D9=18", "D10=21", "D11=38", "D12=47"],
+      "right": ["VIN", "GND", "B1=0", "VBUS", "A7=14", "A6=13", "A5=12", "A4=11", "A3=4", "A2=3", "A1=2", "A0=1", "B0=46", "3V3", "D13=48"],
+      "roles": {"5v": "plug.VBUS", "gnd": "plug.GND", "3v3": "board.R14", "dmx": "board.L13", "mclk": "board.R9", "bclk": "board.L5", "ws": "board.L6", "din": "board.L7"},
+      "power_note": "USB-C plug on a short cable, plugged into the USB port of the board",
+      "extra_wires": [
+        {"id": "P12", "from": "bus.GND", "to": "board.L4", "signal": "GND", "color": "black", "note": "Keeps the ground connected while the plug is out for flashing"}
+      ],
+      "notes": [
+        "**Not tested on a real board.** The pins come from the [pinout](https://docs.arduino.cc/resources/pinouts/ABX00083-full-pinout.pdf) and the [schematic](https://docs.arduino.cc/resources/schematics/ABX00083-schematics.pdf) of Arduino. Their drawings show the USB port at the top, this one shows it at the bottom.",
+        "**Power goes through the USB port of the board**, over a short cable inside the case. The board has no 5 V input: `VIN` needs 6 to 21 V according to the [datasheet](https://docs.arduino.cc/resources/datasheets/ABX00083-datasheet.pdf).",
+        "**Never feed `VBUS`.** The pin is connected to the USB port without a diode, so a computer would be fed as well.",
+        "**To flash,** unplug the 5 V supply, pull the internal plug and connect the computer to the same port. Both can never be connected at once. The MAX485 module has no power during this time, and R1 limits the current into DI."
+      ]
+    }
+  },
+  "wires": [
+    {"id": "P1", "from": "inlet.+5V", "to": "fuse.1", "signal": "+5 V", "color": "red", "note": "Measure which wire of the socket is positive, do not trust its color"},
+    {"id": "P2", "from": "fuse.2", "to": "bus.+5V", "signal": "+5 V", "color": "red", "note": "Behind the fuse"},
+    {"id": "P3", "from": "inlet.GND", "to": "bus.GND", "signal": "GND", "color": "black", "note": ""},
+    {"id": "P4", "from": "bus.+5V", "to": "@5v", "signal": "+5 V", "color": "red", "note": "@power_note"},
+    {"id": "P5", "from": "bus.GND", "to": "@gnd", "signal": "GND", "color": "black", "note": ""},
+    {"id": "P6", "from": "bus.+5V", "to": "max485.VCC", "signal": "+5 V", "color": "red", "note": ""},
+    {"id": "P7", "from": "bus.GND", "to": "max485.GND", "signal": "GND", "color": "black", "note": ""},
+    {"id": "P8", "from": "bus.+5V", "to": "max485.DE", "signal": "+5 V", "color": "red", "note": "Always high: Uniglow only sends"},
+    {"id": "P9", "from": "bus.+5V", "to": "max485.RE", "signal": "+5 V", "color": "red", "note": "Always high: the receiver stays off"},
+    {"id": "P10", "from": "bus.+5V", "to": "cap.+", "signal": "+5 V", "color": "red", "note": "C1, watch the polarity"},
+    {"id": "P11", "from": "bus.GND", "to": "cap.-", "signal": "GND", "color": "black", "note": "C1, side with the stripe"},
+    {"id": "D1", "from": "@dmx", "to": "r1.1", "signal": "DMX", "color": "yellow", "note": "R1 = 1 kΩ, always"},
+    {"id": "D2", "from": "r1.2", "to": "max485.DI", "signal": "DMX", "color": "yellow", "note": "Connect only after the [measurement](README.md#4-check-the-modules)"},
+    {"id": "D3", "from": "di.DI", "to": "r2.1", "signal": "DMX", "color": "yellow", "note": "R2 = 20 kΩ. Only if the module has about 10 kΩ between DI and VCC"},
+    {"id": "D4", "from": "r2.2", "to": "bus.GND", "signal": "GND", "color": "black", "note": "If the module has no resistor: R2 = 10 kΩ, and this end goes to 3.3 V instead"},
+    {"id": "D5", "from": "max485.B", "to": "xlr.2", "signal": "data -", "color": "blue", "note": "Twist D5 and D6"},
+    {"id": "D6", "from": "max485.A", "to": "xlr.3", "signal": "data +", "color": "green", "note": "Twist D5 and D6"},
+    {"id": "D7", "from": "max485.GND", "to": "xlr.1", "signal": "GND", "color": "black", "note": "Shield of the DMX cable"},
+    {"id": "A1", "from": "bus.+5V", "to": "pcm1808.+5V", "signal": "+5 V", "color": "red", "note": "Analog supply"},
+    {"id": "A2", "from": "@3v3", "to": "pcm1808.3.3V", "signal": "3.3 V", "color": "orange", "note": "Digital supply, about 8 mA. Never 5 V"},
+    {"id": "A3", "from": "bus.GND", "to": "pcm1808.GND", "signal": "GND", "color": "black", "note": ""},
+    {"id": "A4", "from": "@mclk", "to": "pcm1808.SCK", "signal": "MCLK", "color": "purple", "note": "GPIO4"},
+    {"id": "A5", "from": "@bclk", "to": "pcm1808.BCK", "signal": "BCLK", "color": "brown", "note": "GPIO5"},
+    {"id": "A6", "from": "@ws", "to": "pcm1808.LRC", "signal": "WS", "color": "grey", "note": "GPIO6"},
+    {"id": "A7", "from": "@din", "to": "pcm1808.OUT", "signal": "DIN", "color": "blue", "note": "GPIO7"},
+    {"id": "A8", "from": "bus.GND", "to": "pcm1808.MD0", "signal": "GND", "color": "black", "note": "Low: slave mode. Measure first"},
+    {"id": "A9", "from": "bus.GND", "to": "pcm1808.MD1", "signal": "GND", "color": "black", "note": "Low: slave mode. Measure first"},
+    {"id": "A10", "from": "bus.GND", "to": "pcm1808.FMT", "signal": "GND", "color": "black", "note": "Low: I2S format. Some boards are misprinted as `FMY`. Measure first"},
+    {"id": "A11", "from": "jack.Tip", "to": "pcm1808.LIN", "signal": "left", "color": "white", "note": "Inside the shielded cable"},
+    {"id": "A12", "from": "jack.Ring", "to": "pcm1808.RIN", "signal": "right", "color": "yellow", "note": "Inside the shielded cable"},
+    {"id": "A13", "from": "jack.Sleeve", "to": "pcm1808.AGND", "signal": "audio GND", "color": "black", "note": "The shield. Goes to the GND pin next to the inputs, not to the distributor. Find it with the multimeter"}
+  ]
+}

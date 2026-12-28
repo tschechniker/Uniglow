@@ -98,6 +98,7 @@ jobs:
         run: scripts/set_version.py "$VERSION"
       - run: test/commit-msg/run.sh
       - run: test/embed_web/run.py
+      - run: test/hardware/run.py
       - run: test/storage/run.py
       - run: pio test -e native
       - run: pio run -e native

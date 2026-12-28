@@ -79,6 +79,7 @@ src/platform/sockets/ Servercode für Linux und ESP32 (POSIX-Sockets, dort über
 web/                 Weboberfläche
 test/                Unit-Tests
 scripts/             Hilfsskripte
+docs/hardware/       Bauanleitung, Verdrahtungspläne und Tabellen (erzeugt aus wiring.json)
 ```
 
 ## Abhängigkeiten
@@ -174,6 +175,7 @@ pio test -e native     # Unit-Tests ohne Hardware
 pio run -e native      # Linux-Programm bauen
 test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
+test/hardware/run.py   # vergleicht Verdrahtungspläne und Tabellen mit board_pins.h
 test/release/run.py    # Tests für Versionsregeln und Changelog, vollständig nur mit git-cliff
 pio run -e linux_release # statisch gelinktes Linux-Programm für Releases
 pio run -e esp32s3_n16r8      # Firmware für ESP32-S3-DevKitC-1 N16R8

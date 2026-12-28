@@ -1,0 +1,327 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1910 1420" role="img" aria-labelledby="title" font-family="system-ui, sans-serif">
+<!-- Created by scripts/wiring_diagrams.py, do not edit. -->
+<title id="title">Uniglow wiring: Arduino Nano ESP32</title>
+<rect width="1910" height="1420" rx="12" fill="#ffffff"/>
+<text x="1870" y="40" font-size="24" text-anchor="end" font-weight="700" fill="#1f2328">Uniglow wiring: Arduino Nano ESP32</text>
+<text x="1870" y="66" font-size="16" text-anchor="end" font-weight="400" fill="#1f2328">Board from above, antenna up. Lines are connected only at dots.</text>
+<path d="M40 1010H1870" stroke="#c81e1e" stroke-width="12" stroke-linecap="round"/>
+<path d="M40 1060H1870" stroke="#1f2328" stroke-width="12" stroke-linecap="round"/>
+<text x="1870" y="996" font-size="17" text-anchor="end" font-weight="700" fill="#c81e1e">+5V distributor</text>
+<text x="1870" y="1088" font-size="17" text-anchor="end" font-weight="700" fill="#1f2328">GND distributor</text>
+<polyline points="835,1335 835,1226" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P1" data-from="inlet.+5V" data-to="fuse.1" points="835,1335 835,1226" fill="none" stroke="#c81e1e" stroke-width="3.5"/>
+<polyline points="835,1190 835,1010" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P2" data-from="fuse.2" data-to="bus.+5V" points="835,1190 835,1010" fill="none" stroke="#c81e1e" stroke-width="3.5"/>
+<polyline points="945,1335 945,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P3" data-from="inlet.GND" data-to="bus.GND" points="945,1335 945,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="835,850 835,1010" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P4" data-from="bus.+5V" data-to="plug.VBUS" points="835,850 835,1010" fill="none" stroke="#c81e1e" stroke-width="3.5"/>
+<polyline points="945,850 945,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P5" data-from="bus.GND" data-to="plug.GND" points="945,850 945,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="1540,392 1648,392 1648,1010" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P6" data-from="bus.+5V" data-to="max485.VCC" points="1540,392 1648,392 1648,1010" fill="none" stroke="#c81e1e" stroke-width="3.5"/>
+<polyline points="1540,494 1567,494 1567,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P7" data-from="bus.GND" data-to="max485.GND" points="1540,494 1567,494 1567,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="1370,426 1265,426 1265,1010" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P8" data-from="bus.+5V" data-to="max485.DE" points="1370,426 1265,426 1265,1010" fill="none" stroke="#c81e1e" stroke-width="3.5"/>
+<polyline points="1370,460 1292,460 1292,1010" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P9" data-from="bus.+5V" data-to="max485.RE" points="1370,460 1292,460 1292,1010" fill="none" stroke="#c81e1e" stroke-width="3.5"/>
+<polyline points="1375,1190 1375,1010" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P10" data-from="bus.+5V" data-to="cap.+" points="1375,1190 1375,1010" fill="none" stroke="#c81e1e" stroke-width="3.5"/>
+<polyline points="1485,1190 1485,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P11" data-from="bus.GND" data-to="cap.-" points="1485,1190 1485,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="745,623 521,623 521,135 1060,135 1060,392 1180,392" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="D1" data-from="board.L13" data-to="r1.1" points="745,623 521,623 521,135 1060,135 1060,392 1180,392" fill="none" stroke="#8a6d00" stroke-width="3.5"/>
+<polyline points="1224,392 1370,392" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="D2" data-from="r1.2" data-to="max485.DI" points="1224,392 1370,392" fill="none" stroke="#8a6d00" stroke-width="3.5"/>
+<polyline points="1238,392 1238,640" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="D3" data-from="di.DI" data-to="r2.1" points="1238,392 1238,640" fill="none" stroke="#8a6d00" stroke-width="3.5"/>
+<polyline points="1238,730 1238,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="D4" data-from="r2.2" data-to="bus.GND" points="1238,730 1238,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="1540,426 1621,426 1621,736 1720,736" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="D5" data-from="max485.B" data-to="xlr.2" points="1540,426 1621,426 1621,736 1720,736" fill="none" stroke="#1d4ed8" stroke-width="3.5"/>
+<polyline points="1540,460 1594,460 1594,770 1720,770" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="D6" data-from="max485.A" data-to="xlr.3" points="1540,460 1594,460 1594,770 1720,770" fill="none" stroke="#15803d" stroke-width="3.5"/>
+<polyline points="1540,494 1675,494 1675,702 1720,702" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="D7" data-from="max485.GND" data-to="xlr.1" points="1540,494 1675,494 1675,702 1720,702" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="200,392 60,392 60,1010" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A1" data-from="bus.+5V" data-to="pcm1808.+5V" points="200,392 60,392 60,1010" fill="none" stroke="#c81e1e" stroke-width="3.5"/>
+<polyline points="1035,657 1087,657 1087,108 440,108 440,392 430,392" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A2" data-from="board.R14" data-to="pcm1808.3.3V" points="1035,657 1087,657 1087,108 440,108 440,392 430,392" fill="none" stroke="#c2570c" stroke-width="3.5"/>
+<polyline points="430,426 467,426 467,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A3" data-from="bus.GND" data-to="pcm1808.GND" points="430,426 467,426 467,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="1035,487 1114,487 1114,81 494,81 494,460 430,460" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A4" data-from="board.R9" data-to="pcm1808.SCK" points="1035,487 1114,487 1114,81 494,81 494,460 430,460" fill="none" stroke="#7e22ce" stroke-width="3.5"/>
+<polyline points="745,351 548,351 548,562 430,562" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A5" data-from="board.L5" data-to="pcm1808.BCK" points="745,351 548,351 548,562 430,562" fill="none" stroke="#7c4a21" stroke-width="3.5"/>
+<polyline points="745,385 575,385 575,494 430,494" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A6" data-from="board.L6" data-to="pcm1808.LRC" points="745,385 575,385 575,494 430,494" fill="none" stroke="#64748b" stroke-width="3.5"/>
+<polyline points="745,419 602,419 602,528 430,528" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A7" data-from="board.L7" data-to="pcm1808.OUT" points="745,419 602,419 602,528 430,528" fill="none" stroke="#1d4ed8" stroke-width="3.5"/>
+<polyline points="200,426 87,426 87,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A8" data-from="bus.GND" data-to="pcm1808.MD0" points="200,426 87,426 87,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="200,460 114,460 114,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A9" data-from="bus.GND" data-to="pcm1808.MD1" points="200,460 114,460 114,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="200,494 141,494 141,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A10" data-from="bus.GND" data-to="pcm1808.FMT" points="200,494 141,494 141,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="240,170 240,330" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A11" data-from="jack.Tip" data-to="pcm1808.LIN" points="240,170 240,330" fill="none" stroke="#94a3b8" stroke-width="3.5" stroke-dasharray="9 4"/>
+<polyline points="315,170 315,330" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A12" data-from="jack.Ring" data-to="pcm1808.RIN" points="315,170 315,330" fill="none" stroke="#8a6d00" stroke-width="3.5"/>
+<polyline points="390,170 390,330" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="A13" data-from="jack.Sleeve" data-to="pcm1808.AGND" points="390,170 390,330" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<polyline points="745,317 629,317 629,1060" fill="none" stroke="#ffffff" stroke-width="9"/>
+<polyline id="P12" data-from="bus.GND" data-to="board.L4" points="745,317 629,317 629,1060" fill="none" stroke="#1f2328" stroke-width="3.5"/>
+<rect x="745" y="190" width="290" height="560" rx="6" fill="#dbeafe" stroke="#475569" stroke-width="2"/>
+<rect x="825.0" y="158" width="130" height="32" fill="#475569"/>
+<text x="890" y="180" font-size="16" text-anchor="middle" font-weight="700" fill="#ffffff">ANTENNA</text>
+<text x="890" y="524" font-size="14" text-anchor="middle" font-weight="700" fill="#1f2328">Nano ESP32</text>
+<text x="890" y="548" font-size="14" text-anchor="middle" font-weight="400" fill="#1f2328">component side</text>
+<text x="890" y="572" font-size="14" text-anchor="middle" font-weight="400" fill="#1f2328">buttons:</text>
+<text x="890" y="592" font-size="14" text-anchor="middle" font-weight="400" fill="#1f2328">RST</text>
+<text x="890" y="742" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328">USB-C</text>
+<text x="757" y="221" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">TX1</text>
+<circle cx="745" cy="215" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="255" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">RX0</text>
+<circle cx="745" cy="249" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="289" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">RST</text>
+<circle cx="745" cy="283" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="323" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">GND</text>
+<circle cx="745" cy="317" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="357" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">D2 · GPIO5</text>
+<circle cx="745" cy="351" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="391" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">D3 · GPIO6</text>
+<circle cx="745" cy="385" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="425" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">D4 · GPIO7</text>
+<circle cx="745" cy="419" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="459" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">D5</text>
+<circle cx="745" cy="453" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="493" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">D6</text>
+<circle cx="745" cy="487" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="527" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">D7</text>
+<circle cx="745" cy="521" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="561" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">D8</text>
+<circle cx="745" cy="555" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="595" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">D9</text>
+<circle cx="745" cy="589" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="629" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">D10 · GPIO21</text>
+<circle cx="745" cy="623" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="663" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">D11</text>
+<circle cx="745" cy="657" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="757" y="697" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">D12</text>
+<circle cx="745" cy="691" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="221" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">VIN</text>
+<circle cx="1035" cy="215" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="255" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">GND</text>
+<circle cx="1035" cy="249" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="289" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">B1</text>
+<circle cx="1035" cy="283" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="323" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">VBUS</text>
+<circle cx="1035" cy="317" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="357" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">A7</text>
+<circle cx="1035" cy="351" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="391" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">A6</text>
+<circle cx="1035" cy="385" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="425" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">A5</text>
+<circle cx="1035" cy="419" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="459" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">A4</text>
+<circle cx="1035" cy="453" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="493" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">A3 · GPIO4</text>
+<circle cx="1035" cy="487" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="527" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">A2</text>
+<circle cx="1035" cy="521" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="561" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">A1</text>
+<circle cx="1035" cy="555" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="595" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">A0</text>
+<circle cx="1035" cy="589" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="629" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">B0</text>
+<circle cx="1035" cy="623" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="663" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">3V3</text>
+<circle cx="1035" cy="657" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1023" y="697" font-size="16" text-anchor="end" font-weight="400" fill="#64748b">D13</text>
+<circle cx="1035" cy="691" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<rect x="200" y="95" width="230" height="75" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="315" y="127" font-size="17" text-anchor="middle" font-weight="700" fill="#1f2328">LINE IN, 3.5 mm</text>
+<text x="240" y="160" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">Tip</text>
+<circle cx="240" cy="170" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="315" y="160" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">Ring</text>
+<circle cx="315" cy="170" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="390" y="160" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">Sleeve</text>
+<circle cx="390" cy="170" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="200" y="330" width="230" height="300" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="315" y="594" font-size="17" text-anchor="middle" font-weight="700" fill="#1f2328">PCM1808 module</text>
+<text x="315" y="616" font-size="15" text-anchor="middle" font-weight="400" fill="#1f2328">optional, prepared</text>
+<text x="240" y="352" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">LIN</text>
+<circle cx="240" cy="330" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="315" y="352" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">RIN</text>
+<circle cx="315" cy="330" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="390" y="352" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">GND</text>
+<circle cx="390" cy="330" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="418" y="398" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">3.3V</text>
+<circle cx="430" cy="392" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="418" y="432" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">GND</text>
+<circle cx="430" cy="426" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="418" y="466" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">SCK</text>
+<circle cx="430" cy="460" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="418" y="500" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">LRC</text>
+<circle cx="430" cy="494" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="418" y="534" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">OUT</text>
+<circle cx="430" cy="528" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="418" y="568" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">BCK</text>
+<circle cx="430" cy="562" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="212" y="398" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">+5V</text>
+<circle cx="200" cy="392" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="212" y="432" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">MD0</text>
+<circle cx="200" cy="426" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="212" y="466" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">MD1</text>
+<circle cx="200" cy="460" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="212" y="500" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">FMT</text>
+<circle cx="200" cy="494" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="1370" y="330" width="170" height="190" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="1455" y="358" font-size="17" text-anchor="middle" font-weight="700" fill="#1f2328">MAX485 module</text>
+<text x="1382" y="398" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">DI</text>
+<circle cx="1370" cy="392" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1382" y="432" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">DE</text>
+<circle cx="1370" cy="426" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1382" y="466" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">RE</text>
+<circle cx="1370" cy="460" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1382" y="500" font-size="16" text-anchor="start" font-weight="400" fill="#64748b">RO</text>
+<circle cx="1370" cy="494" r="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<path d="M1346 486l16 16m0 -16l-16 16" stroke="#c81e1e" stroke-width="3"/>
+<text x="1455" y="542" font-size="16" text-anchor="middle" font-weight="700" fill="#c81e1e">Never connect RO</text>
+<text x="1528" y="398" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">VCC</text>
+<circle cx="1540" cy="392" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1528" y="432" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">B</text>
+<circle cx="1540" cy="426" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1528" y="466" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">A</text>
+<circle cx="1540" cy="460" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1528" y="500" font-size="16" text-anchor="end" font-weight="700" fill="#1f2328">GND</text>
+<circle cx="1540" cy="494" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="1720" y="640" width="150" height="165" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="1795" y="668" font-size="17" text-anchor="middle" font-weight="700" fill="#1f2328">DMX, XLR</text>
+<text x="1732" y="708" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">1 GND</text>
+<circle cx="1720" cy="702" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1732" y="742" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">2 data -</text>
+<circle cx="1720" cy="736" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1732" y="776" font-size="16" text-anchor="start" font-weight="700" fill="#1f2328">3 data +</text>
+<circle cx="1720" cy="770" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="1180" y="376" width="44" height="32" rx="6" fill="#fef3c7" stroke="#475569" stroke-width="2"/>
+<text x="1202" y="398" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">R1</text>
+<text x="1202" y="368" font-size="16" text-anchor="middle" font-weight="400" fill="#1f2328">1 kΩ</text>
+<circle cx="1180" cy="392" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<circle cx="1224" cy="392" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="1216" y="640" width="44" height="90" rx="6" fill="#fef3c7" stroke="#475569" stroke-width="2"/>
+<text x="1238" y="691" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">R2</text>
+<text x="1210" y="691" font-size="16" text-anchor="end" font-weight="400" fill="#1f2328">20 kΩ*</text>
+<circle cx="1238" cy="640" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<circle cx="1238" cy="730" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="790" y="1335" width="200" height="60" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="890" y="1385" font-size="17" text-anchor="middle" font-weight="700" fill="#1f2328">5V inlet, USB-C</text>
+<text x="835" y="1357" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">+5V</text>
+<circle cx="835" cy="1335" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="945" y="1357" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">GND</text>
+<circle cx="945" cy="1335" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="813" y="1190" width="44" height="36" rx="6" fill="#fef3c7" stroke="#475569" stroke-width="2"/>
+<text x="835" y="1214" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">F1</text>
+<text x="807" y="1214" font-size="16" text-anchor="end" font-weight="400" fill="#1f2328">1.1 A</text>
+<circle cx="835" cy="1226" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<circle cx="835" cy="1190" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="1330" y="1190" width="200" height="60" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="1430" y="1240" font-size="17" text-anchor="middle" font-weight="700" fill="#1f2328">C1  220 µF / 10 V</text>
+<text x="1375" y="1212" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">+</text>
+<circle cx="1375" cy="1190" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="1485" y="1212" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">-</text>
+<circle cx="1485" cy="1190" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<rect x="790" y="775" width="200" height="75" rx="6" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+<text x="890" y="803" font-size="17" text-anchor="middle" font-weight="700" fill="#1f2328">USB-C plug</text>
+<text x="835" y="840" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">VBUS</text>
+<circle cx="835" cy="850" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<text x="945" y="840" font-size="16" text-anchor="middle" font-weight="700" fill="#1f2328">GND</text>
+<circle cx="945" cy="850" r="5" fill="#1f2328" stroke="#475569" stroke-width="1.5"/>
+<circle cx="835" cy="1010" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="945" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="835" cy="1010" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="945" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="1648" cy="1010" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="1567" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="1265" cy="1010" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="1292" cy="1010" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="1375" cy="1010" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="1485" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="1238" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="60" cy="1010" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="467" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="87" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="114" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="141" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="629" cy="1060" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<circle cx="1238" cy="392" r="6" fill="#8a6d00"/>
+<circle cx="1567" cy="494" r="6" fill="#1f2328"/>
+<rect x="824" y="1239.9" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5"/>
+<text x="835" y="1285.5" font-size="15" text-anchor="middle" font-weight="700" fill="#c81e1e" transform="rotate(-90 835 1280.5)">P1 +5 V</text>
+<rect x="1474" y="1084.4" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="1485" y="1130" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 1485 1125)">P11 GND</text>
+<rect x="1261.2" y="381" width="71.6" height="22" rx="5" fill="#ffffff" stroke="#8a6d00" stroke-width="1.5"/>
+<text x="1297" y="397" font-size="15" text-anchor="middle" font-weight="700" fill="#8a6d00">D2 DMX</text>
+<rect x="824" y="889.4" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5"/>
+<text x="835" y="935" font-size="15" text-anchor="middle" font-weight="700" fill="#c81e1e" transform="rotate(-90 835 930)">P4 +5 V</text>
+<rect x="229" y="204.6" width="22" height="90.8" rx="5" fill="#ffffff" stroke="#475569" stroke-width="1.5"/>
+<text x="240" y="255" font-size="15" text-anchor="middle" font-weight="700" fill="#475569" transform="rotate(-90 240 250)">A11 left</text>
+<rect x="304" y="199.8" width="22" height="100.4" rx="5" fill="#ffffff" stroke="#8a6d00" stroke-width="1.5"/>
+<text x="315" y="255" font-size="15" text-anchor="middle" font-weight="700" fill="#8a6d00" transform="rotate(-90 315 250)">A12 right</text>
+<rect x="379" y="180.6" width="22" height="138.8" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="390" y="255" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 390 250)">A13 audio GND</text>
+<rect x="824" y="1077.4" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5"/>
+<text x="835" y="1123" font-size="15" text-anchor="middle" font-weight="700" fill="#c81e1e" transform="rotate(-90 835 1118)">P2 +5 V</text>
+<rect x="1364" y="1072.6" width="22" height="90.8" rx="5" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5"/>
+<text x="1375" y="1123" font-size="15" text-anchor="middle" font-weight="700" fill="#c81e1e" transform="rotate(-90 1375 1118)">P10 +5 V</text>
+<rect x="934" y="919.2" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="945" y="960" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 945 955)">P5 GND</text>
+<rect x="1227" y="480.2" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#8a6d00" stroke-width="1.5"/>
+<text x="1238" y="521" font-size="15" text-anchor="middle" font-weight="700" fill="#8a6d00" transform="rotate(-90 1238 516)">D3 DMX</text>
+<rect x="934" y="1161.7" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="945" y="1202.5" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 945 1197.5)">P3 GND</text>
+<rect x="1227" y="859.2" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="1238" y="900" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 1238 895)">D4 GND</text>
+<rect x="1664" y="562.2" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="1675" y="603" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 1675 598)">D7 GND</text>
+<rect x="635" y="374" width="62" height="22" rx="5" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+<text x="666" y="390" font-size="15" text-anchor="middle" font-weight="700" fill="#64748b">A6 WS</text>
+<rect x="637.7" y="408" width="71.6" height="22" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="673.5" y="424" font-size="15" text-anchor="middle" font-weight="700" fill="#1d4ed8">A7 DIN</text>
+<rect x="1610" y="530.8" width="22" height="100.4" rx="5" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+<text x="1621" y="586" font-size="15" text-anchor="middle" font-weight="700" fill="#1d4ed8" transform="rotate(-90 1621 581)">D5 data -</text>
+<rect x="1583" y="564.8" width="22" height="100.4" rx="5" fill="#ffffff" stroke="#15803d" stroke-width="1.5"/>
+<text x="1594" y="620" font-size="15" text-anchor="middle" font-weight="700" fill="#15803d" transform="rotate(-90 1594 615)">D6 data +</text>
+<rect x="537" y="403.9" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#7c4a21" stroke-width="1.5"/>
+<text x="548" y="449.5" font-size="15" text-anchor="middle" font-weight="700" fill="#7c4a21" transform="rotate(-90 548 444.5)">A5 BCLK</text>
+<rect x="1556" y="741.2" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="1567" y="782" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 1567 777)">P7 GND</text>
+<rect x="130" y="736.4" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="141" y="782" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 141 777)">A10 GND</text>
+<rect x="1281" y="694.4" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5"/>
+<text x="1292" y="740" font-size="15" text-anchor="middle" font-weight="700" fill="#c81e1e" transform="rotate(-90 1292 735)">P9 +5 V</text>
+<rect x="456" y="707.2" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="467" y="748" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 467 743)">A3 GND</text>
+<rect x="103" y="724.2" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="114" y="765" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 114 760)">A9 GND</text>
+<rect x="1254" y="743.4" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5"/>
+<text x="1265" y="789" font-size="15" text-anchor="middle" font-weight="700" fill="#c81e1e" transform="rotate(-90 1265 784)">P8 +5 V</text>
+<rect x="1637" y="648.4" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5"/>
+<text x="1648" y="694" font-size="15" text-anchor="middle" font-weight="700" fill="#c81e1e" transform="rotate(-90 1648 689)">P6 +5 V</text>
+<rect x="76" y="707.2" width="22" height="71.6" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="87" y="748" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 87 743)">A8 GND</text>
+<rect x="49" y="660.4" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#c81e1e" stroke-width="1.5"/>
+<text x="60" y="706" font-size="15" text-anchor="middle" font-weight="700" fill="#c81e1e" transform="rotate(-90 60 701)">A1 +5 V</text>
+<rect x="618" y="647.9" width="22" height="81.2" rx="5" fill="#ffffff" stroke="#1f2328" stroke-width="1.5"/>
+<text x="629" y="693.5" font-size="15" text-anchor="middle" font-weight="700" fill="#1f2328" transform="rotate(-90 629 688.5)">P12 GND</text>
+<rect x="718.1" y="97" width="90.8" height="22" rx="5" fill="#ffffff" stroke="#c2570c" stroke-width="1.5"/>
+<text x="763.5" y="113" font-size="15" text-anchor="middle" font-weight="700" fill="#c2570c">A2 3.3 V</text>
+<rect x="763.4" y="70" width="81.2" height="22" rx="5" fill="#ffffff" stroke="#7e22ce" stroke-width="1.5"/>
+<text x="804" y="86" font-size="15" text-anchor="middle" font-weight="700" fill="#7e22ce">A4 MCLK</text>
+<rect x="754.7" y="124" width="71.6" height="22" rx="5" fill="#ffffff" stroke="#8a6d00" stroke-width="1.5"/>
+<text x="790.5" y="140" font-size="15" text-anchor="middle" font-weight="700" fill="#8a6d00">D1 DMX</text>
+<text x="1870" y="1320" font-size="16" text-anchor="end" font-weight="400" fill="#1f2328">* R2 depends on a measurement, see the build guide.</text>
+<text x="1870" y="1346" font-size="16" text-anchor="end" font-weight="400" fill="#1f2328">The GND pin next to LIN and RIN must be found with a multimeter.</text>
+<text x="1870" y="1372" font-size="16" text-anchor="end" font-weight="400" fill="#1f2328">Signal names are as seen from the ESP32. Colors are a suggestion.</text>
+</svg>
