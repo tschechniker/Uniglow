@@ -31,7 +31,7 @@ FixtureState blend(const FixtureState& from, const FixtureState& to, uint32_t pr
 
 bool Scene::isValid(size_t fixtureCount) const {
   if (assignmentCount > assignments.size() || gradientCount > gradients.size() ||
-      movementCount > movements.size()) {
+      movementCount > movements.size() || dimmerCount > dimmers.size()) {
     return false;
   }
   for (size_t i = 0; i < gradientCount; ++i) {
@@ -40,6 +40,9 @@ bool Scene::isValid(size_t fixtureCount) const {
   for (size_t i = 0; i < movementCount; ++i) {
     if (!movements[i].isValid()) return false;
   }
+  for (size_t i = 0; i < dimmerCount; ++i) {
+    if (!dimmers[i].isValid()) return false;
+  }
   std::array<bool, kMaxFixtures> used{};
   for (size_t i = 0; i < assignmentCount; ++i) {
     const FixtureAssignment& assignment = assignments[i];
@@ -47,7 +50,8 @@ bool Scene::isValid(size_t fixtureCount) const {
     if (used[assignment.fixture]) return false;
     used[assignment.fixture] = true;
     if (assignment.gradient < FixtureAssignment::kNone || assignment.gradient >= gradientCount ||
-        assignment.movement < FixtureAssignment::kNone || assignment.movement >= movementCount) {
+        assignment.movement < FixtureAssignment::kNone || assignment.movement >= movementCount ||
+        assignment.dimmer < FixtureAssignment::kNone || assignment.dimmer >= dimmerCount) {
       return false;
     }
   }
@@ -58,8 +62,11 @@ void ScenePlayer::start(const Scene& scene, const BeatTime& time) {
   scene_ = scene;
   gradientPhases_.fill(Phase());
   movementPhases_.fill(Phase());
+  dimmerPhases_.fill(Phase());
   for (BeatCycle& cycle : gradientBeats_) cycle.start(time);
   for (BeatCycle& cycle : movementBeats_) cycle.start(time);
+  for (BeatCycle& cycle : dimmerBeats_) cycle.start(time);
+  prepare();
 }
 
 void ScenePlayer::replace(const Scene& scene, const BeatTime& time) {
@@ -73,23 +80,45 @@ void ScenePlayer::replace(const Scene& scene, const BeatTime& time) {
         scene_.movements[i].beatsPerCycle != scene.movements[i].beatsPerCycle) {
       movementBeats_[i].start(time);
     }
+    if (i >= scene_.dimmerCount ||
+        scene_.dimmers[i].beatsPerCycle != scene.dimmers[i].beatsPerCycle) {
+      dimmerBeats_[i].start(time);
+    }
   }
   scene_ = scene;
+  prepare();
+}
+
+void ScenePlayer::prepare() {
+  gradientShares_.fill(false);
+  dimmerShares_.fill(false);
+  for (size_t i = 0; i < scene_.assignmentCount; ++i) {
+    const FixtureAssignment& assignment = scene_.assignments[i];
+    if (assignment.gradient == FixtureAssignment::kNone ||
+        assignment.dimmer == FixtureAssignment::kNone) {
+      continue;
+    }
+    const auto gradient = static_cast<size_t>(assignment.gradient);
+    if (scene_.gradients[gradient].colorCount < 2) continue;  // does not change
+    gradientShares_[gradient] = true;
+    dimmerShares_[static_cast<size_t>(assignment.dimmer)] = true;
+  }
 }
 
 void ScenePlayer::advance(uint32_t elapsedMs, float speed, float maxFlashHz,
                           const BeatTime& time) {
   for (size_t i = 0; i < scene_.gradientCount; ++i) {
     const ColorGradient& gradient = scene_.gradients[i];
+    const float flashHz = gradientShares_[i] ? maxFlashHz / 2.0F : maxFlashHz;
     if (gradient.beatsPerColor > 0) {
       // One flash takes two color changes: on and off.
       gradientBeats_[i].advance(time, gradient.beatsPerColor, gradient.colorCount,
-                                maxFlashHz * 2.0F);
+                                flashHz * 2.0F);
       gradientPhases_[i] = phaseOf(gradientBeats_[i], gradient.cyclesPerSecond);
       continue;
     }
     gradientPhases_[i].advance(
-        elapsedMs, gradient.limitedSpeed(gradient.cyclesPerSecond * speed, maxFlashHz));
+        elapsedMs, gradient.limitedSpeed(gradient.cyclesPerSecond * speed, flashHz));
   }
   for (size_t i = 0; i < scene_.movementCount; ++i) {
     const Movement& movement = scene_.movements[i];
@@ -99,6 +128,17 @@ void ScenePlayer::advance(uint32_t elapsedMs, float speed, float maxFlashHz,
       movementPhases_[i] = phaseOf(movementBeats_[i], movement.cyclesPerSecond);
     } else {
       movementPhases_[i].advance(elapsedMs, movement.cyclesPerSecond * speed);
+    }
+  }
+  for (size_t i = 0; i < scene_.dimmerCount; ++i) {
+    const DimmerEffect& dimmer = scene_.dimmers[i];
+    const float limit = dimmer.maxSpeed(dimmerShares_[i] ? maxFlashHz / 2.0F : maxFlashHz);
+    if (dimmer.beatsPerCycle > 0) {
+      dimmerBeats_[i].advance(time, dimmer.beatsPerCycle, 1, limit);
+      dimmerPhases_[i] = phaseOf(dimmerBeats_[i], dimmer.cyclesPerSecond);
+    } else {
+      dimmerPhases_[i].advance(elapsedMs,
+                               std::clamp(dimmer.cyclesPerSecond * speed, -limit, limit));
     }
   }
 }
@@ -122,6 +162,13 @@ void ScenePlayer::render(FixtureStates& states) const {
       const PanTilt position = scene_.movements[index].sample(
           movementPhases_[index].shifted(assignment.movementOffset));
       state.set(Capability::Pan, position.pan).set(Capability::Tilt, position.tilt);
+    }
+    if (assignment.dimmer != FixtureAssignment::kNone) {
+      const auto index = static_cast<size_t>(assignment.dimmer);
+      const uint32_t level = scene_.dimmers[index].sample(
+          dimmerPhases_[index].shifted(assignment.dimmerOffset));
+      const uint32_t base = state.get(Capability::Dimmer);
+      state.set(Capability::Dimmer, static_cast<uint16_t>(base * level / kFullValue));
     }
   }
 }

@@ -340,6 +340,84 @@ static void test_changing_speed_every_frame_never_jumps() {
   }
 }
 
+// --- Brightness ---
+
+static DimmerEffect dimmerOf(DimmerShape shape) {
+  DimmerEffect effect;
+  effect.shape = shape;
+  return effect;
+}
+
+static void test_waves_reach_their_levels() {
+  struct Expected {
+    DimmerShape shape;
+    uint16_t start, quarter, half, end;
+  };
+  for (const Expected& expected : {Expected{DimmerShape::Sine, 65535, 32768, 0, 65535},
+                                   Expected{DimmerShape::Triangle, 65535, 32768, 0, 65535},
+                                   Expected{DimmerShape::RampUp, 0, 16384, 32768, 65535},
+                                   Expected{DimmerShape::RampDown, 65535, 49151, 32768, 0},
+                                   Expected{DimmerShape::Pulse, 65535, 65535, 0, 0}}) {
+    const DimmerEffect effect = dimmerOf(expected.shape);
+    TEST_ASSERT_UINT16_WITHIN(1, expected.start, effect.sample(Phase(0)));
+    TEST_ASSERT_UINT16_WITHIN(1, expected.quarter, effect.sample(Phase(kQuarter)));
+    TEST_ASSERT_UINT16_WITHIN(1, expected.half, effect.sample(Phase(kHalf)));
+    TEST_ASSERT_UINT16_WITHIN(1, expected.end, effect.sample(Phase(0xFFFFFFFFU)));
+  }
+}
+
+static void test_waves_stay_between_their_levels() {
+  for (size_t shape = 0; shape < kDimmerShapeCount; ++shape) {
+    DimmerEffect effect = dimmerOf(static_cast<DimmerShape>(shape));
+    effect.low = 1000;
+    effect.high = 50000;
+    effect.fade = 65535;
+    uint16_t lowest = 65535;
+    uint16_t highest = 0;
+    for (uint32_t i = 0; i < 4096; ++i) {
+      const uint16_t value = effect.sample(Phase(i << 20));
+      lowest = std::min(lowest, value);
+      highest = std::max(highest, value);
+    }
+    TEST_ASSERT_UINT16_WITHIN(20, 1000, lowest);
+    TEST_ASSERT_UINT16_WITHIN(20, 50000, highest);
+    TEST_ASSERT_TRUE(lowest >= 1000 && highest <= 50000);
+  }
+}
+
+static void test_pulse_edges() {
+  DimmerEffect effect = dimmerOf(DimmerShape::Pulse);
+  effect.hold = 16384;  // a quarter
+  TEST_ASSERT_EQUAL_UINT16(65535, effect.sample(Phase(kQuarter - 1024)));
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(kQuarter)));
+  effect.fade = 65535;  // both edges take a quarter
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(0)));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, effect.sample(Phase(kQuarter / 2)));
+  TEST_ASSERT_EQUAL_UINT16(65535, effect.sample(Phase(kQuarter)));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, effect.sample(Phase(kQuarter + kQuarter / 2)));
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(kHalf)));
+  effect.hold = 0;
+  TEST_ASSERT_EQUAL_UINT16(0, effect.sample(Phase(0)));
+}
+
+static void test_dimmer_validation() {
+  DimmerEffect effect;
+  TEST_ASSERT_TRUE(effect.isValid());
+  effect.hold = DimmerEffect::kMaxHold + 1;
+  TEST_ASSERT_FALSE(effect.isValid());
+  effect = DimmerEffect();
+  effect.cyclesPerSecond = NAN;
+  TEST_ASSERT_FALSE(effect.isValid());
+  TEST_ASSERT_FALSE(dimmerOf(static_cast<DimmerShape>(kDimmerShapeCount)).isValid());
+}
+
+static void test_wave_speed_respects_the_flash_limit() {
+  const DimmerEffect effect;
+  TEST_ASSERT_EQUAL_FLOAT(3.0F, effect.maxSpeed(3.0F));
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, effect.maxSpeed(-1.0F));
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, effect.maxSpeed(NAN));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_phase_advances_by_speed);
@@ -365,5 +443,10 @@ int main() {
   RUN_TEST(test_movement_validation);
   RUN_TEST(test_no_shape_jumps);
   RUN_TEST(test_changing_speed_every_frame_never_jumps);
+  RUN_TEST(test_waves_reach_their_levels);
+  RUN_TEST(test_waves_stay_between_their_levels);
+  RUN_TEST(test_pulse_edges);
+  RUN_TEST(test_dimmer_validation);
+  RUN_TEST(test_wave_speed_respects_the_flash_limit);
   return UNITY_END();
 }

@@ -103,7 +103,7 @@ Offset shapeAt(const Movement& movement, Phase phase) {
   return {std::cos(angle), std::sin(angle)};
 }
 
-uint16_t toPosition(float value) {
+uint16_t toValue(float value) {
   return static_cast<uint16_t>(std::lround(std::clamp(value, 0.0F, 65535.0F)));
 }
 
@@ -122,7 +122,32 @@ PanTilt alongPoints(const Movement& movement, Phase phase) {
   const float start = backwards ? 0.0F : 1.0F - travel;
   const float way = std::clamp((step.fraction - start) / travel, 0.0F, 1.0F);
   const float eased = way * way * (3.0F - 2.0F * way);
-  return {toPosition(mix(from.pan, to.pan, eased)), toPosition(mix(from.tilt, to.tilt, eased))};
+  return {toValue(mix(from.pan, to.pan, eased)), toValue(mix(from.tilt, to.tilt, eased))};
+}
+
+// Brightness of a wave, 0..1.
+float waveLevel(const DimmerEffect& effect, Phase phase) {
+  const float position = static_cast<float>(phase.value()) / kCycle;
+  switch (effect.shape) {
+    case DimmerShape::Triangle:
+      return std::abs(1.0F - 2.0F * position);
+    case DimmerShape::RampUp:
+      return position;
+    case DimmerShape::RampDown:
+      return 1.0F - position;
+    case DimmerShape::Pulse: {
+      const float hold = static_cast<float>(effect.hold) / 65536.0F;
+      const float edge =
+          static_cast<float>(effect.fade) / 65535.0F * std::min(hold, 1.0F - hold);
+      if (position < edge) return position / edge;
+      if (position < hold) return 1.0F;
+      if (position < hold + edge) return 1.0F - (position - hold) / edge;
+      return 0.0F;
+    }
+    case DimmerShape::Sine:
+      break;
+  }
+  return 0.5F + 0.5F * std::cos(angleOf(phase.value()));
 }
 
 }  // namespace
@@ -179,8 +204,22 @@ PanTilt Movement::sample(Phase phase) const {
     const float sine = std::sin(angle);
     offset = {offset.pan * cosine - offset.tilt * sine, offset.pan * sine + offset.tilt * cosine};
   }
-  return {toPosition(static_cast<float>(center.pan) + offset.pan),
-          toPosition(static_cast<float>(center.tilt) + offset.tilt)};
+  return {toValue(static_cast<float>(center.pan) + offset.pan),
+          toValue(static_cast<float>(center.tilt) + offset.tilt)};
+}
+
+bool DimmerEffect::isValid() const {
+  return std::isfinite(cyclesPerSecond) && static_cast<size_t>(shape) < kDimmerShapeCount &&
+         hold <= kMaxHold;
+}
+
+uint16_t DimmerEffect::sample(Phase phase) const {
+  return toValue(
+      mix(static_cast<float>(low), static_cast<float>(high), waveLevel(*this, phase)));
+}
+
+float DimmerEffect::maxSpeed(float maxFlashHz) const {
+  return std::isfinite(maxFlashHz) ? std::max(maxFlashHz, 0.0F) : 0.0F;
 }
 
 }  // namespace uniglow

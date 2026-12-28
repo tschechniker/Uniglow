@@ -100,4 +100,37 @@ struct Movement {
   uint32_t beatSteps() const;
 };
 
+// How the brightness changes. The values are not stored, only the names are.
+enum class DimmerShape : uint8_t {
+  Sine,  // Sine and Triangle are brightest at the start, which can be a beat
+  Triangle,
+  RampUp,    // gets brighter, then jumps back
+  RampDown,  // jumps to the maximum, then gets darker
+  Pulse,     // on and off, with soft or hard edges
+};
+
+constexpr size_t kDimmerShapeCount = 5;
+
+// Changes the brightness between two levels.
+struct DimmerEffect {
+  static constexpr uint16_t kMaxHold = 58982;  // 90 %
+
+  DimmerShape shape = DimmerShape::Sine;
+  uint16_t low = 0;
+  uint16_t high = 65535;
+  float cyclesPerSecond = 0.5F;
+  // Not 0: follows the music, and only the sign of cyclesPerSecond matters.
+  uint16_t beatsPerCycle = 0;
+
+  // Only for Pulse.
+  uint16_t hold = 32768;  // share of the cycle until the light goes out again
+  uint16_t fade = 0;      // softness of the edges, 65535 is as soft as possible
+
+  bool isValid() const;
+  uint16_t sample(Phase phase) const;
+
+  // The highest speed at which nothing flashes more often than maxFlashHz.
+  float maxSpeed(float maxFlashHz) const;
+};
+
 }  // namespace uniglow

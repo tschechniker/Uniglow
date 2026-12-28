@@ -241,6 +241,126 @@ static void test_points_are_reached_on_beats() {
   }
 }
 
+static Scene wavingScene(DimmerShape shape, float cyclesPerSecond) {
+  Scene scene = staticScene(kFullValue);
+  scene.dimmerCount = 1;
+  scene.dimmers[0].shape = shape;
+  scene.dimmers[0].cyclesPerSecond = cyclesPerSecond;
+  scene.assignments[0].dimmer = 0;
+  return scene;
+}
+
+static uint16_t dimmerOf(const ScenePlayer& player, size_t fixture = 0) {
+  FixtureStates states;
+  player.render(states);
+  return states[fixture].get(Capability::Dimmer);
+}
+
+static void test_dimmer_validation() {
+  Scene scene = wavingScene(DimmerShape::Sine, 1.0F);
+  TEST_ASSERT_TRUE(scene.isValid(1));
+  scene.assignments[0].dimmer = 1;
+  TEST_ASSERT_FALSE(scene.isValid(1));
+  scene.assignments[0].dimmer = -2;
+  TEST_ASSERT_FALSE(scene.isValid(1));
+  scene = wavingScene(DimmerShape::Sine, NAN);
+  TEST_ASSERT_FALSE(scene.isValid(1));
+  scene = wavingScene(DimmerShape::Sine, 1.0F);
+  scene.dimmerCount = kMaxSceneEffects + 1;
+  TEST_ASSERT_FALSE(scene.isValid(1));
+}
+
+static void test_wave_scales_the_base_dimmer() {
+  Scene scene = wavingScene(DimmerShape::RampDown, 1.0F);
+  scene.assignmentCount = 2;
+  scene.assignments[1] = scene.assignments[0];
+  scene.assignments[1].fixture = 1;
+  scene.assignments[1].dimmerOffset = 0x80000000U;
+  scene.assignments[0].base.set(Capability::Dimmer, 30000);
+  ScenePlayer player;
+  player.start(scene);
+  TEST_ASSERT_EQUAL_UINT16(30000, dimmerOf(player));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, dimmerOf(player, 1));
+  player.advance(250, 2.0F, kFlashHz);
+  TEST_ASSERT_UINT16_WITHIN(1, 15000, dimmerOf(player));
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, dimmerOf(player, 1));
+}
+
+static void test_wave_follows_beats() {
+  Scene scene = wavingScene(DimmerShape::RampDown, 0.1F);
+  scene.dimmers[0].beatsPerCycle = 2;
+  ScenePlayer player;
+  BeatTime time;
+  time.bpm = 120.0F;
+  player.start(scene, time);
+  for (const uint16_t expected : {65535, 32768, 65535, 32768}) {
+    player.advance(0, 1.0F, kFlashHz, time);
+    TEST_ASSERT_UINT16_WITHIN(1, expected, dimmerOf(player));
+    time.position += BeatTime::kBeat;
+  }
+}
+
+// Counts how often a value rises above the middle in 20 seconds.
+static int flashesIn20Seconds(const Scene& scene, bool beats, float limit) {
+  ScenePlayer player;
+  FixtureStates states;
+  BeatTime time;
+  time.bpm = beats ? 240.0F : 0.0F;
+  player.start(scene, time);
+  int flashes = 0;
+  bool wasBright = true;
+  for (int ms = 0; ms < 20000; ms += 5) {
+    time.position += static_cast<uint64_t>(static_cast<double>(time.bpm) / 60000.0 * 5.0 *
+                                           static_cast<double>(BeatTime::kBeat));
+    player.advance(5, 100.0F, limit, time);
+    player.render(states);
+    const float light = static_cast<float>(states[0].get(Capability::Dimmer)) / 65535.0F *
+                        static_cast<float>(states[0].get(Capability::Red)) / 65535.0F;
+    const bool bright = light > 0.5F;
+    if (bright && !wasBright) ++flashes;
+    wasBright = bright;
+  }
+  return flashes;
+}
+
+static void test_flash_limit_covers_color_and_brightness_together() {
+  for (const bool beats : {false, true}) {
+    for (const bool colors : {false, true}) {
+      Scene scene = wavingScene(DimmerShape::Pulse, 5.0F);
+      scene.assignments[0].base.set(Capability::Red, kFullValue);
+      scene.dimmers[0].beatsPerCycle = beats ? 1 : 0;
+      if (colors) {
+        scene.gradientCount = 1;
+        scene.gradients[0].colors = {Rgb{65535, 0, 0}, Rgb{0, 0, 0}};
+        scene.gradients[0].colorCount = 2;
+        scene.gradients[0].cyclesPerSecond = 4.0F;
+        scene.gradients[0].beatsPerColor = beats ? 1 : 0;
+        scene.assignments[0].gradient = 0;
+      }
+      const int flashes = flashesIn20Seconds(scene, beats, 2.0F);
+      TEST_ASSERT_GREATER_THAN_INT(0, flashes);
+      TEST_ASSERT_LESS_OR_EQUAL_INT(41, flashes);
+    }
+  }
+}
+
+// Two effects on the same fixture get half of the limit each.
+static void test_color_and_brightness_share_the_flash_limit() {
+  Scene scene = wavingScene(DimmerShape::RampDown, 5.0F);
+  scene.gradientCount = 1;
+  scene.gradients[0].colors = {Rgb{65535, 0, 0}, Rgb{0, 0, 0}};
+  scene.gradients[0].colorCount = 2;
+  scene.assignments[0].gradient = 0;
+  ScenePlayer player;
+  player.start(scene);
+  player.advance(250, 1.0F, 2.0F);  // at 1 Hz
+  TEST_ASSERT_UINT16_WITHIN(1, 49151, dimmerOf(player));
+  scene.gradients[0].colorCount = 1;  // never changes
+  player.start(scene);
+  player.advance(250, 1.0F, 2.0F);  // at 2 Hz
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, dimmerOf(player));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_scene_validation);
@@ -255,5 +375,10 @@ int main() {
   RUN_TEST(test_playing_scene_does_not_depend_on_the_original);
   RUN_TEST(test_scene_changes_never_jump);
   RUN_TEST(test_points_are_reached_on_beats);
+  RUN_TEST(test_dimmer_validation);
+  RUN_TEST(test_wave_scales_the_base_dimmer);
+  RUN_TEST(test_wave_follows_beats);
+  RUN_TEST(test_flash_limit_covers_color_and_brightness_together);
+  RUN_TEST(test_color_and_brightness_share_the_flash_limit);
   return UNITY_END();
 }
