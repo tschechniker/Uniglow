@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <unity.h>
 
+#include <atomic>
+#include <memory>
+#include <thread>
+
 #include "uniglow/dmx.h"
 #include "uniglow/dmx_frame.h"
 #include "uniglow/dmx_timing.h"
@@ -80,6 +84,72 @@ static void test_frame_has_start_code_and_all_channels() {
   TEST_ASSERT_EQUAL_UINT8(255, frame.data()[512]);
 }
 
+// A universe in which every channel has the same value.
+static Universe filled(uint8_t value) {
+  Universe universe;
+  for (size_t i = 0; i < Universe::size(); ++i) universe.set(i, value);
+  return universe;
+}
+
+static void test_buffer_sends_nothing_before_the_first_frame() {
+  DmxFrameBuffer buffer;
+  TEST_ASSERT_NULL(buffer.nextFrame());
+  TEST_ASSERT_EQUAL_UINT32(0, buffer.repeated());
+}
+
+static void test_buffer_repeats_the_last_frame_if_the_next_one_is_late() {
+  DmxFrameBuffer buffer;
+  buffer.publish(filled(1));
+  TEST_ASSERT_EQUAL_UINT8(1, buffer.nextFrame()[512]);
+  TEST_ASSERT_EQUAL_UINT8(1, buffer.nextFrame()[512]);
+  TEST_ASSERT_EQUAL_UINT8(1, buffer.nextFrame()[1]);
+  TEST_ASSERT_EQUAL_UINT32(2, buffer.repeated());
+  buffer.publish(filled(2));
+  TEST_ASSERT_EQUAL_UINT8(2, buffer.nextFrame()[1]);
+  TEST_ASSERT_EQUAL_UINT32(2, buffer.repeated());
+}
+
+static void test_buffer_never_changes_the_frame_that_is_sent() {
+  DmxFrameBuffer buffer;
+  buffer.publish(filled(1));
+  const uint8_t* const sending = buffer.nextFrame();
+  // More frames than there are places.
+  for (uint8_t value = 2; value < 10; ++value) {
+    buffer.publish(filled(value));
+    TEST_ASSERT_EQUAL_UINT8(0, sending[0]);
+    TEST_ASSERT_EACH_EQUAL_UINT8(1, sending + 1, 512);
+  }
+  // Older frames are skipped.
+  const uint8_t* const next = buffer.nextFrame();
+  TEST_ASSERT_EACH_EQUAL_UINT8(9, next + 1, 512);
+  TEST_ASSERT_EQUAL_UINT32(0, buffer.repeated());
+}
+
+static void test_buffer_does_not_mix_frames_of_two_threads() {
+  const auto buffer = std::make_unique<DmxFrameBuffer>();
+  std::atomic<bool> stop{false};
+  std::thread writer([&] {
+    for (uint32_t i = 0; !stop; ++i) buffer->publish(filled(static_cast<uint8_t>(i)));
+  });
+  uint32_t checked = 0;
+  uint32_t mixed = 0;
+  while (checked < 100000) {
+    const uint8_t* const frame = buffer->nextFrame();
+    if (!frame) continue;
+    ++checked;
+    const uint8_t first = frame[1];
+    for (size_t i = 2; i < DmxFrame::size(); ++i) {
+      if (frame[i] != first) {
+        ++mixed;
+        break;
+      }
+    }
+  }
+  stop = true;
+  writer.join();
+  TEST_ASSERT_EQUAL_UINT32(0, mixed);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_address_converts_first_and_last_channel);
@@ -90,5 +160,9 @@ int main() {
   RUN_TEST(test_universe_clear);
   RUN_TEST(test_timing_fits_into_40_frames_per_second);
   RUN_TEST(test_frame_has_start_code_and_all_channels);
+  RUN_TEST(test_buffer_sends_nothing_before_the_first_frame);
+  RUN_TEST(test_buffer_repeats_the_last_frame_if_the_next_one_is_late);
+  RUN_TEST(test_buffer_never_changes_the_frame_that_is_sent);
+  RUN_TEST(test_buffer_does_not_mix_frames_of_two_threads);
   return UNITY_END();
 }
