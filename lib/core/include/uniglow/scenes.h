@@ -33,7 +33,7 @@ struct Scene {
   Name name;
   std::array<FixtureAssignment, kMaxFixtures> assignments{};
   std::array<ColorGradient, kMaxSceneEffects> gradients{};
-  std::array<CircleMovement, kMaxSceneEffects> movements{};
+  std::array<Movement, kMaxSceneEffects> movements{};
   uint8_t assignmentCount = 0;
   uint8_t gradientCount = 0;
   uint8_t movementCount = 0;

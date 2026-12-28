@@ -72,9 +72,10 @@ enum class EditResult : uint8_t {
 
 // The version of the stored documents. Must grow with every change that older
 // versions of Uniglow cannot read, which includes new members: they treat these
-// as damage. The document "format" then contains {"format": <version>}. Without
-// it, the version is 1.
-constexpr uint32_t kStorageFormat = 1;
+// as damage. The document "format" contains {"format": <version>}. Without it,
+// the version is 1. It is written before the first scene in the new format.
+// 2: movements have a shape.
+constexpr uint32_t kStorageFormat = 2;
 
 enum class StorageState : uint8_t {
   None,  // there is no storage
@@ -165,6 +166,7 @@ class Controller {
   bool isUnfinishedSampleShow();
   bool isStored(StorageKey key, const JsonWriter& expected);
   StorageState checkFormat();
+  bool storeFormat();
   bool loadStorage();
   bool loadShow();
   bool loadLiveState(JsonDocument& document);
@@ -193,6 +195,7 @@ class Controller {
   // API thread only.
   Storage* storage_ = nullptr;
   uint32_t nextId_ = 1;
+  uint32_t storedFormat_ = 1;
   StorageState storageState_ = StorageState::None;
   LiveSavePolicy policy_;
   uint32_t savedRevision_ = 0;

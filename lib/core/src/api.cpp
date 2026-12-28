@@ -341,9 +341,17 @@ ApiResponse Api::showEffects() {
   range(json, "cyclesPerSecond", -5.0F, 5.0F);
   json.endObject();
   json.beginObject()
-      .member("type", "circle")
+      .member("type", "movement")
       .member("list", "movements")
       .member("maxPerScene", static_cast<uint32_t>(kMaxSceneEffects));
+  json.key("shapes").beginArray();
+  for (size_t i = 0; i < kMovementShapeCount; ++i) {
+    json.value(movementShapeName(static_cast<MovementShape>(i)));
+  }
+  json.endArray()
+      .member("minPoints", static_cast<uint32_t>(kMinMovementPoints))
+      .member("maxPoints", static_cast<uint32_t>(kMaxMovementPoints));
+  range(json, "hold", 0.0F, 0.9F);
   range(json, "center", 0.0F, 1.0F);
   range(json, "radius", 0.0F, 1.0F);
   range(json, "cyclesPerSecond", -5.0F, 5.0F);

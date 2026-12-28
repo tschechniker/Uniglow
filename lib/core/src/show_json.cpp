@@ -122,8 +122,8 @@ bool readColor(const JsonValue& value, Rgb& color) {
   return true;
 }
 
-void writePair(JsonWriter& json, std::string_view name, uint16_t pan, uint16_t tilt) {
-  json.key(name).beginArray().value(toFraction(pan)).value(toFraction(tilt)).endArray();
+void writePair(JsonWriter& json, uint16_t pan, uint16_t tilt) {
+  json.beginArray().value(toFraction(pan)).value(toFraction(tilt)).endArray();
 }
 
 bool readPair(const JsonValue& value, uint16_t& pan, uint16_t& tilt) {
@@ -146,9 +146,48 @@ bool readGradient(const JsonValue& value, ColorGradient& gradient) {
          readBeats(value["beatsPerColor"], kMaxBeats, gradient.beatsPerColor);
 }
 
-bool readMovement(const JsonValue& value, CircleMovement& movement) {
-  if (!hasOnlyMembers(value, {"center", "radius", "cyclesPerSecond", "beatsPerCycle"})) return false;
-  return readPair(value["center"], movement.center.pan, movement.center.tilt) &&
+// Only circles have no shape: they come from versions without other shapes.
+bool readShape(const JsonValue& value, MovementShape& shape) {
+  shape = MovementShape::Circle;
+  if (!value.exists()) return true;
+  char buffer[16];
+  std::string_view text;
+  if (!value.getText(buffer, sizeof(buffer), text)) return false;
+  for (size_t i = 0; i < kMovementShapeCount; ++i) {
+    shape = static_cast<MovementShape>(i);
+    if (movementShapeName(shape) == text) return true;
+  }
+  return false;
+}
+
+bool readPoints(const JsonValue& value, Movement& movement) {
+  if (!value.exists()) return true;
+  if (!value.is(JsonType::Array)) return false;
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    if (movement.pointCount >= movement.points.size()) return false;
+    PanTilt& point = movement.points[movement.pointCount];
+    if (!readPair(v, point.pan, point.tilt)) return false;
+    ++movement.pointCount;
+  }
+  return true;
+}
+
+bool readMovement(const JsonValue& value, Movement& movement) {
+  if (!hasOnlyMembers(value, {"shape", "center", "radius", "rotation", "seed", "hold", "points",
+                              "cyclesPerSecond", "beatsPerCycle"})) {
+    return false;
+  }
+  movement = Movement();
+  uint32_t seed = 0;
+  if (!readShape(value["shape"], movement.shape) || !readPoints(value["points"], movement) ||
+      (value["rotation"].exists() && !readOffset(value["rotation"], movement.rotation)) ||
+      (value["hold"].exists() && !readFraction(value["hold"], movement.hold)) ||
+      (value["seed"].exists() && !readWhole(value["seed"], 0, 65535, seed))) {
+    return false;
+  }
+  movement.seed = static_cast<uint16_t>(seed);
+  return movement.isValid() &&
+         readPair(value["center"], movement.center.pan, movement.center.tilt) &&
          readPair(value["radius"], movement.panRadius, movement.tiltRadius) &&
          readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond, kMaxCyclesPerSecond,
                    movement.cyclesPerSecond) &&
@@ -208,6 +247,26 @@ void writeEffect(JsonWriter& json, std::string_view name, std::string_view offse
 }
 
 }  // namespace
+
+std::string_view movementShapeName(MovementShape shape) {
+  switch (shape) {
+    case MovementShape::Circle:
+      return "circle";
+    case MovementShape::Line:
+      return "line";
+    case MovementShape::Eight:
+      return "eight";
+    case MovementShape::Rectangle:
+      return "rectangle";
+    case MovementShape::Star:
+      return "star";
+    case MovementShape::Random:
+      return "random";
+    case MovementShape::Points:
+      return "points";
+  }
+  return {};
+}
 
 bool hasOnlyMembers(const JsonValue& object, std::initializer_list<std::string_view> names) {
   if (!object.is(JsonType::Object)) return false;
@@ -325,11 +384,20 @@ void writeScene(JsonWriter& json, const Show& show, const SceneInfo& info, const
   }
   json.endArray().key("movements").beginArray();
   for (size_t i = 0; i < scene.movementCount; ++i) {
-    const CircleMovement& movement = scene.movements[i];
-    json.beginObject();
-    writePair(json, "center", movement.center.pan, movement.center.tilt);
-    writePair(json, "radius", movement.panRadius, movement.tiltRadius);
-    json.member("cyclesPerSecond", movement.cyclesPerSecond)
+    const Movement& movement = scene.movements[i];
+    json.beginObject().member("shape", movementShapeName(movement.shape));
+    writePair(json.key("center"), movement.center.pan, movement.center.tilt);
+    writePair(json.key("radius"), movement.panRadius, movement.tiltRadius);
+    json.member("rotation", rounded(static_cast<double>(movement.rotation) / kCycle))
+        .member("seed", uint32_t{movement.seed})
+        .member("hold", toFraction(movement.hold))
+        .key("points")
+        .beginArray();
+    for (size_t k = 0; k < movement.pointCount; ++k) {
+      writePair(json, movement.points[k].pan, movement.points[k].tilt);
+    }
+    json.endArray()
+        .member("cyclesPerSecond", movement.cyclesPerSecond)
         .member("beatsPerCycle", uint32_t{movement.beatsPerCycle})
         .endObject();
   }
