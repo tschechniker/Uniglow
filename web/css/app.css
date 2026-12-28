@@ -299,6 +299,16 @@ summary::before { content: '▸'; color: var(--muted); }
 summary strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .colors { display: flex; flex-wrap: wrap; gap: .5rem; }
 .gradient { height: 1.5rem; border-radius: .5rem; }
+.points [aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.preview { justify-self: center; width: 100%; max-width: 24rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--ground); overflow: hidden; }
+.preview svg { width: 100%; height: auto; }
+.preview .pickable { cursor: crosshair; touch-action: manipulation; }
+.preview .axes { stroke: var(--line); stroke-width: 1; }
+.preview .path { stroke: var(--muted); stroke-width: 3; }
+.preview .dot { fill: var(--accent); stroke: var(--ground); pointer-events: none; }
+.preview .point circle { fill: var(--raised); stroke: var(--line); }
+.preview .point text { fill: var(--text); stroke: none; font-size: 1rem; text-anchor: middle; dominant-baseline: central; }
+.preview .selected circle { stroke: var(--accent); stroke-width: 4; }
 .warnings { display: grid; gap: .5rem; }
 .warnings p { padding: .6rem 1rem; border-left: .35rem solid var(--danger); border-radius: .5rem; background: var(--panel); font-weight: 600; }
 .warnings:empty { display: none; }

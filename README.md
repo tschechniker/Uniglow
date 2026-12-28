@@ -12,7 +12,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 |---|---|
 | One DMX universe with 512 channels | works |
 | Fixtures: dimmer, RGB, white/amber/UV, 8/16-bit pan/tilt, color wheel, gobo, shutter | works |
-| Effects: color gradient, circle movement | works |
+| Effects: color gradient; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
 | Scenes with crossfade | works |
 | Colors, movements and fades in time with the beat | works, with simulated music |
 | Reactions: speed follows the tempo, scene changes after a number of beats | works, with simulated music |
@@ -136,7 +136,7 @@ The show has its own area in the flash. It depends on how you install a new vers
 | `esptool erase-flash`, or writing with the option `--erase-all` | **lost** |
 | `pio run -t erase` | **lost** |
 
-If the show cannot be read, or if a newer version of Uniglow has saved it, the sample show runs. The web interface then says that nothing is saved, and the saved show stays as it is. To start again with an empty storage, erase only the show:
+If the show cannot be read, or if a newer version of Uniglow has saved it, the sample show runs. The web interface then says that nothing is saved, and the saved show stays as it is. Version 0.2.0 and older cannot read scenes that a later version has saved. To start again with an empty storage, erase only the show:
 
 ```sh
 esptool --chip esp32s3 erase-region 0x610000 0x100000
@@ -215,7 +215,7 @@ audio input -> analysis -> features -> reaction rules
 - `src/platform` connects the core to the ESP32 and to Linux. Both use the same web server in `src/platform/sockets`.
 - Effects work with capabilities such as "RGB" or "pan/tilt" instead of channel numbers.
 - Effects run on a continuous phase. The speed can change at any time without a jump in light or movement.
-- Effects can also follow the beat: each color, circle or fade takes a chosen number of beats and ends on one.
+- Effects can also follow the beat: each color, round of a movement or fade takes a chosen number of beats and ends on one. With your own points, the head reaches each point on a beat.
 
 ### Safety
 

@@ -6,6 +6,7 @@ import {
 import { el } from '../dom.js';
 import { capabilitiesOf, hasLight } from '../fixture-model.js';
 import { formatNumber, t } from '../i18n.js';
+import { createPreview } from '../movement.js';
 import { createSlider } from '../slider.js';
 
 const USUAL_MAX_SPEED = 2; // cycles per second
@@ -136,7 +137,7 @@ export async function createSceneEditor(app, id) {
   const { id: sceneId, revision: loadedRevision, ...scene } = loaded;
   let revision = loadedRevision;
   let saved = isNew ? '' : JSON.stringify(scene);
-  const [gradientLimits, movementLimits] = ['gradient', 'circle'].map(
+  const [gradientLimits, movementLimits] = ['gradient', 'movement'].map(
     (type) => effects.find((effect) => effect.type === type));
 
   const isDirty = () => JSON.stringify(scene) !== saved;
@@ -199,25 +200,137 @@ export async function createSceneEditor(app, id) {
       }, changed));
   }
 
+  // The selected point of each movement, kept while the card is drawn again.
+  const selectedPoints = new WeakMap();
+  let previews = [];
+
+  function pointControls(movement, render) {
+    const { points } = movement;
+    const selected = selectedPoints.get(movement);
+    const change = (index, focusKey) => {
+      selectedPoints.set(movement, index);
+      render(focusKey);
+      changed();
+    };
+    const choices = points.map((_, i) => {
+      const choice = button(String(i + 1), () => change(i, `point${i}`));
+      choice.ariaLabel = t('scenes.point', { number: i + 1 });
+      choice.ariaPressed = String(i === selected);
+      choice.dataset.key = `point${i}`;
+      return choice;
+    });
+    const add = button('+', () => {
+      points.splice(selected + 1, 0, [...points[selected]]);
+      change(selected + 1, `point${selected + 1}`);
+    });
+    add.ariaLabel = t('scenes.addPoint');
+    add.disabled = points.length >= movementLimits.maxPoints;
+    const remove = button('−', () => {
+      points.splice(selected, 1);
+      const next = Math.min(selected, points.length - 1);
+      change(next, `point${next}`);
+    });
+    remove.ariaLabel = t('scenes.removePoint', { number: selected + 1 });
+    remove.disabled = points.length <= movementLimits.minPoints;
+    return el('div', { className: 'colors points' }, ...choices, add, remove);
+  }
+
   function movementCard(movement, index) {
     const title = t('scenes.movementName', { letter: letter(index) });
-    const part = (key, axis, text) => fractionSlider(t(text), movement[key][axis], (value) => {
-      movement[key][axis] = value;
+    const preview = createPreview(movement, t('scenes.path', { name: title }), (position) => {
+      const { points } = movement;
+      // The picture is 4:3, so distances count more along pan.
+      const distances = points.map(([pan, tilt]) => Math.hypot((pan - position[0]) * 4, (tilt - position[1]) * 3));
+      const nearest = distances.indexOf(Math.min(...distances));
+      if (distances[nearest] < 0.25) selectedPoints.set(movement, nearest);
+      else points[selectedPoints.get(movement)] = position.map((value) => Math.round(value * 100) / 100);
+      render();
       changed();
     });
+    previews.push(preview);
+    const update = () => {
+      preview.draw(selectedPoints.get(movement));
+      changed();
+    };
+    const part = (values, axis, text) => fractionSlider(t(text), values[axis], (value) => {
+      values[axis] = value;
+      update();
+    });
+    const content = el('div', { className: 'stack' });
+
+    const choice = select(movementLimits.shapes.map((shape) => [shape, t(`shape.${shape}`)]), movement.shape, (shape) => {
+      const usedPoints = movement.shape === 'points';
+      movement.shape = shape;
+      if (shape === 'points' && movement.points.length < movementLimits.minPoints) {
+        movement.points = [[0.35, 0.4], [0.65, 0.4], [0.5, 0.6]];
+        movement.hold = 0.5;
+      }
+      // The beats now count for one point or for a whole round.
+      if (movement.beatsPerCycle > 0 && usedPoints !== (shape === 'points')) {
+        movement.beatsPerCycle = shape === 'points' ? 4 : 16;
+      }
+      render();
+      changed();
+    });
+
+    function shapeControls() {
+      if (movement.shape === 'points') {
+        const point = movement.points[selectedPoints.get(movement)];
+        const hold = createSlider({
+          label: t('scenes.hold'),
+          min: 0,
+          max: movementLimits.hold[1] * 100,
+          format: percentText,
+          onInput: (percent) => { movement.hold = percent / 100; update(); },
+        });
+        hold.set(Math.round(movement.hold * 100));
+        return [el('small', {}, t('scenes.pointsHint')), pointControls(movement, render),
+          el('div', { className: 'columns' },
+            part(point, 0, 'function.pan'), part(point, 1, 'function.tilt'), hold.element)];
+      }
+      const controls = [part(movement.center, 0, 'scenes.centerPan'), part(movement.center, 1, 'scenes.centerTilt'),
+        part(movement.radius, 0, 'scenes.radiusPan')];
+      if (movement.shape !== 'line') controls.push(part(movement.radius, 1, 'scenes.radiusTilt'));
+      if (movement.shape === 'random') {
+        return [button(t('scenes.shuffle'), () => {
+          movement.seed = Math.floor(Math.random() * 65536);
+          update();
+        }), el('div', { className: 'columns' }, ...controls)];
+      }
+      const rotation = createSlider({
+        label: t('scenes.rotation'),
+        min: 0,
+        max: 355,
+        step: 5,
+        format: (value) => `${formatNumber(value)}°`,
+        onInput: (degrees) => { movement.rotation = degrees / 360; update(); },
+      });
+      rotation.set(Math.round(movement.rotation * 360));
+      return [el('div', { className: 'columns' }, ...controls, rotation.element)];
+    }
+
+    // After a change, the focus returns to the control that caused it.
+    function render(focusKey) {
+      const last = Math.max(movement.points.length - 1, 0);
+      selectedPoints.set(movement, Math.min(selectedPoints.get(movement) ?? 0, last));
+      content.replaceChildren(...shapeControls(), ...speedControls(movement, {
+        key: 'beatsPerCycle',
+        label: movement.shape === 'points' ? 'scenes.beatsPerPoint' : 'scenes.beatsPerCycle',
+        choices: CYCLE_BEATS,
+      }, update));
+      preview.draw(selectedPoints.get(movement));
+      if (focusKey) content.querySelector(`[data-key="${focusKey}"]`)?.focus();
+    }
+    render();
     return effectCard(title, () => removeEffect('movements', 'movement', index),
-      el('div', { className: 'columns' },
-        part('center', 0, 'scenes.centerPan'), part('center', 1, 'scenes.centerTilt'),
-        part('radius', 0, 'scenes.radiusPan'), part('radius', 1, 'scenes.radiusTilt')),
-      ...speedControls(movement, {
-        key: 'beatsPerCycle', label: 'scenes.beatsPerCycle', choices: CYCLE_BEATS,
-      }, changed));
+      field(t('scenes.shape'), choice), preview.element, content);
   }
 
   const gradients = el('section', { className: 'panel' });
   const movements = el('section', { className: 'panel' });
 
   function renderEffects() {
+    previews = [];
     const section = (title, list, createCard, limits, create) => {
       const add = button(t('scenes.addEffect'), () => {
         scene[list].push(create());
@@ -232,7 +345,17 @@ export async function createSceneEditor(app, id) {
       gradientLimits, () => ({ colors: ['#ffffff', '#0020ff'], cyclesPerSecond: 0.1, beatsPerColor: 4 })),
     el('small', {}, t('scenes.flashHint')));
     movements.replaceChildren(...section(t('scenes.movements'), 'movements', movementCard,
-      movementLimits, () => ({ center: [0.5, 0.5], radius: [0.15, 0.1], cyclesPerSecond: 0.1, beatsPerCycle: 16 })));
+      movementLimits, () => ({
+        shape: 'circle',
+        center: [0.5, 0.5],
+        radius: [0.15, 0.1],
+        rotation: 0,
+        seed: 1,
+        hold: 0,
+        points: [],
+        cyclesPerSecond: 0.1,
+        beatsPerCycle: 16,
+      })));
   }
 
   // --- Fixtures ---
@@ -418,9 +541,28 @@ export async function createSceneEditor(app, id) {
   renderEffects();
   renderFixtures();
   changed();
+
+  // --- Preview ---
+
+  let bpm = EXAMPLE_BPM;
+  let lastTime = null;
+  let animation = 0;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function animate(time) {
+    const seconds = lastTime === null ? 0 : (time - lastTime) / 1000;
+    lastTime = time;
+    if (!calm.matches) previews.forEach((preview) => preview.advance(seconds, bpm));
+    animation = requestAnimationFrame(animate);
+  }
+  animation = requestAnimationFrame(animate);
+
   return {
     element,
     isDirty,
+    destroy() { cancelAnimationFrame(animation); },
+    showFrame({ audio }) {
+      bpm = audio.bpm > 0 ? audio.bpm : EXAMPLE_BPM;
+    },
     showState(state) {
       const isActive = state.scene === sceneId;
       activate.disabled = isActive;
