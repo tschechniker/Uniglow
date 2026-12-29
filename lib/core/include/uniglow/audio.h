@@ -7,12 +7,16 @@
 #include <mutex>
 #include <string_view>
 
+#include "uniglow/fft.h"
+
 namespace uniglow {
 
 // What the analysis knows about the music. Effects, scenes and reaction rules
 // only ever see these values, never samples.
 struct AudioFeatures {
-  float level = 0.0F;  // 0..1, like the three bands
+  // 0..1, how loud the source really is. Shows whether it is set correctly.
+  float level = 0.0F;
+  // 0..1, compared to the loudest part of the last seconds.
   float bass = 0.0F;
   float mid = 0.0F;
   float treble = 0.0F;
@@ -57,8 +61,8 @@ class SimulatedFeatures : public FeatureSource {
   uint32_t beatCount_ = 0;
 };
 
-// Turns samples into features. So far only the level and silence, so the tempo
-// stays unknown. Measures time in samples and never allocates memory.
+// Turns samples into features. The tempo stays unknown so far. Measures time in
+// samples and never allocates memory. The object takes about 25 KB.
 class AudioAnalysis {
  public:
   explicit AudioAnalysis(uint32_t sampleRate);
@@ -66,13 +70,27 @@ class AudioAnalysis {
   // Forgets everything, for example after a pause or for another source.
   void reset();
 
-  // Takes the next mono samples. The features describe the end of the block.
+  // Takes the next mono samples, any number of them. The features change after
+  // every kHop samples.
+  static constexpr size_t kHop = Fft::kSize / 2;
   const AudioFeatures& process(const int16_t* samples, size_t count);
   const AudioFeatures& features() const { return features_; }
 
  private:
-  float sampleRate_;
+  void finishHop();
+  void updateBands(bool isQuiet);
+
+  float hopSeconds_;
   float dcFilter_;
+  size_t bassEnd_;  // the first frequency above the bass
+  size_t midEnd_;
+  Fft fft_;
+  Fft::Input window_;
+  Fft::Input history_{};  // the previous hop and then the current one
+  Fft::Input windowed_{};
+  Fft::Powers powers_{};
+  size_t filled_ = 0;  // samples in the current hop
+  float reference_;    // in decibels, stands for a full band
   float lastInput_ = 0.0F;
   float lastOutput_ = 0.0F;
   bool started_ = false;

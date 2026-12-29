@@ -23,7 +23,7 @@ class PulseTest(unittest.TestCase):
             program = pathlib.Path(directory) / "protocol"
             sources = [ROOT / "test/pulse/protocol.cpp",
                        ROOT / "src/platform/linux/pulse_protocol.cpp",
-                       ROOT / "lib/core/src/audio.cpp", ROOT / "lib/core/src/name.cpp"]
+                       *(ROOT / f"lib/core/src/{name}.cpp" for name in ("audio", "fft", "name"))]
             for command in ([CXX, *FLAGS, f"-I{ROOT}/src", f"-I{ROOT}/lib/core/include",
                              *map(str, sources), "-o", str(program)], [str(program)]):
                 result = subprocess.run(command, capture_output=True, text=True)
