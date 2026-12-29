@@ -287,7 +287,7 @@ export default {
   'audio.mid': 'Mitten',
   'audio.treble': 'Höhen',
   'audio.isSilent': 'Stille',
-  'audio.details': 'Verlässlichkeit {confidence} % · Beat {beats} · Geschwindigkeit {speed}×',
+  'audio.details': 'Verlässlichkeit {confidence} % · Geschwindigkeit {speed}×',
   'audio.rules': 'Reaktionsregeln',
   'audio.enabled': 'Aktiv',
   'audio.tempoRule': 'Tempo steuert Effekte, die ihm folgen',

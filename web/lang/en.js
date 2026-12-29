@@ -287,7 +287,7 @@ export default {
   'audio.mid': 'Mids',
   'audio.treble': 'Treble',
   'audio.isSilent': 'Silence',
-  'audio.details': 'confidence {confidence} % · beat {beats} · speed {speed}×',
+  'audio.details': 'confidence {confidence} % · speed {speed}×',
   'audio.rules': 'Reaction rules',
   'audio.enabled': 'Enabled',
   'audio.tempoRule': 'Tempo controls effects that follow it',

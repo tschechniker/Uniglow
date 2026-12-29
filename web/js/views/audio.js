@@ -129,7 +129,7 @@ export async function createAudioView(app) {
       for (const [name, meter] of Object.entries(meters)) meter.set(audio[name]);
       tempo.update(audio);
       details.textContent = t('audio.details', {
-        confidence: formatNumber(audio.confidence * 100), beats: audio.beats, speed: formatNumber(speed, 2),
+        confidence: formatNumber(audio.confidence * 100), speed: formatNumber(speed, 2),
       });
     },
   };
