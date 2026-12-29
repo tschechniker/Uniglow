@@ -264,6 +264,20 @@ static void test_group_life_cycle() {
   expectError(404, "not_found", send(HttpMethod::Delete, "/api/groups/10"));
 }
 
+static void test_fixed_channels() {
+  const std::string channels =
+      R"("channels":[{"type":"dimmer","channel":1},{"type":"fixed","channel":3,"value":128}])";
+  const std::string saved = bodyOf(
+      send(HttpMethod::Post, "/api/fixtures",
+           R"({"name":"Bar","address":510,"footprint":3,"shutterOpen":255,"shutterClosed":0,)" +
+               channels + "}"),
+      201);
+  TEST_ASSERT_TRUE(saved.find(channels) != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(send(HttpMethod::Get, "/api/fixtures"))
+                       .find(R"("footprint":3,"channels":["dimmer",null,"fixed"]})") !=
+                   std::string::npos);
+}
+
 // All groups with all fixtures and names that need many characters.
 static void test_largest_list_of_groups_fits() {
   for (int i = 5; i <= 64; ++i) {
@@ -406,6 +420,7 @@ int main() {
   RUN_TEST(test_starts_and_ends_scenes);
   RUN_TEST(test_rejects_invalid_layers);
   RUN_TEST(test_lists_scenes_and_fixtures);
+  RUN_TEST(test_fixed_channels);
   RUN_TEST(test_unknown_paths_and_methods);
   RUN_TEST(test_scene_life_cycle);
   RUN_TEST(test_fixture_life_cycle);

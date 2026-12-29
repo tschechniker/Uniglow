@@ -41,6 +41,17 @@ bool FixtureProfile::isValid() const {
       if (hasFine && uses(mappings[j], mapping.fineOffset)) return false;
     }
   }
+  if (fixedCount > fixedChannels.size()) return false;
+  for (size_t i = 0; i < fixedCount; ++i) {
+    const uint16_t offset = fixedChannels[i].offset;
+    if (offset >= footprint) return false;
+    for (size_t j = 0; j < mappingCount; ++j) {
+      if (uses(mappings[j], offset)) return false;
+    }
+    for (size_t j = 0; j < i; ++j) {
+      if (fixedChannels[j].offset == offset) return false;
+    }
+  }
   return true;
 }
 
@@ -114,6 +125,9 @@ bool Patch::write(size_t fixture, const FixtureState& state, Universe& universe)
       universe.set(start + static_cast<size_t>(mapping.fineOffset),
                    static_cast<uint8_t>(value & 0xFF));
     }
+  }
+  for (size_t i = 0; i < profile.fixedCount; ++i) {
+    universe.set(start + profile.fixedChannels[i].offset, profile.fixedChannels[i].value);
   }
   return true;
 }

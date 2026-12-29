@@ -14,6 +14,7 @@ constexpr uint32_t kMaxBeats = 64;  // per color and per fade
 constexpr uint32_t kMaxBeatsPerCycle = 256;
 constexpr double kCycle = 4294967296.0;  // 2^32
 constexpr size_t kNameBuffer = Name::kMaxBytes;
+constexpr std::string_view kFixed = "fixed";  // instead of a capability
 
 // Five decimals are finer than 16 bits, so values survive a round trip.
 float rounded(double value) { return static_cast<float>(std::round(value * 1e5) / 1e5); }
@@ -450,6 +451,14 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
     }
     json.endObject();
   }
+  for (size_t i = 0; i < profile.fixedCount; ++i) {
+    const FixedChannel& fixed = profile.fixedChannels[i];
+    json.beginObject()
+        .member("type", kFixed)
+        .member("channel", static_cast<uint32_t>(fixed.offset + 1))
+        .member("value", uint32_t{fixed.value})
+        .endObject();
+  }
   json.endArray().endObject();
 }
 
@@ -478,17 +487,29 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
   const JsonValue channels = value["channels"];
   if (!channels.is(JsonType::Array)) return fail(problem, "channels");
   for (JsonValue v = channels.first(); v.exists(); v = v.next()) {
-    if (profile.mappingCount >= profile.mappings.size()) return fail(problem, "channels");
-    if (!hasOnlyMembers(v, {"type", "channel", "fine"})) return fail(problem, "channels");
-    ChannelMapping& mapping = profile.mappings[profile.mappingCount++];
     char buffer[16];
     std::string_view type;
     if (!v["type"].getText(buffer, sizeof(buffer), type) ||
-        !findCapability(type, mapping.capability) ||
         !readWhole(v["channel"], 1, kUniverseSize, number)) {
       return fail(problem, "channels");
     }
-    mapping.offset = static_cast<uint16_t>(number - 1);
+    const auto offset = static_cast<uint16_t>(number - 1);
+    if (type == kFixed) {
+      if (profile.fixedCount >= profile.fixedChannels.size() ||
+          !hasOnlyMembers(v, {"type", "channel", "value"}) ||
+          !readWhole(v["value"], 0, 255, number)) {
+        return fail(problem, "channels");
+      }
+      profile.fixedChannels[profile.fixedCount++] = {offset, static_cast<uint8_t>(number)};
+      continue;
+    }
+    if (profile.mappingCount >= profile.mappings.size() ||
+        !hasOnlyMembers(v, {"type", "channel", "fine"})) {
+      return fail(problem, "channels");
+    }
+    ChannelMapping& mapping = profile.mappings[profile.mappingCount++];
+    if (!findCapability(type, mapping.capability)) return fail(problem, "channels");
+    mapping.offset = offset;
     if (v["fine"].exists()) {
       if (!readWhole(v["fine"], 1, kUniverseSize, number)) return fail(problem, "channels");
       mapping.fineOffset = static_cast<int16_t>(number - 1);

@@ -243,6 +243,38 @@ static void test_master_scales_the_brightness_only() {
   TEST_ASSERT_EQUAL_HEX8(0x40, dimmer(engine));
 }
 
+static void test_fixed_channels_never_change() {
+  Fixture f;
+  FixtureProfile profile;
+  profile.footprint = 3;
+  profile.mappingCount = 1;
+  profile.mappings[0] = {Capability::Red, 1};
+  profile.fixedCount = 2;
+  profile.fixedChannels[0] = {0, 42};
+  profile.fixedChannels[1] = {2, 255};  // for example a dimmer that is always open
+  f.addFixture(profile, 1);
+  TestEngine engine(f);
+  uint32_t now = 0;
+  const auto check = [&](uint8_t red) {
+    engine.update(now += 5000);
+    TEST_ASSERT_EQUAL_UINT8(42, engine.universe().get(0));
+    TEST_ASSERT_EQUAL_UINT8(red, engine.universe().get(1));
+    TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(2));
+  };
+  check(0);  // without a scene
+  f.scenes[0].targets[1].id = 2;
+  f.scenes[0].targets[1].base.set(Capability::Dimmer, 65535).set(Capability::Red, 65535);
+  f.scenes[0].targetCount = 2;
+  engine.edited(0);
+  engine.selectScene(0);
+  check(255);
+  engine.setMaster(0.0F);
+  check(0);
+  engine.setMaster(1.0F);
+  engine.setBlackout(true);
+  check(0);
+}
+
 static void test_blackout_is_immediate_and_keeps_moving() {
   Fixture f;
   FixtureProfile wheel;  // no dimmer: only the shutter can stop the light
@@ -1051,6 +1083,7 @@ int main() {
   RUN_TEST(test_movement_continues_across_the_time_overflow);
   RUN_TEST(test_movement_does_not_jump_while_music_and_speed_change);
   RUN_TEST(test_master_scales_the_brightness_only);
+  RUN_TEST(test_fixed_channels_never_change);
   RUN_TEST(test_blackout_is_immediate_and_keeps_moving);
   RUN_TEST(test_removed_scenes);
   RUN_TEST(test_edited_scene_does_not_jump);

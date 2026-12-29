@@ -184,6 +184,45 @@ static void test_write_discrete_channels() {
   TEST_ASSERT_EQUAL_UINT8(4, universe.get(2));
 }
 
+static FixtureProfile withFixed(FixtureProfile profile, std::initializer_list<FixedChannel> list) {
+  for (const auto& fixed : list) profile.fixedChannels[profile.fixedCount++] = fixed;
+  return profile;
+}
+
+static void test_fixed_channel_validation() {
+  const FixtureProfile base = makeProfile(4, {{Capability::Dimmer, 0}, {Capability::Pan, 1, 2}});
+  TEST_ASSERT_TRUE(withFixed(base, {{3, 255}}).isValid());
+  TEST_ASSERT_FALSE(withFixed(base, {{4, 1}}).isValid());          // outside
+  TEST_ASSERT_FALSE(withFixed(base, {{0, 1}}).isValid());          // same as the dimmer
+  TEST_ASSERT_FALSE(withFixed(base, {{2, 1}}).isValid());          // same as pan fine
+  TEST_ASSERT_FALSE(withFixed(base, {{3, 1}, {3, 1}}).isValid());  // twice
+  // Without a function, there is nothing to control.
+  TEST_ASSERT_FALSE(withFixed(makeProfile(1, {}), {{0, 1}}).isValid());
+
+  FixtureProfile full = makeProfile(512, {{Capability::Dimmer, 511}});
+  for (uint16_t i = 0; i < kMaxFixedChannels; ++i) full = withFixed(full, {{i, 1}});
+  TEST_ASSERT_TRUE(full.isValid());
+  ++full.fixedCount;
+  TEST_ASSERT_FALSE(full.isValid());
+}
+
+static void test_write_fixed_channels() {
+  Patch patch;
+  TEST_ASSERT_EQUAL(PatchResult::Ok,
+                    patch.add(withFixed(makeProfile(2, {{Capability::Dimmer, 1}}), {{0, 7}}), at(1)));
+  TEST_ASSERT_EQUAL(
+      PatchResult::Ok,
+      patch.add(withFixed(makeProfile(3, {{Capability::Red, 0}}), {{2, 255}, {1, 0}}), at(510)));
+  Universe universe;
+  universe.set(510, 99);  // a fixed 0 is written as well
+  patch.write(0, FixtureState(), universe);
+  patch.write(1, FixtureState(), universe);
+  TEST_ASSERT_EQUAL_UINT8(7, universe.get(0));
+  TEST_ASSERT_EQUAL_UINT8(0, universe.get(1));
+  TEST_ASSERT_EQUAL_UINT8(0, universe.get(510));
+  TEST_ASSERT_EQUAL_UINT8(255, universe.get(511));
+}
+
 static void test_write_unknown_fixture() {
   const Patch patch;
   Universe universe;
@@ -251,6 +290,8 @@ int main() {
   RUN_TEST(test_write_scales_emitters_without_dimmer_channel);
   RUN_TEST(test_write_keeps_emitters_with_dimmer_channel);
   RUN_TEST(test_write_discrete_channels);
+  RUN_TEST(test_fixed_channel_validation);
+  RUN_TEST(test_write_fixed_channels);
   RUN_TEST(test_write_unknown_fixture);
   RUN_TEST(test_fixtures_keep_their_index);
   RUN_TEST(test_fixture_can_be_replaced);

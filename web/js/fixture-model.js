@@ -10,9 +10,12 @@ export const CAPABILITIES = ['dimmer', 'red', 'green', 'blue', 'white', 'amber',
 export const EMITTERS = ['red', 'green', 'blue', 'white', 'amber', 'uv'];
 const DISCRETE = ['colorWheel', 'gobo', 'shutter'];
 
+// Always sends the same value. A fixture may have several of these.
+export const FIXED = 'fixed';
+
 // Everything a channel can do. Fine channels add 16-bit resolution.
-export const FUNCTIONS = CAPABILITIES.flatMap(
-  (name) => (DISCRETE.includes(name) ? [name] : [name, `${name}.fine`]));
+export const FUNCTIONS = [...CAPABILITIES.flatMap(
+  (name) => (DISCRETE.includes(name) ? [name] : [name, `${name}.fine`])), FIXED];
 
 export const TEMPLATES = {
   dimmer: ['dimmer'],
@@ -63,9 +66,19 @@ export function toFunctions(fixture) {
   return functions;
 }
 
-export function fromFunctions(functions) {
+// The values of the fixed channels, at the same place as their functions.
+export function toFixedValues(fixture) {
+  const values = [];
+  for (const { type, channel, value } of fixture.channels) {
+    if (type === FIXED) values[channel - 1] = value;
+  }
+  return values;
+}
+
+export function fromFunctions(functions, fixedValues) {
   return functions.flatMap((name, i) => {
     if (!name || name.endsWith('.fine')) return [];
+    if (name === FIXED) return [{ type: name, channel: i + 1, value: fixedValues[i] }];
     const fine = functions.indexOf(`${name}.fine`) + 1;
     return [{ type: name, channel: i + 1, ...(fine > 0 && { fine }) }];
   });

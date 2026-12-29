@@ -198,6 +198,10 @@ export default {
   'fixtures.shutterOpen': 'DMX-Wert für offenen Shutter',
   'fixtures.shutterClosed': 'DMX-Wert für geschlossenen Shutter',
   'fixtures.shutterInvalid': 'Shutter-Werte müssen zwischen 0 und 255 liegen.',
+  'fixtures.fixedValue': 'Wert (0–255)',
+  'fixtures.fixedInvalid': 'Kanal {number} braucht einen festen Wert von 0 bis 255.',
+  'fixtures.fixedHint': 'Feste Werte werden immer gesendet, auch bei Blackout. Vorsicht: Sie können ein Blitzprogramm im Gerät starten. Die Blitzgrenze von Uniglow wirkt darauf nicht.',
+  'fixtures.staysOn': 'Diese Fixture hat keinen Kanal, über den Uniglow das Licht ausschalten kann. Bei Blackout kann sie an bleiben.',
   'fixtures.deleteUsed': 'Sie wird auch aus diesen Szenen und Gruppen entfernt: {names}. Das lässt sich nicht rückgängig machen.',
   'fixtures.deleteUnused': 'Keine Szene oder Gruppe verwendet sie. Das lässt sich nicht rückgängig machen.',
 
@@ -228,6 +232,7 @@ export default {
   'function.colorWheel': 'Farbrad',
   'function.gobo': 'Gobo',
   'function.shutter': 'Shutter',
+  'function.fixed': 'Fester Wert',
   'template.dimmer': 'Dimmer',
   'template.rgb': 'RGB',
   'template.dimmerRgb': 'Dimmer + RGB',

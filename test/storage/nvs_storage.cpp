@@ -18,7 +18,11 @@ constexpr size_t kSmall = 16 * 4096;      // so that pages are reused often
 constexpr size_t kReal = 0x200000;        // as in partitions.csv
 // All limits used up, with names and numbers that need many characters.
 constexpr size_t kLargestScene = 26000;
-constexpr size_t kLargestFixture = 1698;
+constexpr size_t kLargestFixture = 4000;
+// The largest fixture uses 86 channels, so only five fit into the universe. The
+// others stay below this size.
+constexpr uint32_t kLargestFixtures = 5;
+constexpr size_t kOtherFixture = 1698;
 constexpr size_t kLargestGroup = 1000;
 
 std::mt19937 generator(1);
@@ -226,7 +230,8 @@ void testLargestShowFits() {
   CHECK(storage.write({StorageKind::Settings}, randomText(300)));
   CHECK(storage.write({StorageKind::Live}, randomText(2500)));
   for (uint32_t id = 1; id <= kMaxFixtures; ++id) {
-    CHECK(storage.write({StorageKind::Fixture, id}, randomText(kLargestFixture)));
+    const size_t size = id <= kLargestFixtures ? kLargestFixture : kOtherFixture;
+    CHECK(storage.write({StorageKind::Fixture, id}, randomText(size)));
   }
   for (uint32_t id = 1; id <= kMaxGroups; ++id) {
     CHECK(storage.write({StorageKind::Group, id}, randomText(kLargestGroup)));

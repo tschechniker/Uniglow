@@ -11,6 +11,7 @@ namespace uniglow {
 
 constexpr size_t kMaxFixtures = 64;
 constexpr size_t kMaxFixtureChannels = 32;
+constexpr size_t kMaxFixedChannels = 64;  // per fixture
 
 // What a fixture can do. Effects and scenes only know capabilities, never
 // channel numbers.
@@ -77,11 +78,20 @@ struct ChannelMapping {
   int16_t fineOffset = kNoFine;
 };
 
+// A channel that always has the same raw DMX value, for example to choose the
+// mode of a fixture. Scenes, master and blackout do not change it.
+struct FixedChannel {
+  uint16_t offset = 0;
+  uint8_t value = 0;
+};
+
 // The channel layout of a fixture type.
 struct FixtureProfile {
   uint16_t footprint = 0;  // number of channels, including unused ones
   uint8_t mappingCount = 0;
   std::array<ChannelMapping, kMaxFixtureChannels> mappings{};
+  uint8_t fixedCount = 0;
+  std::array<FixedChannel, kMaxFixedChannels> fixedChannels{};
   // Raw DMX values, because manufacturers use different ranges. Strobe ranges
   // are deliberately not supported: they would bypass the flash limit.
   uint8_t shutterOpen = 255;

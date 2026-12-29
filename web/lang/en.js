@@ -198,6 +198,10 @@ export default {
   'fixtures.shutterOpen': 'DMX value for open shutter',
   'fixtures.shutterClosed': 'DMX value for closed shutter',
   'fixtures.shutterInvalid': 'Shutter values must be between 0 and 255.',
+  'fixtures.fixedValue': 'Value (0–255)',
+  'fixtures.fixedInvalid': 'Channel {number} needs a fixed value from 0 to 255.',
+  'fixtures.fixedHint': 'Fixed values are always sent, even during a blackout. Be careful: they can start a strobe program in the device. The flash limit of Uniglow does not cover it.',
+  'fixtures.staysOn': 'This fixture has no channel that lets Uniglow turn off the light. It may stay on during a blackout.',
   'fixtures.deleteUsed': 'It will also be removed from these scenes and groups: {names}. This cannot be undone.',
   'fixtures.deleteUnused': 'No scene or group uses it. This cannot be undone.',
 
@@ -228,6 +232,7 @@ export default {
   'function.colorWheel': 'Color wheel',
   'function.gobo': 'Gobo',
   'function.shutter': 'Shutter',
+  'function.fixed': 'Fixed value',
   'template.dimmer': 'Dimmer',
   'template.rgb': 'RGB',
   'template.dimmerRgb': 'Dimmer + RGB',
