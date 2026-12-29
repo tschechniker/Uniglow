@@ -1,5 +1,7 @@
 # Uniglow
 
+<img src="web/firefly.svg" alt="The Uniglow mascot, a waving firefly with a glowing tail" width="180">
+
 Uniglow is an open-source controller for DMX lighting, including moving heads. It computes light and movement effects, combines scenes for color, brightness and movement, and reacts to music. The idea is inspired by [WLED](https://kno.wled.ge/); Uniglow is an independent project and not affiliated with it.
 
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
