@@ -6,7 +6,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 
-> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. The ESP32 cannot listen to real music yet, and the DMX output on Linux is simulated.
+> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. The ESP32 cannot listen to real music yet. Linux can send through a uDMX USB adapter, also not tried with a real light yet.
 
 ## Status
 
@@ -27,9 +27,10 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
 | Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
-| Linux | works, with simulated DMX output |
+| DMX output through a uDMX USB adapter | works on Linux: checked briefly with one adapter without a light, see [Connect lights to Linux](#connect-lights-to-linux) |
+| Linux | works |
 | Raspberry Pi and Docker | planned |
-| Art-Net, sACN and USB DMX | planned |
+| Art-Net, sACN and other USB adapters | planned |
 
 ## Combine scenes
 
@@ -101,6 +102,8 @@ tar -xzf uniglow-*-linux-x86_64.tar.gz
 ```
 
 Then open <http://localhost:8080>.
+
+To control real lights, see [Connect lights to Linux](#connect-lights-to-linux).
 
 **ESP32:** three boards are supported. All have an ESP32-S3, 16 MB of flash and 8 MB of PSRAM.
 
@@ -181,6 +184,36 @@ Uniglow sends all 512 channels 40 times per second, with a break of at least 200
 
 GPIO4 to GPIO7 are reserved for an audio converter on all boards.
 
+### Connect lights to Linux
+
+You need a uDMX adapter by anyma or a clone. Uniglow finds these, and only on Linux, not with the ESP32:
+
+| USB numbers | Adapter |
+|---|---|
+| `16c0:05dc` | with the product name `uDMX`, because many other devices use the same numbers |
+| `03eb:8888` | the clone D512 by AVLdiy, not tested |
+
+Allow Uniglow once to use the adapter. The file is next to the program in the release, and in `scripts` in this repository:
+
+```sh
+sudo cp 60-uniglow-udmx.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+```
+
+Then plug the adapter in again. The rule allows all users of the computer to use every device with these numbers.
+
+| `--dmx` | Meaning |
+|---|---|
+| `auto` | default: uses the adapter as soon as one is connected, until then the output is simulated |
+| `udmx` | reports a fault if there is no adapter |
+| `simulated` | never sends to real lights |
+
+- **Unplugged:** Uniglow reports a fault and continues when the adapter is back.
+- **Speed:** the adapter needs about 40 ms for a frame, so the lights receive up to 25 frames per second. The ESP32 sends 40.
+- **At the end,** Uniglow sets all channels to 0. If it crashes or is killed, the adapter keeps repeating the last values: unplug it to stop them.
+- **One program at a time:** Uniglow reports a fault while another program uses the adapter.
+- **Short break:** according to its source code, the firmware sends a break of 88 µs. The standard asks for at least 92 µs, so a few lights may not react.
+
 ### What the ESP32 saves
 
 | What | When |
@@ -223,6 +256,7 @@ Uniglow saves everything you change in `~/.local/share/uniglow`, or in `$XDG_DAT
 |---|---|
 | `--port N` | port of the web interface, default 8080 |
 | `--data DIR` | another data directory |
+| `--dmx OUTPUT` | `auto`, `udmx` or `simulated`, see [Connect lights to Linux](#connect-lights-to-linux) |
 | `--listen ADDRESS` | also reachable from the network, for example `0.0.0.0` |
 | `--allow-host NAME` | also answer to this host name, for example behind a DNS name |
 | `--help` | all options |
@@ -320,6 +354,7 @@ pio run -e native                   # build the program
 test/integration/run.py             # tests of the running program
 test/embed_web/run.py               # tests of the script that embeds the web files
 test/storage/run.py                 # tests of the storage, with ESP-IDF also for the ESP32
+test/udmx/run.py                    # tests of the uDMX adapter, with a simulated kernel
 test/commit-msg/run.sh              # tests of the commit message check
 test/hardware/run.py                # compares the wiring diagrams with the pins of the firmware
 test/release/run.py                 # tests of the version rules, needs git-cliff for all of them

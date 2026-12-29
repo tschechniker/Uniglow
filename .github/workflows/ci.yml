@@ -102,6 +102,7 @@ jobs:
       - run: test/storage/run.py
       - run: test/pulse/run.py
       - run: test/alsa/run.py
+      - run: test/udmx/run.py
       - run: pio test -e native
       - run: pio run -e native
       - run: test/integration/run.py
@@ -118,7 +119,7 @@ jobs:
         run: |
           name="uniglow-$VERSION-linux-$ARCH"
           mkdir -p "dist/$name"
-          cp .pio/build/linux_release/uniglow LICENSE README.md "dist/$name/"
+          cp .pio/build/linux_release/uniglow LICENSE README.md scripts/60-uniglow-udmx.rules "dist/$name/"
           strip "dist/$name/uniglow"
           "dist/$name/uniglow" --demo --fast --seconds 1 | grep -F "Uniglow $VERSION "
           tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"

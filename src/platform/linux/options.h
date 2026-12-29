@@ -8,6 +8,12 @@
 
 namespace uniglow {
 
+enum class DmxChoice : uint8_t {
+  Auto,  // a uDMX adapter as soon as one is connected
+  Udmx,
+  Simulated,
+};
+
 struct Options {
   bool help = false;
 
@@ -16,6 +22,8 @@ struct Options {
   std::vector<std::string> allowedHosts;
   std::string dataDirectory;  // empty: use the default
   std::string webDirectory;  // empty: use the built-in files
+
+  DmxChoice dmx = DmxChoice::Auto;
 
   bool demo = false;
   bool fast = false;

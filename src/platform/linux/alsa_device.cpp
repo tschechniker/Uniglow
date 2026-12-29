@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <sound/asound.h>
 #include <sys/ioctl.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -113,14 +112,6 @@ size_t sampleBytes(Format::Sample sample) {
 }
 
 }  // namespace
-
-int LinuxKernel::open(const std::string& path, int flags) { return ::open(path.c_str(), flags); }
-
-int LinuxKernel::control(int file, unsigned long request, void* argument) {
-  return ::ioctl(file, request, argument);
-}
-
-void LinuxKernel::close(int file) { ::close(file); }
 
 size_t Format::frameBytes() const { return sampleBytes(sample) * channels; }
 

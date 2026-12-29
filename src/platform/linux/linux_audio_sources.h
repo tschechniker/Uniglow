@@ -18,7 +18,7 @@ std::string soundDeviceDirectory();
 // other programs. Otherwise listens to the sound cards directly.
 class LinuxAudioSources : public AudioSources {
  public:
-  LinuxAudioSources(alsa::Kernel& kernel, std::string deviceDirectory);
+  LinuxAudioSources(Kernel& kernel, std::string deviceDirectory);
 
   bool isAvailable() const override { return active().isAvailable(); }
   bool get(size_t index, AudioSource& source) const override { return active().get(index, source); }

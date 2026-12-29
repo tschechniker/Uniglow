@@ -21,6 +21,19 @@ bool parseNumber(const char* text, unsigned long low, unsigned long high, unsign
   return errno == 0 && *end == '\0' && result >= low && result <= high;
 }
 
+bool parseDmxChoice(std::string_view text, DmxChoice& choice) {
+  if (text == "auto") {
+    choice = DmxChoice::Auto;
+  } else if (text == "udmx") {
+    choice = DmxChoice::Udmx;
+  } else if (text == "simulated") {
+    choice = DmxChoice::Simulated;
+  } else {
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 std::string defaultDataDirectory() {
@@ -38,12 +51,14 @@ void printUsage(std::FILE* file) {
       "\n"
       "Runs Uniglow with a web interface. Choose there what it listens to: an input or\n"
       "the sound of this computer through PulseAudio or PipeWire, or simulated music.\n"
-      "Without them, it listens to the sound cards directly. The DMX output is\n"
-      "simulated.\n"
+      "Without them, it listens to the sound cards directly.\n"
       "\n"
       "  --port N           port of the web interface (default: 8080, 0: any free port)\n"
       "  --data DIR         where scenes, fixtures and settings are saved\n"
       "                     (default: ~/.local/share/uniglow)\n"
+      "  --dmx OUTPUT       auto: a uDMX USB adapter as soon as one is connected (default),\n"
+      "                     udmx: report a fault without an adapter,\n"
+      "                     simulated: never send to real lights\n"
       "  --listen ADDRESS   IPv4 address to listen on (default: 127.0.0.1). With 0.0.0.0,\n"
       "                     everyone in the network can control Uniglow without a password\n"
       "  --allow-host NAME  also answer to this host name, can be repeated\n"
@@ -72,7 +87,8 @@ bool parseOptions(int argc, const char* const* argv, Options& options, std::stri
       continue;
     }
     const bool known = name == "--port" || name == "--listen" || name == "--allow-host" ||
-                       name == "--web" || name == "--data" || name == "--seconds";
+                       name == "--web" || name == "--data" || name == "--seconds" ||
+                       name == "--dmx";
     if (!known) {
       problem = "unknown option " + std::string(name);
       return false;
@@ -96,6 +112,8 @@ bool parseOptions(int argc, const char* const* argv, Options& options, std::stri
     } else if (name == "--allow-host") {
       valid = HostPolicy(0).allow(value);
       options.allowedHosts.emplace_back(value);
+    } else if (name == "--dmx") {
+      valid = parseDmxChoice(value, options.dmx);
     } else if (name == "--data") {
       valid = value[0] != '\0';
       options.dataDirectory = value;

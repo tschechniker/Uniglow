@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "platform/linux/kernel.h"
 #include "uniglow/audio.h"
 
 // The part of the sound interface of the Linux kernel that is needed to record,
@@ -15,23 +16,6 @@ namespace uniglow::alsa {
 
 // All ids of these sources begin with it.
 constexpr std::string_view kIdPrefix = "alsa:";
-
-// How the kernel is called. Tests replace it with simulated sound cards.
-class Kernel {
- public:
-  virtual ~Kernel() = default;
-  // Like the functions of the system: -1 and errno after a problem.
-  virtual int open(const std::string& path, int flags) = 0;
-  virtual int control(int file, unsigned long request, void* argument) = 0;
-  virtual void close(int file) = 0;
-};
-
-class LinuxKernel : public Kernel {
- public:
-  int open(const std::string& path, int flags) override;
-  int control(int file, unsigned long request, void* argument) override;
-  void close(int file) override;
-};
 
 // How samples arrive, all channels of one frame next to each other.
 struct Format {

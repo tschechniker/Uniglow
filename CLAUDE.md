@@ -177,6 +177,7 @@ pio run -e native      # Linux-Programm bauen
 test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
 test/alsa/run.py       # Tests für Soundkarten ohne Audiodienst, mit simuliertem Kernel
+test/udmx/run.py       # Tests für den uDMX-Adapter, mit simuliertem Kernel
 test/hardware/run.py   # vergleicht Verdrahtungspläne und Tabellen mit board_pins.h
 test/release/run.py    # Tests für Versionsregeln und Changelog, vollständig nur mit git-cliff
 pio run -e linux_release # statisch gelinktes Linux-Programm für Releases
