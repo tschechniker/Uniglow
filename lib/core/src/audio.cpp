@@ -89,7 +89,8 @@ AudioAnalysis::AudioAnalysis(uint32_t sampleRate)
     : hopSeconds_(static_cast<float>(kHop) /
                   static_cast<float>(std::max<uint32_t>(sampleRate, 1000))),
       reference_(kLowestReferenceDb),
-      tracker_(hopSeconds_) {
+      tracker_(hopSeconds_),
+      profile_(hopSeconds_) {
   const float rate = static_cast<float>(kHop) / hopSeconds_;
   dcFilter_ = 1.0F - kTau * kDcFilterHz / rate;
   const auto findBin = [rate](float hertz) {
@@ -112,6 +113,7 @@ void AudioAnalysis::reset() {
   filled_ = 0;
   reference_ = kLowestReferenceDb;
   tracker_.reset();
+  profile_.reset();
   const uint32_t beatCount = features_.beatCount;
   features_ = AudioFeatures();
   features_.beatCount = beatCount;
@@ -155,6 +157,7 @@ void AudioAnalysis::finishHop() {
   }
   updateBands(features_.silence || level <= 0.0F);
   updateBeat();
+  updateSound(level <= 0.0F);
   std::copy(history_.begin() + kHop, history_.end(), history_.begin());
   filled_ = 0;
 }
@@ -207,6 +210,16 @@ void AudioAnalysis::updateBeat() {
   features_.bpm = hasTempo ? tracker_.bpm() : 0.0F;
   features_.beatPhase = hasTempo ? tracker_.phase() : 0.0F;
   if (hasTempo && tracker_.isBeat()) ++features_.beatCount;
+}
+
+// Short pauses do not belong to the sound of the music.
+void AudioAnalysis::updateSound(bool isQuiet) {
+  if (features_.silence) {
+    profile_.reset();
+  } else if (!isQuiet) {
+    profile_.process(spectrum_);
+  }
+  features_.soundChange = profile_.change();
 }
 
 void FeatureLatch::write(const AudioFeatures& features) {

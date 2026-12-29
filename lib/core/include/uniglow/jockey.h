@@ -5,20 +5,24 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "uniglow/audio.h"
 #include "uniglow/layers.h"
 #include "uniglow/show.h"
 #include "uniglow/tempo.h"
 
 namespace uniglow {
 
-// Listens for signs of a new song. A DJ can blend two songs without any, so
-// nobody may rely on them.
+// Listens for signs of a new song. They can be wrong or missing, above all when a
+// DJ blends two similar songs, so nobody may rely on them.
 class SongCues {
  public:
-  void update(uint32_t elapsedMs, bool silence, const Tempo& tempo);
+  // soundChange as in AudioFeatures, minSoundChange as in AutomationConfig.
+  void update(uint32_t elapsedMs, bool silence, const Tempo& tempo, float soundChange,
+              float minSoundChange);
 
-  // The latest update found a new song: music after silence, or a different
-  // tempo that has lasted for a while. Half and double tempo are the same.
+  // The latest update found a new song: music after silence, a different tempo
+  // that has lasted for a while, or a different sound. Half and double tempo are
+  // the same. Several signs shortly after each other belong to one song.
   bool isNewSong() const { return isNewSong_; }
   // The latest update found the start or the end of a break: the beat became
   // clear or was lost.
@@ -27,13 +31,17 @@ class SongCues {
   uint32_t musicMs() const { return musicMs_; }
 
  private:
-  void followTempo(uint32_t elapsedMs, float bpm);
+  // Return true if there is a sign of a new song.
+  bool followTempo(uint32_t elapsedMs, float bpm);
+  bool followSound(float change, float minChange);
 
   bool isNewSong_ = false;
   bool isTurn_ = false;
   bool wasSilent_ = false;
   bool wasCertain_ = false;
+  bool isSoundNew_ = false;  // and that has been reported
   uint32_t musicMs_ = 0;
+  uint32_t songMs_ = UINT32_MAX;  // since a new song was reported
   uint32_t steadyMs_ = 0;  // since the beat became clear or was lost
   float songBpm_ = 0.0F;   // 0: not known yet
   float otherBpm_ = 0.0F;  // maybe of a new song
@@ -50,7 +58,7 @@ class LightJockey {
  public:
   // Returns true if it has changed the layers. Never changes held parts, nor
   // the brightness of fixtures that are off, nor anything in silence.
-  bool update(uint32_t nowMs, bool silence, const Tempo& tempo, const Show& show,
+  bool update(uint32_t nowMs, const AudioFeatures& features, const Tempo& tempo, const Show& show,
               const PartSet& held, LayerTable& layers);
 
   // Without it, only requestNextLook() has an effect. The current look counts as

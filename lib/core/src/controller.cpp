@@ -113,7 +113,7 @@ void Controller::runAutomation(uint32_t nowMs) {
   if (nextLook_) jockey_.requestNextLook();
   scenePicked_ = nextLook_ = false;
   jockey_.setAutomatic(live_.automatic);
-  if (jockey_.update(nowMs, features_.silence, engine_.tempo(), show_, live_.held, live_.layers)) {
+  if (jockey_.update(nowMs, features_, engine_.tempo(), show_, live_.held, live_.layers)) {
     layersChanged_ = true;
     ++live_.revisions.any;
   }

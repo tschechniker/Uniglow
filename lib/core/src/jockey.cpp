@@ -11,6 +11,8 @@ namespace {
 constexpr float kSameTempo = 0.04F;        // largest difference within a song
 constexpr uint32_t kNewTempoMs = 8000;     // how long a new tempo has to last
 constexpr float kTempoDriftMs = 20000.0F;  // time constant, DJs change the tempo slowly
+constexpr uint32_t kSameSongMs = 75000;    // all signs in this time are for one song
+constexpr float kKnownSound = 0.7F;        // of the limit, below that the sound is familiar
 constexpr uint32_t kTurnMs = 2000;         // shorter changes of the beat do not count
 constexpr uint32_t kTempoWaitMs = 10000;   // for the tempo, after silence
 constexpr uint32_t kTurnWaitMs = 30000;    // for a turn, after the maximum time
@@ -30,11 +32,13 @@ float difference(float bpm, float reference) {
 
 // --- Cues ---
 
-void SongCues::update(uint32_t elapsedMs, bool silence, const Tempo& tempo) {
+void SongCues::update(uint32_t elapsedMs, bool silence, const Tempo& tempo, float soundChange,
+                      float minSoundChange) {
   isNewSong_ = isTurn_ = false;
+  addTime(songMs_, elapsedMs);
   if (silence) {
     wasSilent_ = true;
-    wasCertain_ = false;
+    wasCertain_ = isSoundNew_ = false;
     musicMs_ = steadyMs_ = otherMs_ = 0;
     songBpm_ = otherBpm_ = 0.0F;
     return;
@@ -48,29 +52,42 @@ void SongCues::update(uint32_t elapsedMs, bool silence, const Tempo& tempo) {
     wasCertain_ = tempo.isCertain;
     steadyMs_ = 0;
   }
-  if (tempo.isCertain && tempo.exists()) followTempo(elapsedMs, tempo.bpm);
+  const bool hasNewTempo =
+      tempo.isCertain && tempo.exists() && followTempo(elapsedMs, tempo.bpm);
+  const bool hasNewSound = followSound(soundChange, minSoundChange);
+  if ((hasNewTempo || hasNewSound) && songMs_ >= kSameSongMs) isNewSong_ = true;
+  if (isNewSong_) songMs_ = 0;
 }
 
-void SongCues::followTempo(uint32_t elapsedMs, float bpm) {
+bool SongCues::followSound(float change, float minChange) {
+  // Written so that NaN also counts as familiar.
+  if (minChange <= 0.0F || !(change >= minChange * kKnownSound)) isSoundNew_ = false;
+  if (isSoundNew_ || minChange <= 0.0F || !(change >= minChange)) return false;
+  isSoundNew_ = true;
+  return true;
+}
+
+bool SongCues::followTempo(uint32_t elapsedMs, float bpm) {
   if (songBpm_ > 0.0F) {
     const float change = difference(bpm, songBpm_);
     if (std::abs(change) <= kSameTempo) {
       songBpm_ *= 1.0F + change * std::min(static_cast<float>(elapsedMs) / kTempoDriftMs, 1.0F);
       otherBpm_ = 0.0F;
-      return;
+      return false;
     }
   }
   if (otherBpm_ <= 0.0F || std::abs(difference(bpm, otherBpm_)) > kSameTempo) {
     otherBpm_ = bpm;
     otherMs_ = 0;
-    return;
+    return false;
   }
   addTime(otherMs_, elapsedMs);
-  if (otherMs_ < kNewTempoMs) return;
+  if (otherMs_ < kNewTempoMs) return false;
   // The first tempo after silence belongs to the song that was reported then.
-  if (songBpm_ > 0.0F) isNewSong_ = true;
+  const bool isNew = songBpm_ > 0.0F;
   songBpm_ = bpm;
   otherBpm_ = 0.0F;
+  return isNew;
 }
 
 // --- Timing ---
@@ -97,25 +114,25 @@ bool LightJockey::isLookDue(const AutomationConfig& config) const {
          (cues_.isTurn() || lookMs_ - config.maxLookMs >= kTurnWaitMs);
 }
 
-bool LightJockey::update(uint32_t nowMs, bool silence, const Tempo& tempo, const Show& show,
-                         const PartSet& held, LayerTable& layers) {
+bool LightJockey::update(uint32_t nowMs, const AudioFeatures& features, const Tempo& tempo,
+                         const Show& show, const PartSet& held, LayerTable& layers) {
   const uint32_t elapsedMs = started_ ? nowMs - lastMs_ : 0;
   started_ = true;
   lastMs_ = nowMs;
   addTime(lookMs_, elapsedMs);
   addTime(variationMs_, elapsedMs);
-  cues_.update(elapsedMs, silence, tempo);
+  const AutomationConfig& config = show.config.automation;
+  cues_.update(elapsedMs, features.silence, tempo, features.soundChange, config.minSoundChange);
   if (cues_.isNewSong()) isNewSong_ = true;
 
   if (isRequested_) {
     isRequested_ = false;
     return changeLook(tempo, show, held, layers);
   }
-  if (!automatic_ || silence) return false;
+  if (!automatic_ || features.silence) return false;
   // Scenes are chosen by the tempo, which takes a while after silence.
   if (!tempo.exists() && cues_.musicMs() < kTempoWaitMs) return false;
 
-  const AutomationConfig& config = show.config.automation;
   if (isLookDue(config)) return changeLook(tempo, show, held, layers);
   const bool isLookSoonDue = isNewSong_ || lookMs_ >= config.maxLookMs;
   const bool isKept = isKept_ && lookMs_ < config.minLookMs;

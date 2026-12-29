@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <unity.h>
 
+#include <cmath>
 #include <memory>
 #include <string>
 
@@ -17,6 +18,7 @@ static LayerTable layers;
 static PartSet held;
 static Tempo tempo;
 static bool silence;
+static float soundChange;
 static uint32_t now;
 
 static uint32_t addScene(std::initializer_list<ScenePart> parts,
@@ -42,7 +44,10 @@ static uint32_t color(size_t fixture = 0) { return layer(fixture, ScenePart::Col
 
 static bool step() {
   now += kFrameMs;
-  return jockey.update(now, silence, tempo, *show, held, layers);
+  AudioFeatures features;
+  features.silence = silence;
+  features.soundChange = soundChange;
+  return jockey.update(now, features, tempo, *show, held, layers);
 }
 
 // Returns the time until the first change, or 0.
@@ -89,6 +94,7 @@ void setUp() {
   jockey = LightJockey();
   held = {};
   silence = false;
+  soundChange = 0.0F;
   setTempo(120.0F);
   now = 0xFFFFFFFFU - 60 * kSecond;  // the clock overflows in most tests
   jockey.setAutomatic(true);
@@ -200,6 +206,49 @@ static void test_slow_tempo_changes_belong_to_the_song() {
   }
 }
 
+static void test_look_changes_with_a_new_sound() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  run(100 * kSecond);
+  soundChange = 0.49F;
+  TEST_ASSERT_EQUAL_UINT32(0, run(20 * kSecond));
+  soundChange = 0.5F;
+  TEST_ASSERT_TRUE(step());
+  TEST_ASSERT_EQUAL_UINT32(2, color());
+  // The same song is not reported again, even if the value moves a little.
+  for (int i = 0; i < 20; ++i) {
+    soundChange = i % 2 == 0 ? 0.36F : 1.0F;
+    TEST_ASSERT_EQUAL_UINT32(0, run(5 * kSecond));
+  }
+  soundChange = 0.3F;  // familiar by now
+  TEST_ASSERT_EQUAL_UINT32(0, run(20 * kSecond));
+  soundChange = 0.6F;
+  TEST_ASSERT_TRUE(step());
+  TEST_ASSERT_EQUAL_UINT32(1, color());
+}
+
+static void test_sound_can_be_ignored() {
+  show->config.automation.minSoundChange = 0.0F;
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  soundChange = 1.0F;
+  TEST_ASSERT_EQUAL_UINT32(0, run(200 * kSecond));
+  show->config.automation.minSoundChange = 0.5F;
+  soundChange = NAN;
+  TEST_ASSERT_EQUAL_UINT32(0, run(100 * kSecond));
+}
+
+// Otherwise the look would change again as soon as the minimum time is over.
+static void test_signs_shortly_after_each_other_are_one_song() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  run(100 * kSecond);
+  setTempo(100.0F);
+  TEST_ASSERT_GREATER_THAN_UINT32(0, run(20 * kSecond));
+  soundChange = 1.0F;
+  TEST_ASSERT_EQUAL_UINT32(0, run(200 * kSecond));
+}
+
 static void test_early_new_song_waits_for_the_minimum_time() {
   start(addScene({ScenePart::Color}, {1, 2}));
   addScene({ScenePart::Color}, {1, 2});
@@ -223,7 +272,7 @@ static void test_scenes_of_the_user_stay_for_a_while() {
 }
 
 static void test_times_can_be_changed() {
-  show->config.automation = {10000, 20000, 0};
+  show->config.automation = {10000, 20000, 0, 0.5F};
   start(addScene({ScenePart::Color}, {1, 2}));
   addScene({ScenePart::Color}, {1, 2});
   TEST_ASSERT_EQUAL_UINT32(50 * kSecond, run(51 * kSecond));
@@ -358,6 +407,9 @@ int main() {
   RUN_TEST(test_music_without_a_tempo_also_changes_the_look);
   RUN_TEST(test_look_changes_with_a_new_tempo);
   RUN_TEST(test_slow_tempo_changes_belong_to_the_song);
+  RUN_TEST(test_look_changes_with_a_new_sound);
+  RUN_TEST(test_sound_can_be_ignored);
+  RUN_TEST(test_signs_shortly_after_each_other_are_one_song);
   RUN_TEST(test_early_new_song_waits_for_the_minimum_time);
   RUN_TEST(test_scenes_of_the_user_stay_for_a_while);
   RUN_TEST(test_times_can_be_changed);
