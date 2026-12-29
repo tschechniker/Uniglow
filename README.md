@@ -22,7 +22,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Colors, brightness, movements and fades in time with the beat | works, with simulated music |
 | Reactions: speed follows the tempo, adjustable for each effect | works, with simulated music |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
-| Listening to real music | level only, through PulseAudio or PipeWire on Linux; tempo and the ESP32 are planned |
+| Listening to real music | level, bass, mids and treble, through PulseAudio or PipeWire on Linux; tempo and the ESP32 are planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
 | Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
@@ -206,7 +206,7 @@ Choose the music source in the audio view. Uniglow finds everything that PipeWir
 - **Sound of this computer:** everything that goes to one of its outputs, for example from a browser or a music player.
 - **Simulation:** no sound at all, you set the tempo yourself.
 
-So far, Uniglow only measures the level of real music. Until it also finds the tempo, effects run at the base speed.
+The level shows how loud the source really is. Bass, mids and treble adapt to it, so quiet and loud sources look alike. Until Uniglow also finds the tempo, effects run at the base speed.
 
 Uniglow keeps listening to the source you have chosen, also after a restart. If the source is unplugged, the light continues at the base speed until it is back. The sound is only analyzed in memory, never saved or transmitted.
 
