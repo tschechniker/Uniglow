@@ -455,14 +455,14 @@ class OneAudioSource : public AudioSources {
 
 static void test_audio_sources() {
   const char* const path = "/api/audio/source";
-  TEST_ASSERT_EQUAL_STRING(R"({"service":"none","sources":[]})",
+  TEST_ASSERT_EQUAL_STRING(R"({"service":"none","revision":0,"sources":[]})",
                            bodyOf(send(HttpMethod::Get, "/api/audio/sources")).c_str());
   expectError(404, "not_found", send(HttpMethod::Put, path, R"({"id":"line"})"));
 
   OneAudioSource sources;
   controller->setAudioSources(sources);
   const std::string line = R"({"id":"line","name":"Line \"in\"","kind":"input"})";
-  TEST_ASSERT_EQUAL_STRING((R"({"service":"running","sources":[)" + line + "]}").c_str(),
+  TEST_ASSERT_EQUAL_STRING((R"({"service":"running","revision":7,"sources":[)" + line + "]}").c_str(),
                            bodyOf(send(HttpMethod::Get, "/api/audio/sources")).c_str());
   send(HttpMethod::Put, path, R"({"id":"line"})");
   controller->renderFrame(0);

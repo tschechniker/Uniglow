@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createSender, request } from '../api.js';
+import { createSourceChoice } from '../audio-source.js';
 import { checkbox, field, numberInput, saveButton } from '../controls.js';
 import { el } from '../dom.js';
 import { formatNumber, t } from '../i18n.js';
@@ -19,7 +20,7 @@ function createMeter(name) {
 }
 
 export async function createAudioView(app) {
-  const settings = await request('GET', 'api/settings');
+  const [settings, source] = await Promise.all([request('GET', 'api/settings'), createSourceChoice(app)]);
   let saved = JSON.stringify(settings);
 
   // --- Simulation ---
@@ -42,11 +43,18 @@ export async function createAudioView(app) {
   });
   const silence = checkbox(t('audio.silence'), false, (checked) => simulate({ silence: checked }));
 
+  const simulation = el('section', { className: 'panel simulation' },
+    el('h3', {}, t('audio.simulation')),
+    el('p', { className: 'muted' }, t('audio.simulationHint')),
+    el('div', { className: 'columns' }, bpm.element, level.element),
+    silence);
+
   // --- Display ---
 
   const meters = Object.fromEntries(['level', 'bass', 'mid', 'treble'].map((name) => [name, createMeter(name)]));
   const details = el('span', { className: 'muted' });
   const tempo = createTempo(details);
+  const levelOnly = el('p', { className: 'muted' }, t('audio.levelOnly'));
 
   // --- Rules ---
 
@@ -79,15 +87,13 @@ export async function createAudioView(app) {
 
   const element = el('div', { className: 'stack' },
     el('h2', {}, t('nav.audio')),
-    el('section', { className: 'panel simulation' },
-      el('h3', {}, el('span', { className: 'badge' }, t('audio.simulation')), ` ${t('audio.source')}`),
-      el('p', { className: 'muted' }, t('audio.simulationHint')),
-      el('div', { className: 'columns' }, bpm.element, level.element),
-      silence),
+    el('section', { className: 'panel' }, el('h3', {}, t('audio.source')), source.element),
+    simulation,
     el('section', { className: 'panel' },
       el('h3', {}, t('audio.analysis')),
       tempo.element,
-      ...Object.values(meters).map((meter) => meter.element)),
+      ...Object.values(meters).map((meter) => meter.element),
+      levelOnly),
     el('section', { className: 'panel' },
       el('h3', {}, t('audio.rules')),
       el('fieldset', { className: 'card' },
@@ -110,10 +116,15 @@ export async function createAudioView(app) {
   return {
     element,
     isDirty,
-    showState({ simulation }) {
-      bpm.set(simulation.bpm);
-      level.set(Math.round(simulation.level * 100));
-      silence.querySelector('input').checked = simulation.silence;
+    showState(state) {
+      source.showState(state);
+      const isSimulated = !state.audio.source;
+      simulation.hidden = !isSimulated;
+      levelOnly.hidden = isSimulated;
+      for (const name of ['bass', 'mid', 'treble']) meters[name].element.hidden = !isSimulated;
+      bpm.set(state.simulation.bpm);
+      level.set(Math.round(state.simulation.level * 100));
+      silence.querySelector('input').checked = state.simulation.silence;
     },
     showFrame({ audio, speed }) {
       for (const [name, meter] of Object.entries(meters)) meter.set(audio[name]);

@@ -457,7 +457,9 @@ class AudioTest(ServerTest):
         self.wait_for_state(lambda state: self.sources()["service"] == "running")
 
     def sources(self):
-        return self.api("GET", "/api/audio/sources")
+        result = self.api("GET", "/api/audio/sources")
+        del result["revision"]
+        return result
 
     def select(self, source, status=200):
         return self.api("PUT", "/api/audio/source", {"id": source}, status)

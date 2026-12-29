@@ -98,8 +98,8 @@ export function createLiveView(app) {
   const { devices, groups } = app;
   if (!groups.some(({ id }) => id === chosenGroup)) chosenGroup = 0;
   const stage = createStage(devices);
-  const tempo = createTempo(
-    el('a', { href: '#/audio', className: 'badge' }, t('audio.simulation')));
+  const source = el('a', { href: '#/audio', className: 'badge' });
+  const tempo = createTempo(source);
   const pad = createScenePad(app);
 
   const master = createSlider({
@@ -131,6 +131,9 @@ export function createLiveView(app) {
     element,
     showState(state) {
       pad.update(state);
+      const { audio } = state;
+      source.textContent = t(
+        audio.state === 'running' && audio.source ? `audio.${audio.source.kind}` : `audio.badge.${audio.state}`);
       master.set(Math.round(state.master * 100));
       speed.set(state.speed);
       baseSpeed = state.speed;

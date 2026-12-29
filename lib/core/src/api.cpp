@@ -343,7 +343,11 @@ ApiResponse Api::handleAudioSources(const HttpRequest& request) {
   const char* service = "none";
   if (sources) service = sources->isAvailable() ? "running" : "unavailable";
   JsonWriter json = writer();
-  json.beginObject().member("service", service).key("sources").beginArray();
+  json.beginObject()
+      .member("service", service)
+      .member("revision", sources ? sources->revision() : 0U)
+      .key("sources")
+      .beginArray();
   AudioSource source;
   for (size_t i = 0; sources && sources->get(i, source); ++i) writeAudioSource(json, source);
   json.endArray().endObject();
