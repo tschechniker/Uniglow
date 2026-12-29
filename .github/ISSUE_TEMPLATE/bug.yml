@@ -1,0 +1,78 @@
+name: Bug
+description: Something does not work as it should
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The finished issue is used as a prompt. Whoever picks it up knows the repository, but has not seen the bug.
+        Describe one bug per issue.
+        Do not report security problems here in public, and leave out passwords and other private data.
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happens? Include error messages and logs in full.
+      placeholder: The moving head jumps back to the start once per turn while the circle effect runs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen instead?
+      placeholder: The head moves in an even circle without a jump.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a fresh show if you can, and give exact values. How often does it happen?
+      placeholder: |
+        1. Add a fixture with 16-bit pan at address 497
+        2. Start the circle effect at the highest speed
+        3. Watch the head for a few turns
+
+        Happens every time, also with the simulated output on Linux.
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Write "unknown" where you are not sure.
+      value: |
+        - Uniglow version or commit:
+        - Board or Linux system:
+        - Fixtures and DMX addresses:
+        - Browser and device:
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Last version that worked, screenshots, related issues or files. Mark guesses about the cause as guesses.
+      placeholder: |
+        - Worked in the previous release
+        - Probably in lib/core/src (guess)
+
+  - type: textarea
+    id: instructions
+    attributes:
+      label: Working instructions
+      description: Fixed part of the prompt. Usually you can leave it unchanged.
+      value: |
+        - Read `CLAUDE.md` first. Its rules take precedence over this issue. If they conflict, ask.
+        - Reproduce the bug and find its cause in the code. Check guesses in this issue instead of relying on them.
+        - If you cannot reproduce it, say so and ask for what is missing. Do not fix on suspicion.
+        - First write a test that fails because of the bug, then fix the cause, not the symptom.
+        - Check whether the same mistake exists in similar places. Leave unrelated code unchanged.
+        - Finish by naming the cause, the fix and how it was checked. Say clearly what could not be checked, especially on real hardware.
+    validations:
+      required: true
