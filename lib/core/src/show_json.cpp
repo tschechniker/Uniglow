@@ -280,17 +280,33 @@ bool readTarget(const JsonValue& value, const Scene& scene, SceneTarget& target)
          readOffset(value["dimmerOffset"], target.dimmerOffset);
 }
 
-bool readAutomation(const JsonValue& value, SceneAutomation& automation) {
-  uint32_t low = 0;
-  uint32_t high = 0;
-  if (!hasOnlyMembers(value, {"enabled", "minBpm", "maxBpm"}) ||
-      !value["enabled"].get(automation.enabled) ||
-      !readWhole(value["minBpm"], 0, SceneAutomation::kMaxBpm, low) ||
-      !readWhole(value["maxBpm"], 0, SceneAutomation::kMaxBpm, high)) {
-    return false;
+std::string_view energyLevelName(EnergyLevel level) {
+  switch (level) {
+    case EnergyLevel::Calm:
+      return "calm";
+    case EnergyLevel::Normal:
+      return "normal";
+    case EnergyLevel::Strong:
+      return "strong";
   }
-  automation.minBpm = static_cast<uint16_t>(low);
-  automation.maxBpm = static_cast<uint16_t>(high);
+  return {};
+}
+
+bool readAutomation(const JsonValue& value, SceneAutomation& automation) {
+  if (!value["enabled"].get(automation.enabled)) return false;
+  // Scenes from versions 7 and 8 have a range of tempos instead, which nobody
+  // uses anymore. They fit all music.
+  if (hasOnlyMembers(value, {"enabled", "minBpm", "maxBpm"})) return true;
+  const JsonValue energy = value["energy"];
+  if (!hasOnlyMembers(value, {"enabled", "energy"}) || !energy.is(JsonType::Array)) return false;
+  automation.energy = {};
+  for (JsonValue v = energy.first(); v.exists(); v = v.next()) {
+    EnergyLevel level = EnergyLevel::Calm;
+    if (!readNamed(v, kEnergyLevelCount, energyLevelName, level)) return false;
+    bool& fits = automation.energy[static_cast<size_t>(level)];
+    if (fits) return false;
+    fits = true;
+  }
   return automation.isValid();
 }
 
@@ -605,9 +621,12 @@ void writeAutomation(JsonWriter& json, const SceneAutomation& automation) {
   json.key("automation")
       .beginObject()
       .member("enabled", automation.enabled)
-      .member("minBpm", uint32_t{automation.minBpm})
-      .member("maxBpm", uint32_t{automation.maxBpm})
-      .endObject();
+      .key("energy")
+      .beginArray();
+  for (size_t i = 0; i < kEnergyLevelCount; ++i) {
+    if (automation.energy[i]) json.value(energyLevelName(static_cast<EnergyLevel>(i)));
+  }
+  json.endArray().endObject();
 }
 
 void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
@@ -840,6 +859,7 @@ void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revisi
       .member("maxLookMs", config.automation.maxLookMs)
       .member("variationMs", config.automation.variationMs)
       .member("minSoundChange", config.automation.minSoundChange)
+      .member("followEnergy", config.automation.followEnergy)
       .endObject();
   json.endObject();
 }
@@ -881,7 +901,8 @@ bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& pro
   if (!automation.exists()) return true;
   constexpr uint32_t kShortest = AutomationConfig::kShortestMs;
   constexpr uint32_t kLongest = AutomationConfig::kLongestMs;
-  if (!hasOnlyMembers(automation, {"minLookMs", "maxLookMs", "variationMs", "minSoundChange"})) {
+  if (!hasOnlyMembers(automation, {"minLookMs", "maxLookMs", "variationMs", "minSoundChange",
+                                   "followEnergy"})) {
     return fail(problem, "automation");
   }
   if (!readWhole(automation["minLookMs"], kShortest, kLongest, times.minLookMs)) {
@@ -898,6 +919,10 @@ bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& pro
   if (automation["minSoundChange"].exists() &&
       !readFloat(automation["minSoundChange"], 0.0F, 1.0F, times.minSoundChange)) {
     return fail(problem, "minSoundChange");
+  }
+  // Settings from version 8 do not have it.
+  if (automation["followEnergy"].exists() && !automation["followEnergy"].get(times.followEnergy)) {
+    return fail(problem, "followEnergy");
   }
   return true;
 }

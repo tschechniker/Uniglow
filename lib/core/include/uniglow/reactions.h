@@ -48,6 +48,9 @@ struct AutomationConfig {
   // A new song is assumed when AudioFeatures::soundChange reaches this value.
   // 0 turns it off.
   float minSoundChange = 0.5F;
+  // Movement and brightness also change within a look when the energy of the
+  // music does and other scenes fit it better.
+  bool followEnergy = true;
 };
 
 struct EngineConfig {

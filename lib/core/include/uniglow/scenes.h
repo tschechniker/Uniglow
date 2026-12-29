@@ -47,18 +47,20 @@ struct SceneTarget {
   uint32_t dimmerOffset = 0;
 };
 
+// How powerful the music feels.
+enum class EnergyLevel : uint8_t { Calm, Normal, Strong };
+constexpr size_t kEnergyLevelCount = 3;
+using EnergySet = std::array<bool, kEnergyLevelCount>;
+
 // When the automation may choose a scene.
 struct SceneAutomation {
-  static constexpr uint16_t kMinBpm = 40;
-  static constexpr uint16_t kMaxBpm = 240;
-
   bool enabled = false;
-  uint16_t minBpm = 80;
-  uint16_t maxBpm = 160;
+  EnergySet energy{true, true, true};  // the music that the scene fits
 
-  bool isValid() const { return minBpm >= kMinBpm && minBpm <= maxBpm && maxBpm <= kMaxBpm; }
-  // How far a tempo is away from the range, 0 inside. Without a tempo, all fit.
-  float distance(float bpm) const;
+  // At least one level.
+  bool isValid() const;
+  // How many levels the closest one is away, 0 if the scene fits.
+  uint8_t distance(EnergyLevel level) const;
 };
 
 // Fixtures that use the same effect share its phase and stay in sync.

@@ -145,16 +145,17 @@ void fillSampleShow(Show& show) {
   addMovement(addScene(show, "Sway", ScenePart::Movement, {heads}), MovementShape::Line, 12000, 0)
       .beatsPerCycle = 0;
 
-  // Calm scenes for slow music, lively ones for fast music.
-  const auto setTempo = [&](size_t scene, uint16_t low, uint16_t high) {
-    show.scenes[scene].automation.minBpm = low;
-    show.scenes[scene].automation.maxBpm = high;
+  const auto setEnergy = [&](size_t scene, const EnergySet& energy) {
+    show.scenes[scene].automation.energy = energy;
   };
-  setTempo(2, 80, 110);   // Warm white
-  setTempo(4, 80, 125);   // Breathe
-  setTempo(5, 110, 160);  // Chase
-  setTempo(7, 110, 160);  // Eight
-  setTempo(8, 80, 125);   // Sway
+  // Sunset and Ocean fit all music.
+  setEnergy(2, {true, false, false});  // Warm white
+  setEnergy(3, {false, true, true});   // Full
+  setEnergy(4, {true, true, false});   // Breathe
+  setEnergy(5, {false, false, true});  // Chase
+  setEnergy(6, {false, true, true});   // Circle
+  setEnergy(7, {false, false, true});  // Eight
+  setEnergy(8, {true, true, false});   // Sway
 }
 
 }  // namespace uniglow

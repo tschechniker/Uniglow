@@ -154,7 +154,7 @@ static void test_lists_scenes_and_fixtures() {
   TEST_ASSERT_EQUAL_size_t(
       0, send(HttpMethod::Get, "/api/scenes")
              .body.find(R"([{"id":1,"name":"Sunset","parts":["color"],"fadeMs":2000,)"
-                        R"("fadeBeats":4,"automation":{"enabled":true,"minBpm":80,"maxBpm":160},)"
+                        R"("fadeBeats":4,"automation":{"enabled":true,"energy":["calm","normal","strong"]},)"
                         R"("groups":[1,2],"fixtures":[]},)"));
   const std::string fixtures(send(HttpMethod::Get, "/api/fixtures").body);
   TEST_ASSERT_TRUE(

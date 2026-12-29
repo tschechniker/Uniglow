@@ -484,7 +484,7 @@ static void test_number_of_sections_can_change() {
 // Scene 1 of the sample show with everything in it, for tests that break it.
 static const char* const kScene =
     R"({"id":1,"revision":1,"name":"All","parts":["color","brightness","movement"],)"
-    R"("fadeMs":2000,"fadeBeats":4,"automation":{"enabled":true,"minBpm":90,"maxBpm":110},)"
+    R"("fadeMs":2000,"fadeBeats":4,"automation":{"enabled":true,"energy":["calm","strong"]},)"
     R"("gradients":[{"colors":["#ff1800","#ff8400"],)"
     R"("cyclesPerSecond":0.1,"beatsPerColor":4,"followsTempo":true,"spread":"alternate"}],)"
     R"("movements":[{"shape":"circle","center":[0.50001,0.50001],"radius":[0.10001,0.05],"rotation":0,)"
@@ -546,12 +546,14 @@ static void test_rejects_invalid_scenes() {
       {"\"fadeBeats\":4,", ""},
       {"\"enabled\":true", "\"enabled\":1"},
       {"\"enabled\":true,", ""},
-      {"\"minBpm\":90", "\"minBpm\":39"},
-      {"\"minBpm\":90", "\"minBpm\":111"},
-      {"\"minBpm\":90", "\"minBpm\":90.5"},
-      {"\"maxBpm\":110", "\"maxBpm\":241"},
-      {"\"maxBpm\":110", "\"maxBpm\":null"},
-      {"\"maxBpm\":110", "\"maxBpm\":110,\"x\":1"},
+      {"\"calm\",\"strong\"", ""},
+      {"\"calm\",\"strong\"", "\"calm\",\"calm\""},
+      {"\"calm\",\"strong\"", "\"wild\""},
+      {"\"calm\",\"strong\"", "0"},
+      {"[\"calm\",\"strong\"]", "\"calm\""},
+      {"[\"calm\",\"strong\"]", "null"},
+      {"\"energy\":", "\"x\":1,\"energy\":"},
+      {"\"energy\":", "\"minBpm\":90,\"energy\":"},
       {"\"automation\":{", "\"automation\":1,\"x\":{"},
       {",\"beatsPerColor\":4", ""},
       {",\"followsTempo\":true", ""},
@@ -628,8 +630,13 @@ static void test_rejects_invalid_scenes() {
   }
   // Scenes from version 6 are only used by hand.
   TEST_ASSERT_TRUE(reads(replaced(
-      good, "\"automation\":{\"enabled\":true,\"minBpm\":90,\"maxBpm\":110},", "")));
+      good, "\"automation\":{\"enabled\":true,\"energy\":[\"calm\",\"strong\"]},", "")));
   TEST_ASSERT_FALSE(scene.automation.enabled);
+  // Those from versions 7 and 8 fit all music.
+  TEST_ASSERT_TRUE(reads(replaced(good, "\"energy\":[\"calm\",\"strong\"]",
+                                  "\"minBpm\":90,\"maxBpm\":110")));
+  TEST_ASSERT_TRUE(scene.automation.enabled);
+  TEST_ASSERT_TRUE((EnergySet{true, true, true}) == scene.automation.energy);
   std::string code;
   readsScene(replaced(good, "\"group\":1", "\"group\":99"), scene, false, &code);
   TEST_ASSERT_EQUAL_STRING("unknown_group", code.c_str());
@@ -674,12 +681,15 @@ static void test_rejects_invalid_settings() {
       {"\"variationMs\":60000", "\"y\":0"},
       {"\"minSoundChange\":0.5", "\"minSoundChange\":1.1"},
       {"\"minSoundChange\":0.5", "\"minSoundChange\":-0.1"},
-      {"\"minSoundChange\":0.5", "\"minSoundChange\":null"}};
+      {"\"minSoundChange\":0.5", "\"minSoundChange\":null"},
+      {"\"followEnergy\":true", "\"followEnergy\":1"}};
   for (const auto& [from, to] : changes) {
     TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
   }
   TEST_ASSERT_TRUE(reads(replaced(good, "\"variationMs\":60000", "\"variationMs\":0")));
   TEST_ASSERT_TRUE(reads(replaced(good, "\"minSoundChange\":0.5", "\"minSoundChange\":0")));
+  // As in version 8.
+  TEST_ASSERT_TRUE(reads(replaced(good, ",\"followEnergy\":true", "")));
   // As in version 7.
   TEST_ASSERT_TRUE(reads(replaced(good, ",\"minSoundChange\":0.5", "")));
   // As in version 6.
@@ -834,7 +844,7 @@ static void test_edited_scene_takes_its_new_layers() {
 static void test_settings_are_saved() {
   EngineConfig config = controller->show().config;
   config.tempoSpeed.smoothingMs = 700;
-  config.automation = {10000, 20000, 0, 0.25F};
+  config.automation = {10000, 20000, 0, 0.25F, false};
   TEST_ASSERT_TRUE(controller->saveSettings(5, config) == EditResult::Conflict);
   TEST_ASSERT_TRUE(controller->saveSettings(1, config) == EditResult::Ok);
   restart();
@@ -843,6 +853,7 @@ static void test_settings_are_saved() {
   TEST_ASSERT_EQUAL_UINT32(20000, controller->show().config.automation.maxLookMs);
   TEST_ASSERT_EQUAL_UINT32(0, controller->show().config.automation.variationMs);
   TEST_ASSERT_EQUAL_FLOAT(0.25F, controller->show().config.automation.minSoundChange);
+  TEST_ASSERT_FALSE(controller->show().config.automation.followEnergy);
   TEST_ASSERT_EQUAL_UINT32(2, controller->live().revisions.settings);
 }
 
@@ -986,13 +997,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":9}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":10}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":8,\"later\":true}";
+  format = "{\"format\":9,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1026,7 +1037,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":8}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":9}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 

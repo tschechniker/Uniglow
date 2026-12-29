@@ -19,11 +19,15 @@ static PartSet held;
 static Tempo tempo;
 static bool silence;
 static float soundChange;
+static float energy;
+constexpr EnergySet kAll{true, true, true};
+constexpr EnergySet kCalm{true, false, false};
+constexpr EnergySet kNormal{false, true, false};
+constexpr EnergySet kStrong{false, false, true};
 static uint32_t now;
 
 static uint32_t addScene(std::initializer_list<ScenePart> parts,
-                         std::initializer_list<uint32_t> groups, uint16_t minBpm = 80,
-                         uint16_t maxBpm = 160) {
+                         std::initializer_list<uint32_t> groups, const EnergySet& levels = kAll) {
   const size_t index = show->sceneCount++;
   const auto id = static_cast<uint32_t>(index + 1);
   show->sceneInfo[index] = {id, 1};
@@ -33,7 +37,7 @@ static uint32_t addScene(std::initializer_list<ScenePart> parts,
     scene.targets[scene.targetCount].isGroup = true;
     scene.targets[scene.targetCount++].id = group;
   }
-  scene.automation = {true, minBpm, maxBpm};
+  scene.automation = {true, levels};
   return id;
 }
 
@@ -47,6 +51,7 @@ static bool step() {
   AudioFeatures features;
   features.silence = silence;
   features.soundChange = soundChange;
+  features.energy = energy;
   return jockey.update(now, features, tempo, *show, held, layers);
 }
 
@@ -95,6 +100,7 @@ void setUp() {
   held = {};
   silence = false;
   soundChange = 0.0F;
+  energy = 0.5F;
   setTempo(120.0F);
   now = 0xFFFFFFFFU - 60 * kSecond;  // the clock overflows in most tests
   jockey.setAutomatic(true);
@@ -152,30 +158,33 @@ static void test_short_doubts_about_the_beat_are_no_turn() {
 
 static void test_look_changes_with_music_after_silence() {
   start(addScene({ScenePart::Color}, {1, 2}));
-  addScene({ScenePart::Color}, {1, 2}, 130, 160);
+  addScene({ScenePart::Color}, {1, 2}, kCalm);
+  addScene({ScenePart::Color}, {1, 2}, kStrong);
   run(100 * kSecond);
   silence = true;
   setTempo(0.0F, false);
+  energy = 0.0F;
   TEST_ASSERT_EQUAL_UINT32(0, run(600 * kSecond));  // never in silence
   silence = false;
-  // Waits for the tempo, so that the scene fits.
+  // Waits for the energy, so that the scene fits.
   TEST_ASSERT_EQUAL_UINT32(0, run(5 * kSecond));
+  energy = 0.9F;
   setTempo(140.0F);
-  TEST_ASSERT_TRUE(step());
-  TEST_ASSERT_EQUAL_UINT32(2, color());
+  TEST_ASSERT_EQUAL_UINT32(kSecond, run(kSecond));
+  TEST_ASSERT_EQUAL_UINT32(3, color());
   // The new tempo is not reported as another song.
   TEST_ASSERT_EQUAL_UINT32(0, run(200 * kSecond));
 }
 
 static void test_music_without_a_tempo_also_changes_the_look() {
   start(addScene({ScenePart::Color}, {1, 2}));
-  addScene({ScenePart::Color}, {1, 2}, 130, 160);
+  addScene({ScenePart::Color}, {1, 2});
   run(100 * kSecond);
   silence = true;
   setTempo(0.0F, false);
   run(3 * kSecond);
   silence = false;
-  TEST_ASSERT_EQUAL_UINT32(10 * kSecond, run(20 * kSecond));
+  TEST_ASSERT_EQUAL_UINT32(6 * kSecond, run(20 * kSecond));
   TEST_ASSERT_EQUAL_UINT32(2, color());
 }
 
@@ -272,7 +281,7 @@ static void test_scenes_of_the_user_stay_for_a_while() {
 }
 
 static void test_times_can_be_changed() {
-  show->config.automation = {10000, 20000, 0, 0.5F};
+  show->config.automation = {10000, 20000, 0, 0.5F, true};
   start(addScene({ScenePart::Color}, {1, 2}));
   addScene({ScenePart::Color}, {1, 2});
   TEST_ASSERT_EQUAL_UINT32(50 * kSecond, run(51 * kSecond));
@@ -320,24 +329,124 @@ static void test_every_scene_gets_its_turn() {
   TEST_ASSERT_EQUAL_STRING("142142", order.c_str());
 }
 
-static void test_tempo_decides_which_scenes_fit() {
-  addScene({ScenePart::Color}, {1, 2}, 80, 100);
-  addScene({ScenePart::Color}, {1, 2}, 100, 120);
-  addScene({ScenePart::Color}, {1, 2}, 130, 140);
-  const auto next = [](float bpm) {
-    setTempo(bpm);
+static void test_energy_decides_which_scenes_fit() {
+  addScene({ScenePart::Color}, {1, 2}, kCalm);
+  addScene({ScenePart::Color}, {1, 2}, {true, true, false});
+  addScene({ScenePart::Color}, {1, 2}, kStrong);
+  const auto next = [](float value) {
+    energy = value;
+    run(10 * kSecond);
     nextLook();
     return color();
   };
-  TEST_ASSERT_EQUAL_UINT32(1, next(80.0F));
-  TEST_ASSERT_EQUAL_UINT32(1, next(99.9F));  // nothing else fits
-  TEST_ASSERT_EQUAL_UINT32(2, next(100.0F));
-  TEST_ASSERT_EQUAL_UINT32(1, next(100.0F));
-  TEST_ASSERT_EQUAL_UINT32(2, next(124.0F));  // the closest one
-  TEST_ASSERT_EQUAL_UINT32(3, next(126.0F));
-  TEST_ASSERT_EQUAL_UINT32(3, next(160.0F));
-  // Without a tempo, all fit.
   TEST_ASSERT_EQUAL_UINT32(1, next(0.0F));
+  TEST_ASSERT_EQUAL_UINT32(2, next(0.2F));
+  TEST_ASSERT_EQUAL_UINT32(1, next(0.2F));
+  TEST_ASSERT_EQUAL_UINT32(2, next(0.5F));
+  TEST_ASSERT_EQUAL_UINT32(2, next(0.5F));  // nothing else fits
+  TEST_ASSERT_EQUAL_UINT32(3, next(1.0F));
+  TEST_ASSERT_EQUAL_UINT32(3, next(1.0F));
+  show->scenes[2].automation.enabled = false;
+  TEST_ASSERT_EQUAL_UINT32(2, next(1.0F));  // the closest one
+  TEST_ASSERT_EQUAL_UINT32(2, next(1.0F));
+  show->scenes[2].automation.enabled = true;
+  // Right after a change, a new look already fits the new energy.
+  TEST_ASSERT_EQUAL_UINT32(3, next(1.0F));
+  energy = 0.1F;
+  step();
+  nextLook();
+  TEST_ASSERT_EQUAL_UINT32(1, color());
+  TEST_ASSERT_EQUAL_UINT32(2, next(NAN));  // counts as calm
+  // In silence, all fit.
+  silence = true;
+  nextLook();
+  TEST_ASSERT_EQUAL_UINT32(3, color());
+}
+
+// Scenes 1 and 2 are for the color, 3 and 4 for the brightness, 5 and 6 for the
+// movement. The first one of each pair is for calm music, the other one for strong
+// music. The calm ones are visible.
+static void addPairs() {
+  for (const ScenePart part : {ScenePart::Color, ScenePart::Brightness, ScenePart::Movement}) {
+    start(addScene({part}, {1, 2}, kCalm));
+    addScene({part}, {1, 2}, kStrong);
+  }
+  energy = 0.1F;
+  run(40 * kSecond);
+}
+
+static void test_movement_and_brightness_follow_the_energy() {
+  addPairs();
+  TEST_ASSERT_TRUE((LayerTable::Row{1, 3, 5}) == layers.fixtures[1]);
+  energy = 0.9F;
+  const uint32_t changedAt = run(20 * kSecond);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(8 * kSecond, changedAt);
+  TEST_ASSERT_LESS_THAN_UINT32(9 * kSecond, changedAt);
+  TEST_ASSERT_TRUE((LayerTable::Row{1, 4, 6}) == layers.fixtures[1]);
+  // The next change needs a pause.
+  energy = 0.1F;
+  TEST_ASSERT_EQUAL_UINT32(30 * kSecond - (20 * kSecond - changedAt), run(20 * kSecond));
+  TEST_ASSERT_TRUE((LayerTable::Row{1, 3, 5}) == layers.fixtures[1]);
+  // The color follows with the next look.
+  energy = 0.9F;
+  run(270 * kSecond);
+  TEST_ASSERT_TRUE((LayerTable::Row{2, 4, 6}) == layers.fixtures[1]);
+}
+
+static void test_short_and_small_changes_of_the_energy_do_not_count() {
+  addPairs();
+  for (int i = 0; i < 10; ++i) {
+    energy = i % 2 == 0 ? 0.9F : 0.1F;
+    TEST_ASSERT_EQUAL_UINT32(0, run(7 * kSecond));
+  }
+  show->scenes[3].automation.energy = kNormal;
+  energy = 0.1F;
+  run(10 * kSecond);
+  energy = 0.36F;  // just above the limit
+  TEST_ASSERT_EQUAL_UINT32(0, run(30 * kSecond));
+  energy = 0.39F;
+  TEST_ASSERT_GREATER_THAN_UINT32(0, run(10 * kSecond));
+  energy = 0.31F;
+  TEST_ASSERT_EQUAL_UINT32(0, run(60 * kSecond));
+}
+
+static void test_energy_changes_only_what_does_not_fit() {
+  addPairs();
+  show->scenes[2].automation.energy = kAll;   // the brightness fits already
+  show->scenes[5].automation.energy = kCalm;  // no better movement
+  energy = 0.9F;
+  TEST_ASSERT_EQUAL_UINT32(0, run(60 * kSecond));
+  TEST_ASSERT_TRUE((LayerTable::Row{1, 3, 5}) == layers.fixtures[1]);
+}
+
+static void test_energy_respects_the_user() {
+  addPairs();
+  const LayerTable calm = layers;
+  const auto change = [&](float value) {
+    energy = value;
+    return run(50 * kSecond);
+  };
+  jockey.setAutomatic(false);
+  TEST_ASSERT_EQUAL_UINT32(0, change(0.9F));
+  change(0.1F);
+  jockey.setAutomatic(true);
+  show->config.automation.followEnergy = false;
+  TEST_ASSERT_EQUAL_UINT32(0, change(0.9F));
+  change(0.1F);
+  show->config.automation.followEnergy = true;
+  jockey.keepLook();
+  TEST_ASSERT_EQUAL_UINT32(0, change(0.9F));
+  change(0.1F);
+  jockey.setAutomatic(false);
+  jockey.setAutomatic(true);
+  held[static_cast<size_t>(ScenePart::Movement)] = true;
+  clearPart(layers, *show, ScenePart::Brightness, 0);
+  TEST_ASSERT_GREATER_THAN_UINT32(0, change(0.9F));
+  TEST_ASSERT_TRUE((LayerTable::Row{1, LayerTable::kOff, 0}) == layers.fixtures[0]);
+  TEST_ASSERT_TRUE((LayerTable::Row{1, 4, 5}) == layers.fixtures[1]);
+  layers = calm;
+  silence = true;
+  TEST_ASSERT_EQUAL_UINT32(0, change(0.1F));
 }
 
 static void test_a_look_covers_all_fixtures_and_parts() {
@@ -415,7 +524,11 @@ int main() {
   RUN_TEST(test_times_can_be_changed);
   RUN_TEST(test_movement_and_brightness_vary_in_turn);
   RUN_TEST(test_every_scene_gets_its_turn);
-  RUN_TEST(test_tempo_decides_which_scenes_fit);
+  RUN_TEST(test_energy_decides_which_scenes_fit);
+  RUN_TEST(test_movement_and_brightness_follow_the_energy);
+  RUN_TEST(test_short_and_small_changes_of_the_energy_do_not_count);
+  RUN_TEST(test_energy_changes_only_what_does_not_fit);
+  RUN_TEST(test_energy_respects_the_user);
   RUN_TEST(test_a_look_covers_all_fixtures_and_parts);
   RUN_TEST(test_held_parts_and_dark_fixtures_stay);
   RUN_TEST(test_nothing_to_choose_from);

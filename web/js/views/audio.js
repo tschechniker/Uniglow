@@ -51,7 +51,7 @@ export async function createAudioView(app) {
 
   // --- Display ---
 
-  const meters = Object.fromEntries(['level', 'bass', 'mid', 'treble', 'soundChange'].map((name) => [name, createMeter(name)]));
+  const meters = Object.fromEntries(['level', 'bass', 'mid', 'treble', 'energy', 'soundChange'].map((name) => [name, createMeter(name)]));
   const details = el('span', { className: 'muted' });
   const tempo = createTempo(details);
   const realHint = el('p', { className: 'muted' }, t('audio.realHint'));
@@ -87,6 +87,10 @@ export async function createAudioView(app) {
     update();
   });
 
+  const followEnergy = checkbox(t('auto.followEnergy'), automation.followEnergy, (checked) => {
+    automation.followEnergy = checked;
+    update();
+  });
   const minutes = (text, key, min) => number(text, automation, key, { min, max: 60, step: 0.25 }, 60000);
   const minLook = minutes('auto.minLook', 'minLookMs', 0.25);
   const maxLook = minutes('auto.maxLook', 'maxLookMs', 0.25);
@@ -125,6 +129,8 @@ export async function createAudioView(app) {
         el('div', { className: 'columns' }, minLook, maxLook,
           minutes('auto.variation', 'variationMs', 0), minSound),
         el('small', {}, t('auto.minSoundHint')),
+        followEnergy,
+        el('small', {}, t('auto.followEnergyHint')),
         wrongOrder),
       el('fieldset', { className: 'card' },
         el('legend', {}, t('audio.safety')),

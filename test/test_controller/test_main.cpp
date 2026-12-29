@@ -163,6 +163,7 @@ static void test_automation_changes_the_look() {
   run(80);
   TEST_ASSERT_TRUE(controller->startScene(1) == EditResult::Ok);
   change.bpm = 90.0F;
+  change.level = 0.1F;  // calm
   controller->change(change);
   run(80);  // the choice of the user stays for a while
   TEST_ASSERT_EQUAL_UINT32(1, color());
