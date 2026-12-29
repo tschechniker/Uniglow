@@ -21,7 +21,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Scenes that control color, brightness, movement or several of them, for one or more groups. Several scenes run at the same time, see [Combine scenes](#combine-scenes). | works |
 | Colors, brightness, movements and fades in time with the beat | works; with real music only on Linux |
 | Reactions: speed follows the tempo, adjustable for each effect | works; with real music only on Linux |
-| Automatic scene changes that fit the tempo, see [Automatic scene changes](#automatic-scene-changes) | works; recognizing songs was tested with mixes made by a computer, not at a real event |
+| Automatic scene changes that fit the energy of the music, see [Automatic scene changes](#automatic-scene-changes) | works; recognizing songs was tested with mixes made by a computer, not at a real event |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
 | Listening to real music: level, bands, beats and tempo | works on Linux through PulseAudio, PipeWire or directly with the sound card; the ESP32 is planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
@@ -45,7 +45,7 @@ A scene says which properties it controls and for which groups or single fixture
 
 At the top of the live view, turn on **Automatic**, and Uniglow changes scenes for color, brightness and movement on its own. It is off at first, then only you change scenes.
 
-Allow it for each scene with **Use automatically**, and enter the range of tempos that it fits. Among the scenes that fit, Uniglow takes the one that has not been visible for the longest time. If none fits, it takes the closest one.
+Allow it for each scene with **Use automatically**, and choose the music that it fits: **calm**, **normal**, **strong** or several of them. Among the scenes that fit, Uniglow takes the one that has not been visible for the longest time. If none fits, it takes the closest one.
 
 | Time since the last look | What changes |
 |---|---|
@@ -53,19 +53,22 @@ Allow it for each scene with **Use automatically**, and enter the range of tempo
 | 1:30 to 5 minutes | a new look as soon as Uniglow notices a new song |
 | 5 minutes | a new look when the beat stops or returns, at the latest after 30 seconds |
 | every minute in between | either the movement or the brightness, the color stays |
+| the music becomes calmer or stronger | movement and brightness that no longer fit, after about 10 to 15 seconds and at most every 30 seconds |
 
 You can change these times in the audio view.
 
 - **A new song** is music after silence, another tempo that lasts for a while, or a different sound. This way, Uniglow also notices songs that a DJ blends with the same tempo.
 - **It is a guess:** in computer-made mixes of 76 real songs, Uniglow noticed about three out of four transitions with the same tempo, on average half a minute after the middle of the blend. About every seven minutes, it took a different part of a song for a new one. If it misses a song, the longest time takes care of the change.
 - **Sound change** in the audio view shows how much the last 40 seconds differ from the two minutes before. It needs almost two minutes of music first. Raise its limit if the look often changes within a song, lower it if Uniglow misses songs, or set it to 0 to ignore the sound.
+- **Energy** in the audio view shows how powerful the music feels: calm up to 33 %, strong from 67 %. It rises with dense onsets and a strong bass, and falls when the music gets quieter than in the last minutes. The volume of the source hardly matters. In 101 real songs, nine out of ten lively ones were above the calm range on average, and three out of four calm ones within it.
+- **Breaks and drops:** the light follows after some seconds, not exactly on the beat. You can turn this off in the audio view.
 - **Single beats** never change a scene.
 - **Silence:** the look stays, for example during an announcement.
 - **Next look**, the arrow, changes everything at once, for example with a new song.
 - **Keep a part** with the lock: the automation leaves the color, brightness or movement alone if you say so. It then also ignores scenes that control this part together with others.
 - **Your own choice** stays for at least the shortest time. The automation never turns on a light whose brightness is **Off**, and never ends a blackout.
 
-Scenes that you made before this feature existed are not used automatically until you allow it.
+Scenes that you made before this feature existed are not used automatically until you allow it. Earlier versions had a range of tempos for each scene. It is gone, and these scenes fit all music until you choose something else.
 
 Uniglow can store 64 scenes, 64 fixtures and 16 groups. Each [section](#fixtures-with-sections) counts as a fixture.
 

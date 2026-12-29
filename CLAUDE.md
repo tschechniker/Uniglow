@@ -36,7 +36,7 @@ WLED wird nur als Inspiration genannt. Uniglow darf nicht wie ein offizieller Ab
 Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln → Geschwindigkeit.
 
 - Der Plattformcode liefert nur Samples in festen Blöcken (Mono, Abtastrate als Parameter). Die gesamte Analyse liegt im Kern.
-- Die Analyse liefert Merkmale: Pegel, Bass/Mitten/Höhen, Beat, geschätztes Tempo (BPM) mit Verlässlichkeit, Klangwechsel und Stille.
+- Die Analyse liefert Merkmale: Pegel, Bass/Mitten/Höhen, Beat, geschätztes Tempo (BPM) mit Verlässlichkeit, Klangwechsel, Energie und Stille.
 - Effekte und Szenen kennen nur diese Merkmale, nie rohe Samples.
 - Reaktionsregeln sind konfigurierbar und je Effekt abschaltbar. Sie ändern nur die Geschwindigkeit.
 - Im Automatikmodus darf die Musik Szenen wechseln, aber nie durch einzelne Beats. Im manuellen Modus wechselt nur der Nutzer.
