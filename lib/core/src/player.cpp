@@ -10,6 +10,16 @@ namespace {
 
 constexpr int8_t kNone = SceneTarget::kNone;
 
+// Where a section is in the order of its effects.
+struct Places {
+  int8_t gradient = kNone;
+  int8_t movement = kNone;
+  int8_t dimmer = kNone;
+  uint8_t gradientPosition = 0;
+  uint8_t movementPosition = 0;
+  uint8_t dimmerPosition = 0;
+};
+
 Phase phaseOf(const BeatCycle& cycle, float direction) {
   return Phase(direction < 0.0F ? 0U - cycle.value() : cycle.value());
 }
@@ -66,40 +76,67 @@ void SceneUses::resolve(const Show& show, const Scene& scene) {
   Counts movements{};
   Counts dimmers{};
   const SceneCast cast = castOf(show, scene);
+  const Patch& patch = show.patch;
   // The first round counts the fixtures of each effect, the second one uses it.
   for (const bool isCounting : {true, false}) {
     Counts gradientPositions{};
     Counts movementPositions{};
     Counts dimmerPositions{};
+    std::array<Places, kMaxFixtures> places{};
+    // Returns the place among all that use this effect.
+    const auto place = [&](size_t section, int8_t Places::*type, int8_t effect, bool wholeFixtures,
+                           Counts& positions, uint8_t Places::*position) {
+      uint8_t result = 0;
+      bool isKnown = false;
+      if (wholeFixtures) {
+        for (size_t k = 0; k < patch.profile(section).sectionCount && !isKnown; ++k) {
+          const Places& other = places[patch.section(section, k)];
+          if (other.*type != effect) continue;
+          isKnown = true;
+          result = other.*position;
+        }
+      }
+      if (!isKnown) result = positions[static_cast<size_t>(effect)]++;
+      places[section].*type = effect;
+      places[section].*position = result;
+      return result;
+    };
     for (size_t i = 0; i < cast.count; ++i) {
       const size_t fixture = cast.members[i].fixture;
       const SceneTarget& target = scene.targets[cast.members[i].target];
-      const FixtureProfile& profile = show.patch.profile(fixture);
       const auto isUsed = [&](ScenePart part, int8_t effect) {
-        return effect != kNone && scene.controls(part) && suits(profile, part);
+        return effect != kNone && scene.controls(part) && suits(patch.capabilities(fixture), part);
       };
       FixtureUse& use = fixtures[fixture];
       use.base = target.base;
       if (isUsed(ScenePart::Color, target.gradient)) {
         const auto effect = static_cast<size_t>(target.gradient);
         use.gradient = target.gradient;
-        use.gradientOffset = target.gradientOffset +
-                             spreadOffset(scene.gradients[effect].spread,
-                                          gradientPositions[effect]++, gradients[effect]);
+        const ColorGradient& gradient = scene.gradients[effect];
+        const uint8_t position =
+            place(fixture, &Places::gradient, use.gradient, gradient.wholeFixtures,
+                  gradientPositions, &Places::gradientPosition);
+        use.gradientOffset =
+            target.gradientOffset + spreadOffset(gradient.spread, position, gradients[effect]);
       }
       if (isUsed(ScenePart::Movement, target.movement)) {
         const auto effect = static_cast<size_t>(target.movement);
         use.movement = target.movement;
-        use.movementOffset = target.movementOffset +
-                             spreadOffset(scene.movements[effect].spread,
-                                          movementPositions[effect]++, movements[effect]);
+        const Movement& movement = scene.movements[effect];
+        const uint8_t position =
+            place(fixture, &Places::movement, use.movement, movement.wholeFixtures,
+                  movementPositions, &Places::movementPosition);
+        use.movementOffset =
+            target.movementOffset + spreadOffset(movement.spread, position, movements[effect]);
       }
       if (isUsed(ScenePart::Brightness, target.dimmer)) {
         const auto effect = static_cast<size_t>(target.dimmer);
         use.dimmer = target.dimmer;
-        use.chasePosition = dimmerPositions[effect]++;
-        use.dimmerOffset = target.dimmerOffset + spreadOffset(scene.dimmers[effect].spread,
-                                                              use.chasePosition, dimmers[effect]);
+        const DimmerEffect& dimmer = scene.dimmers[effect];
+        use.chasePosition = place(fixture, &Places::dimmer, use.dimmer, dimmer.wholeFixtures,
+                                  dimmerPositions, &Places::dimmerPosition);
+        use.dimmerOffset =
+            target.dimmerOffset + spreadOffset(dimmer.spread, use.chasePosition, dimmers[effect]);
       }
     }
     if (!isCounting) break;

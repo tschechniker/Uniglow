@@ -278,6 +278,31 @@ static void test_fixed_channels() {
                    std::string::npos);
 }
 
+static void test_sections() {
+  const std::string bar =
+      R"({"name":"Bar","address":100,"footprint":4,"shutterOpen":255,"shutterClosed":0,)"
+      R"("sections":[{"name":""},{"name":"Ring"}],"channels":[{"type":"dimmer","channel":1},)"
+      R"({"type":"red","channel":2,"section":1},{"type":"pan","channel":3,"fine":4,"section":2}]})";
+  const std::string saved = bodyOf(send(HttpMethod::Post, "/api/fixtures", bar), 201);
+  TEST_ASSERT_TRUE(saved.find(R"("sections":[{"id":10,"name":""},{"id":11,"name":"Ring"}])") !=
+                   std::string::npos);
+  TEST_ASSERT_TRUE(
+      bodyOf(send(HttpMethod::Get, "/api/fixtures"))
+          .find(R"("footprint":4,"channels":["dimmer","red","pan","pan.fine"],"sections":[)"
+                R"({"id":10,"name":"","capabilities":["dimmer","red"]},)"
+                R"({"id":11,"name":"Ring","capabilities":["pan"]}],)"
+                R"("channelSections":[0,1,2,2]})") != std::string::npos);
+  // Other parts of the API treat a section like a fixture.
+  const std::string state = bodyOf(send(HttpMethod::Get, "/api/state"));
+  TEST_ASSERT_TRUE(state.find("[10,") != std::string::npos);
+  TEST_ASSERT_TRUE(state.find("[11,") != std::string::npos);
+  bodyOf(send(HttpMethod::Post, "/api/groups", R"({"name":"Rings","fixtures":[11]})"), 201);
+  expectError(404, "not_found", send(HttpMethod::Get, "/api/fixtures/11"));
+  expectError(404, "not_found", send(HttpMethod::Put, "/api/fixtures/11", saved));
+  expectError(404, "not_found", send(HttpMethod::Delete, "/api/fixtures/11"));
+  bodyOf(send(HttpMethod::Put, "/api/fixtures/10", saved));
+}
+
 // All groups with all fixtures and names that need many characters.
 static void test_largest_list_of_groups_fits() {
   for (int i = 5; i <= 64; ++i) {
@@ -421,6 +446,7 @@ int main() {
   RUN_TEST(test_rejects_invalid_layers);
   RUN_TEST(test_lists_scenes_and_fixtures);
   RUN_TEST(test_fixed_channels);
+  RUN_TEST(test_sections);
   RUN_TEST(test_unknown_paths_and_methods);
   RUN_TEST(test_scene_life_cycle);
   RUN_TEST(test_fixture_life_cycle);

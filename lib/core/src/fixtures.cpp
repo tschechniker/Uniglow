@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "uniglow/fixtures.h"
 
+#include <algorithm>
+
 namespace uniglow {
 
 namespace {
@@ -11,24 +13,48 @@ uint16_t scale(uint16_t value, uint16_t factor) {
 
 }  // namespace
 
-bool FixtureProfile::has(Capability capability) const {
+CapabilitySet FixtureProfile::capabilities(size_t section) const {
+  CapabilitySet result;
+  CapabilitySet shared;
+  bool hasLight = false;
   for (size_t i = 0; i < mappingCount && i < mappings.size(); ++i) {
-    if (mappings[i].capability == capability) return true;
+    const Capability capability = mappings[i].capability;
+    if (mappings[i].section == ChannelMapping::kShared) {
+      shared.add(capability);
+    } else if (mappings[i].section == section) {
+      result.add(capability);
+      hasLight = hasLight || isEmitter(capability) || capability == Capability::Dimmer ||
+                 capability == Capability::ColorWheel || capability == Capability::Gobo;
+    }
   }
-  return false;
+  // A section that only moves is not lit by the shared dimmer.
+  for (const Capability capability : {Capability::Dimmer, Capability::Shutter}) {
+    if (hasLight && shared.has(capability)) result.add(capability);
+  }
+  return result;
 }
 
 bool FixtureProfile::isValid() const {
   if (footprint < 1 || footprint > kUniverseSize) return false;
   if (mappingCount < 1 || mappingCount > mappings.size()) return false;
+  if (sectionCount < 1 || sectionCount > kMaxSections) return false;
 
   const auto uses = [](const ChannelMapping& mapping, int32_t offset) {
     return mapping.offset == offset || mapping.fineOffset == offset;
   };
+  std::array<bool, kMaxSections> hasChannel{};
   for (size_t i = 0; i < mappingCount; ++i) {
     const ChannelMapping& mapping = mappings[i];
     const bool hasFine = mapping.fineOffset != ChannelMapping::kNoFine;
     if (static_cast<size_t>(mapping.capability) >= kCapabilityCount) return false;
+    if (mapping.section == ChannelMapping::kShared) {
+      const bool canShare =
+          mapping.capability == Capability::Dimmer || mapping.capability == Capability::Shutter;
+      if (sectionCount < 2 || !canShare) return false;
+    } else {
+      if (mapping.section >= sectionCount) return false;
+      hasChannel[mapping.section] = true;
+    }
     if (mapping.offset >= footprint) return false;
     if (hasFine) {
       if (mapping.fineOffset < 0 || mapping.fineOffset >= footprint) return false;
@@ -36,10 +62,15 @@ bool FixtureProfile::isValid() const {
       if (isDiscrete(mapping.capability)) return false;
     }
     for (size_t j = 0; j < i; ++j) {
-      if (mappings[j].capability == mapping.capability) return false;
+      if (mappings[j].capability == mapping.capability && mappings[j].section == mapping.section) {
+        return false;
+      }
       if (uses(mappings[j], mapping.offset)) return false;
       if (hasFine && uses(mappings[j], mapping.fineOffset)) return false;
     }
+  }
+  for (size_t i = 0; i < sectionCount; ++i) {
+    if (!hasChannel[i]) return false;
   }
   if (fixedCount > fixedChannels.size()) return false;
   for (size_t i = 0; i < fixedCount; ++i) {
@@ -65,13 +96,20 @@ size_t Patch::freeIndex() const {
 PatchResult Patch::check(size_t fixture, const FixtureProfile& profile, DmxAddress address) const {
   if (!profile.isValid()) return PatchResult::InvalidProfile;
   if (fixture >= entries_.size()) return PatchResult::Full;
+  if (has(fixture) && !isFixture(fixture)) return PatchResult::Full;  // a section of another one
+
+  size_t available = 0;
+  for (size_t i = 0; i < entries_.size(); ++i) {
+    if (!entries_[i].used || entries_[i].fixture == fixture) ++available;
+  }
+  if (profile.sectionCount > available) return PatchResult::Full;
 
   const size_t start = address.index();
   const size_t end = start + profile.footprint;
   if (end > kUniverseSize) return PatchResult::OutOfRange;
 
   for (size_t i = 0; i < size_; ++i) {
-    if (!entries_[i].used || i == fixture) continue;
+    if (!isFixture(i) || i == fixture) continue;
     const size_t otherStart = entries_[i].address.index();
     const size_t otherEnd = otherStart + entries_[i].profile.footprint;
     if (start < otherEnd && otherStart < end) return PatchResult::Overlap;
@@ -86,41 +124,104 @@ PatchResult Patch::add(const FixtureProfile& profile, DmxAddress address) {
 PatchResult Patch::set(size_t fixture, const FixtureProfile& profile, DmxAddress address) {
   const PatchResult result = check(fixture, profile, address);
   if (result != PatchResult::Ok) return result;
-  entries_[fixture].used = true;
-  entries_[fixture].profile = profile;
-  entries_[fixture].address = address;
-  if (fixture >= size_) size_ = fixture + 1;
+  Entry& entry = entries_[fixture];
+  const size_t before = entry.used ? entry.profile.sectionCount : 0;
+  for (size_t i = profile.sectionCount; i < before; ++i) release(entry.sections[i]);
+  entry.profile = profile;
+  entry.address = address;
+  for (size_t i = 0; i < profile.sectionCount; ++i) {
+    if (i >= before) {
+      const size_t index = i == 0 ? fixture : freeIndex();
+      entry.sections[i] = static_cast<uint8_t>(index);
+      entries_[index].used = true;
+      entries_[index].fixture = static_cast<uint8_t>(fixture);
+      if (index >= size_) size_ = index + 1;
+    }
+    entries_[entry.sections[i]].capabilities = profile.capabilities(i);
+  }
   return PatchResult::Ok;
 }
 
 void Patch::remove(size_t fixture) {
   if (!has(fixture)) return;
-  entries_[fixture].used = false;
+  const Entry& entry = whole(fixture);
+  for (size_t i = entry.profile.sectionCount; i > 0; --i) release(entry.sections[i - 1]);
+}
+
+void Patch::release(size_t index) {
+  entries_[index].used = false;
   while (size_ > 0 && !entries_[size_ - 1].used) --size_;
 }
 
-bool Patch::write(size_t fixture, const FixtureState& state, Universe& universe) const {
-  if (!has(fixture)) return false;
+// A shared dimmer follows the brightest section. The others get darker with
+// their own channels, so that the light has the finest steps where it matters.
+bool Patch::write(size_t fixture, const FixtureStates& states, Universe& universe) const {
+  if (!isFixture(fixture)) return false;
   const FixtureProfile& profile = entries_[fixture].profile;
+  const std::array<uint8_t, kMaxSections>& sections = entries_[fixture].sections;
   const size_t start = entries_[fixture].address.index();
-  const bool emulateDimmer = !profile.has(Capability::Dimmer);
+
+  CapabilitySet shared;
+  for (size_t i = 0; i < profile.mappingCount; ++i) {
+    if (profile.mappings[i].section == ChannelMapping::kShared) {
+      shared.add(profile.mappings[i].capability);
+    }
+  }
+  const bool sharesDimmer = shared.has(Capability::Dimmer);
+  const bool sharesShutter = shared.has(Capability::Shutter);
+
+  std::array<uint16_t, kMaxSections> levels{};
+  std::array<bool, kMaxSections> hasDimmer{};
+  uint16_t brightest = 0;
+  bool isOpen = false;
+  for (size_t i = 0; i < profile.mappingCount; ++i) {
+    const ChannelMapping& mapping = profile.mappings[i];
+    if (mapping.section != ChannelMapping::kShared && mapping.capability == Capability::Dimmer) {
+      hasDimmer[mapping.section] = true;
+    }
+  }
+  for (size_t i = 0; i < profile.sectionCount; ++i) {
+    const FixtureState& state = states[sections[i]];
+    const CapabilitySet capabilities = entries_[sections[i]].capabilities;
+    const bool isClosed = sharesShutter && state.get(Capability::Shutter) == 0;
+    levels[i] = isClosed ? uint16_t{0} : state.get(Capability::Dimmer);
+    if (sharesDimmer && capabilities.has(Capability::Dimmer)) {
+      brightest = std::max(brightest, levels[i]);
+    }
+    if (sharesShutter && capabilities.has(Capability::Shutter) && !isClosed) isOpen = true;
+  }
+  if (sharesDimmer && brightest > 0) {
+    for (uint16_t& level : levels) {
+      level = static_cast<uint16_t>(
+          std::min<uint32_t>(uint32_t{level} * kFullValue / brightest, kFullValue));
+    }
+  }
 
   for (size_t i = 0; i < profile.mappingCount; ++i) {
     const ChannelMapping& mapping = profile.mappings[i];
-    uint16_t value = state.get(mapping.capability);
+    const bool isShared = mapping.section == ChannelMapping::kShared;
+    const size_t channel = start + mapping.offset;
+    uint16_t value = 0;
+    if (mapping.capability == Capability::Dimmer) {
+      value = isShared ? brightest : levels[mapping.section];
+    } else if (mapping.capability == Capability::Shutter && isShared) {
+      value = isOpen ? 1 : 0;
+    } else {
+      value = states[sections[mapping.section]].get(mapping.capability);
+    }
 
     if (mapping.capability == Capability::Shutter) {
-      universe.set(start + mapping.offset, value ? profile.shutterOpen : profile.shutterClosed);
+      universe.set(channel, value ? profile.shutterOpen : profile.shutterClosed);
       continue;
     }
     if (isDiscrete(mapping.capability)) {
-      universe.set(start + mapping.offset, static_cast<uint8_t>(value));
+      universe.set(channel, static_cast<uint8_t>(value));
       continue;
     }
-    if (emulateDimmer && isEmitter(mapping.capability)) {
-      value = scale(value, state.get(Capability::Dimmer));
+    if (isEmitter(mapping.capability) && !hasDimmer[mapping.section]) {
+      value = scale(value, levels[mapping.section]);
     }
-    universe.set(start + mapping.offset, static_cast<uint8_t>(value >> 8));
+    universe.set(channel, static_cast<uint8_t>(value >> 8));
     if (mapping.fineOffset != ChannelMapping::kNoFine) {
       universe.set(start + static_cast<size_t>(mapping.fineOffset),
                    static_cast<uint8_t>(value & 0xFF));

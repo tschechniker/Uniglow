@@ -23,7 +23,7 @@ void forEachLayer(const Show& show, const Scene& scene, Visit visit) {
   for (size_t i = 0; i < cast.count; ++i) {
     const size_t fixture = cast.members[i].fixture;
     for (const ScenePart part : kParts) {
-      if (scene.controls(part) && suits(show.patch.profile(fixture), part)) visit(fixture, part);
+      if (scene.controls(part) && suits(show.patch.capabilities(fixture), part)) visit(fixture, part);
     }
   }
 }
@@ -41,7 +41,7 @@ void clearPart(LayerTable& layers, const Show& show, ScenePart part, size_t grou
   const bool isBrightness = part == ScenePart::Brightness;
   for (size_t i = 0; i < show.patch.size(); ++i) {
     if (!show.patch.has(i) || !isInGroup(show, group, i)) continue;
-    if (!suits(show.patch.profile(i), part)) continue;
+    if (!suits(show.patch.capabilities(i), part)) continue;
     layers.set(i, part, isBrightness ? LayerTable::kOff : LayerTable::kNone);
   }
 }
@@ -71,7 +71,7 @@ void cleanLayers(LayerTable& layers, const Show& show) {
   const LayerTable before = layers;
   for (size_t i = 0; i < kMaxFixtures; ++i) {
     const bool canBeOff =
-        show.patch.has(i) && suits(show.patch.profile(i), ScenePart::Brightness);
+        show.patch.has(i) && suits(show.patch.capabilities(i), ScenePart::Brightness);
     for (const ScenePart part : kParts) {
       const bool isOff = part == ScenePart::Brightness && layers.get(i, part) == LayerTable::kOff;
       if (!isOff || !canBeOff) layers.set(i, part, LayerTable::kNone);
@@ -94,7 +94,7 @@ void joinGroup(LayerTable& layers, const Show& show, size_t group, const Fixture
   const LayerTable old = layers;
   const auto join = [&](size_t fixture, ScenePart part, uint32_t scene) {
     const bool isFree = layers.get(fixture, part) == LayerTable::kNone;
-    if (isFree && suits(show.patch.profile(fixture), part)) layers.set(fixture, part, scene);
+    if (isFree && suits(show.patch.capabilities(fixture), part)) layers.set(fixture, part, scene);
   };
   for (size_t i = 0; i < before.fixtureCount; ++i) {
     const size_t model = before.fixtures[i];

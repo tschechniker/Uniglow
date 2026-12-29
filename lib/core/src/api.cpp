@@ -71,6 +71,46 @@ void writeChannelFunction(JsonWriter& json, const FixtureProfile& profile, size_
   json.null();
 }
 
+// The id of a section other than the first one is not the id of a fixture.
+size_t findWholeFixture(const Show& show, uint32_t id) {
+  const size_t index = show.findFixture(id);
+  return index != Show::kNotFound && show.patch.isFixture(index) ? index : Show::kNotFound;
+}
+
+// The sections with their capabilities and, for each channel, the number of its
+// section or 0 if it belongs to none.
+void writeSections(JsonWriter& json, const Show& show, size_t fixture) {
+  const FixtureProfile& profile = show.patch.profile(fixture);
+  json.key("sections").beginArray();
+  for (size_t i = 0; i < profile.sectionCount; ++i) {
+    const size_t section = show.patch.section(fixture, i);
+    json.beginObject()
+        .member("id", show.fixtures[section].id)
+        .member("name", show.fixtures[section].section.view())
+        .key("capabilities")
+        .beginArray();
+    for (size_t k = 0; k < kCapabilityCount; ++k) {
+      const auto capability = static_cast<Capability>(k);
+      if (show.patch.capabilities(section).has(capability)) json.value(capabilityName(capability));
+    }
+    json.endArray().endObject();
+  }
+  json.endArray().key("channelSections").beginArray();
+  for (size_t channel = 0; channel < profile.footprint; ++channel) {
+    uint32_t number = 0;
+    for (size_t i = 0; i < profile.mappingCount; ++i) {
+      const ChannelMapping& mapping = profile.mappings[i];
+      const bool isFine =
+          mapping.fineOffset >= 0 && static_cast<size_t>(mapping.fineOffset) == channel;
+      if (mapping.section != ChannelMapping::kShared && (mapping.offset == channel || isFine)) {
+        number = mapping.section + 1U;
+      }
+    }
+    json.value(number);
+  }
+  json.endArray();
+}
+
 float percent(float value) { return std::round(value * 100.0F) / 100.0F; }
 
 std::string_view storageName(StorageState state) {
@@ -442,7 +482,7 @@ ApiResponse Api::saveFixture(const HttpRequest& request, std::string_view body, 
   if (!parseBody(request, body, failed)) return failed;
   const JsonValue root = document_.root();
   JsonProblem problem;
-  if (id != 0 && controller_.show().findFixture(id) == Show::kNotFound) {
+  if (id != 0 && findWholeFixture(controller_.show(), id) == Show::kNotFound) {
     return error(404, "not_found");
   }
   if (!readFixture(root, fixtureDraft_, problem)) return error(400, problem.code, problem.field);
@@ -456,7 +496,7 @@ ApiResponse Api::saveFixture(const HttpRequest& request, std::string_view body, 
 
 ApiResponse Api::showFixture(uint32_t id, uint16_t status) {
   const Show& show = controller_.show();
-  const size_t index = show.findFixture(id);
+  const size_t index = findWholeFixture(show, id);
   if (index == Show::kNotFound) return error(404, "not_found");
   JsonWriter json = writer();
   writeFixture(json, show, index);
@@ -468,7 +508,7 @@ ApiResponse Api::listFixtures() {
   JsonWriter json = writer();
   json.beginArray();
   for (size_t i = 0; i < show.patch.size(); ++i) {
-    if (!show.patch.has(i)) continue;
+    if (!show.patch.isFixture(i)) continue;
     const FixtureProfile& profile = show.patch.profile(i);
     json.beginObject()
         .member("id", show.fixtures[i].id)
@@ -478,7 +518,9 @@ ApiResponse Api::listFixtures() {
         .key("channels")
         .beginArray();
     for (size_t k = 0; k < profile.footprint; ++k) writeChannelFunction(json, profile, k);
-    json.endArray().endObject();
+    json.endArray();
+    if (profile.sectionCount > 1) writeSections(json, show, i);
+    json.endObject();
   }
   json.endArray();
   return finish(json);

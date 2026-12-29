@@ -3,6 +3,7 @@
 import { request } from '../api.js';
 import { ask, button, editorBar, field, isNameValid, nameInput } from '../controls.js';
 import { el } from '../dom.js';
+import { sectionIds } from '../fixture-model.js';
 import { t } from '../i18n.js';
 
 export function createGroupList(app) {
@@ -71,7 +72,15 @@ export async function createGroupEditor(app, id) {
   function render(focusKeys = []) {
     const free = app.fixtures.filter((fixture) => !group.fixtures.includes(fixture.id));
     members.replaceChildren(...group.fixtures.map(memberRow));
-    others.replaceChildren(...free.map((fixture, i) => {
+    const wholeFixtures = app.devices.filter((device) => device.sections).flatMap((device) => {
+      const ids = sectionIds(device).filter((section) => !group.fixtures.includes(section));
+      if (ids.length < 2) return [];
+      return [button(`+ ${t('fixtures.allSections', { name: device.name, count: ids.length })}`, () => {
+        group.fixtures.push(...ids);
+        render([`remove${ids[0]}`]);
+      })];
+    });
+    others.replaceChildren(...wholeFixtures, ...free.map((fixture, i) => {
       const add = button(`+ ${fixture.name}`, () => {
         group.fixtures.push(fixture.id);
         const next = free[i + 1] ?? free[i - 1];

@@ -95,9 +95,9 @@ function createGroupChoice(app, onChange) {
 }
 
 export function createLiveView(app) {
-  const { fixtures, groups } = app;
+  const { devices, groups } = app;
   if (!groups.some(({ id }) => id === chosenGroup)) chosenGroup = 0;
-  const stage = createStage(fixtures);
+  const stage = createStage(devices);
   const tempo = createTempo(
     el('a', { href: '#/audio', className: 'badge' }, t('audio.simulation')));
   const pad = createScenePad(app);
@@ -122,7 +122,7 @@ export function createLiveView(app) {
   const element = el('div', { className: 'stack' },
     el('h2', { className: 'visually-hidden' }, t('nav.live')),
     tempo.element,
-    ...(fixtures.length > 0
+    ...(devices.length > 0
       ? [stage.element, ...(groups.length > 0 ? [createGroupChoice(app, pad.render)] : []), pad.element]
       : [el('p', { className: 'empty' }, t('fixtures.none'))]),
     el('section', { className: 'panel columns' }, master.element, speed.element));

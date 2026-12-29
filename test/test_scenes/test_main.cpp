@@ -507,12 +507,12 @@ static void test_parts_of_capabilities_and_fixtures() {
   profile.footprint = 1;
   profile.mappingCount = 1;
   profile.mappings[0] = {Capability::Red, 0};
-  TEST_ASSERT_TRUE(suits(profile, ScenePart::Color));
-  TEST_ASSERT_TRUE(suits(profile, ScenePart::Brightness));  // dims the red
-  TEST_ASSERT_FALSE(suits(profile, ScenePart::Movement));
+  TEST_ASSERT_TRUE(suits(profile.capabilities(), ScenePart::Color));
+  TEST_ASSERT_TRUE(suits(profile.capabilities(), ScenePart::Brightness));  // dims the red
+  TEST_ASSERT_FALSE(suits(profile.capabilities(), ScenePart::Movement));
   profile.mappings[0].capability = Capability::Shutter;
-  TEST_ASSERT_FALSE(suits(profile, ScenePart::Color));
-  TEST_ASSERT_TRUE(suits(profile, ScenePart::Brightness));
+  TEST_ASSERT_FALSE(suits(profile.capabilities(), ScenePart::Color));
+  TEST_ASSERT_TRUE(suits(profile.capabilities(), ScenePart::Brightness));
 }
 
 static void test_player_only_sets_its_part() {
@@ -542,6 +542,52 @@ static void test_tempo_only_affects_effects_that_follow_it() {
   TEST_ASSERT_UINT16_WITHIN(1, 32768 + 8192, state.get(Capability::Tilt));  // a quarter
 }
 
+// Two bars with three sections each, after the four heads.
+static void test_effects_for_sections_or_whole_fixtures() {
+  FixtureProfile bar;
+  bar.footprint = 6;
+  bar.sectionCount = 3;
+  for (uint8_t i = 0; i < 3; ++i) {
+    bar.mappings[bar.mappingCount++] = {Capability::Red, i, ChannelMapping::kNoFine, i};
+    bar.mappings[bar.mappingCount++] = {Capability::Pan, static_cast<uint16_t>(3 + i),
+                                        ChannelMapping::kNoFine, i};
+  }
+  for (const uint32_t address : {100U, 200U}) {
+    TEST_ASSERT_TRUE(show->patch.add(bar, *DmxAddress::fromNumber(address)) == PatchResult::Ok);
+  }
+  for (size_t i = 4; i < 10; ++i) show->fixtures[i].id = static_cast<uint32_t>(i + 1);
+  Scene scene;
+  controlAll(scene);
+  scene.targetCount = 1;
+  // The order does not have to follow the sections.
+  scene.targets[0] = SceneTarget();
+  scene.targets[0].isGroup = true;
+  scene.targets[0].id = addGroup({0, 4, 5, 7, 8, 9, 6});
+  scene.targets[0].gradient = scene.targets[0].movement = scene.targets[0].dimmer = 0;
+  scene.gradientCount = scene.movementCount = scene.dimmerCount = 1;
+  scene.gradients[0].colorCount = 1;
+  scene.dimmers[0].shape = DimmerShape::Chase;
+  scene.gradients[0].spread = scene.movements[0].spread = Spread::Row;
+
+  SceneUses uses;
+  const auto check = [&](uint8_t count, std::initializer_list<uint8_t> positions) {
+    uses.resolve(*show, scene);
+    TEST_ASSERT_EQUAL_UINT8(count, uses.chaseLengths[0]);
+    size_t i = 0;
+    for (const size_t fixture : {0U, 4U, 5U, 7U, 8U, 9U, 6U}) {
+      const uint8_t position = *(positions.begin() + i++);
+      const uint32_t offset = spreadOffset(Spread::Row, position, count);
+      TEST_ASSERT_EQUAL_UINT8(position, uses.fixtures[fixture].chasePosition);
+      TEST_ASSERT_EQUAL_HEX32(offset, uses.fixtures[fixture].gradientOffset);
+      TEST_ASSERT_EQUAL_HEX32(offset, uses.fixtures[fixture].movementOffset);
+    }
+  };
+  check(7, {0, 1, 2, 3, 4, 5, 6});
+  scene.gradients[0].wholeFixtures = scene.movements[0].wholeFixtures = true;
+  scene.dimmers[0].wholeFixtures = true;
+  check(3, {0, 1, 1, 2, 2, 2, 1});
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_scene_validation);
@@ -564,5 +610,6 @@ int main() {
   RUN_TEST(test_parts_of_capabilities_and_fixtures);
   RUN_TEST(test_player_only_sets_its_part);
   RUN_TEST(test_tempo_only_affects_effects_that_follow_it);
+  RUN_TEST(test_effects_for_sections_or_whole_fixtures);
   return UNITY_END();
 }

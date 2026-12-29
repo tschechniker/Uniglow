@@ -146,18 +146,23 @@ bool readNamed(const JsonValue& value, size_t count, std::string_view (*nameOf)(
 
 template <typename Effect>
 bool readCommon(const JsonValue& value, Effect& effect) {
-  return value["followsTempo"].get(effect.followsTempo) &&
+  const JsonValue wholeFixtures = value["wholeFixtures"];  // missing in older shows
+  return (!wholeFixtures.exists() || wholeFixtures.get(effect.wholeFixtures)) &&
+         value["followsTempo"].get(effect.followsTempo) &&
          readNamed(value["spread"], kSpreadCount, spreadName, effect.spread);
 }
 
 template <typename Effect>
 void writeCommon(JsonWriter& json, const Effect& effect) {
   json.member("followsTempo", effect.followsTempo).member("spread", spreadName(effect.spread));
+  if (effect.wholeFixtures) json.member("wholeFixtures", true);
 }
 
 bool readGradient(const JsonValue& value, ColorGradient& gradient) {
   if (!hasOnlyMembers(value, {"colors", "cyclesPerSecond", "beatsPerColor", "followsTempo",
-                              "spread"})) return false;
+                              "spread", "wholeFixtures"})) {
+    return false;
+  }
   const JsonValue colors = value["colors"];
   if (!colors.is(JsonType::Array)) return false;
   gradient = ColorGradient();
@@ -185,7 +190,8 @@ bool readPoints(const JsonValue& value, Movement& movement) {
 
 bool readMovement(const JsonValue& value, Movement& movement) {
   if (!hasOnlyMembers(value, {"shape", "center", "radius", "rotation", "seed", "hold", "points",
-                              "cyclesPerSecond", "beatsPerCycle", "followsTempo", "spread"})) {
+                              "cyclesPerSecond", "beatsPerCycle", "followsTempo", "spread",
+                              "wholeFixtures"})) {
     return false;
   }
   movement = Movement();
@@ -209,7 +215,8 @@ bool readMovement(const JsonValue& value, Movement& movement) {
 
 bool readDimmer(const JsonValue& value, DimmerEffect& dimmer) {
   if (!hasOnlyMembers(value, {"shape", "low", "high", "hold", "fade", "pattern", "width",
-                              "cyclesPerSecond", "beatsPerCycle", "followsTempo", "spread"})) {
+                              "cyclesPerSecond", "beatsPerCycle", "followsTempo", "spread",
+                              "wholeFixtures"})) {
     return false;
   }
   dimmer = DimmerEffect();
@@ -424,12 +431,18 @@ std::string_view capabilityName(Capability capability) {
 // --- Fixtures ---
 
 void writeFixture(JsonWriter& json, const Show& show, size_t fixture) {
-  writeFixture(json, show.fixtures[fixture], show.patch.profile(fixture),
-               show.patch.address(fixture));
+  const FixtureProfile& profile = show.patch.profile(fixture);
+  SectionInfos sections;
+  for (size_t i = 0; i < profile.sectionCount; ++i) {
+    const FixtureInfo& info = show.fixtures[show.patch.section(fixture, i)];
+    sections[i] = {info.id, info.section};
+  }
+  writeFixture(json, show.fixtures[fixture], profile, show.patch.address(fixture), sections);
 }
 
 void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfile& profile,
-                  DmxAddress address) {
+                  DmxAddress address, const SectionInfos& sections) {
+  const bool hasSections = profile.sectionCount > 1;
   json.beginObject()
       .member("id", info.id)
       .member("revision", info.revision)
@@ -437,9 +450,18 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
       .member("address", uint32_t{address.number()})
       .member("footprint", uint32_t{profile.footprint})
       .member("shutterOpen", uint32_t{profile.shutterOpen})
-      .member("shutterClosed", uint32_t{profile.shutterClosed})
-      .key("channels")
-      .beginArray();
+      .member("shutterClosed", uint32_t{profile.shutterClosed});
+  if (hasSections) {
+    json.key("sections").beginArray();
+    for (size_t i = 0; i < profile.sectionCount; ++i) {
+      json.beginObject()
+          .member("id", sections[i].id)
+          .member("name", sections[i].name.view())
+          .endObject();
+    }
+    json.endArray();
+  }
+  json.key("channels").beginArray();
   for (size_t i = 0; i < profile.mappingCount; ++i) {
     // Like in manuals, the channels of a fixture count from 1.
     const ChannelMapping& mapping = profile.mappings[i];
@@ -448,6 +470,10 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
         .member("channel", static_cast<uint32_t>(mapping.offset + 1));
     if (mapping.fineOffset != ChannelMapping::kNoFine) {
       json.member("fine", static_cast<uint32_t>(mapping.fineOffset) + 1U);
+    }
+    // Without it, the channel acts on all sections.
+    if (hasSections && mapping.section != ChannelMapping::kShared) {
+      json.member("section", uint32_t{mapping.section} + 1U);
     }
     json.endObject();
   }
@@ -462,9 +488,32 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
   json.endArray().endObject();
 }
 
+namespace {
+
+bool readSections(const JsonValue& value, FixtureDraft& draft) {
+  draft.sections = {};
+  draft.profile.sectionCount = 1;
+  if (!value.exists()) return true;
+  if (!value.is(JsonType::Array) || value.size() < 2 || value.size() > kMaxSections) return false;
+  size_t count = 0;
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    SectionInfo& section = draft.sections[count++];
+    if (!hasOnlyMembers(v, {"id", "name"})) return false;
+    if (v["id"].exists() && !v["id"].get(section.id)) return false;
+    char buffer[kNameBuffer];
+    std::string_view name;
+    if (!v["name"].getText(buffer, sizeof(buffer), name)) return false;
+    if (!name.empty() && !section.name.set(name)) return false;
+  }
+  draft.profile.sectionCount = static_cast<uint8_t>(count);
+  return true;
+}
+
+}  // namespace
+
 bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& problem) {
   if (!hasOnlyMembers(value, {"id", "revision", "name", "address", "footprint", "shutterOpen",
-                              "shutterClosed", "channels"})) {
+                              "shutterClosed", "sections", "channels"})) {
     return fail(problem, {}, "unknown_field");
   }
   if (!readName(value["name"], draft.name)) return fail(problem, "name");
@@ -483,6 +532,9 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
   profile.shutterOpen = static_cast<uint8_t>(number);
   if (!readWhole(value["shutterClosed"], 0, 255, number)) return fail(problem, "shutterClosed");
   profile.shutterClosed = static_cast<uint8_t>(number);
+
+  if (!readSections(value["sections"], draft)) return fail(problem, "sections");
+  const bool hasSections = profile.sectionCount > 1;
 
   const JsonValue channels = value["channels"];
   if (!channels.is(JsonType::Array)) return fail(problem, "channels");
@@ -504,12 +556,19 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
       continue;
     }
     if (profile.mappingCount >= profile.mappings.size() ||
-        !hasOnlyMembers(v, {"type", "channel", "fine"})) {
+        !hasOnlyMembers(v, {"type", "channel", "fine", "section"})) {
       return fail(problem, "channels");
     }
     ChannelMapping& mapping = profile.mappings[profile.mappingCount++];
     if (!findCapability(type, mapping.capability)) return fail(problem, "channels");
     mapping.offset = offset;
+    if (hasSections) mapping.section = ChannelMapping::kShared;
+    if (v["section"].exists()) {
+      if (!hasSections || !readWhole(v["section"], 1, profile.sectionCount, number)) {
+        return fail(problem, "channels");
+      }
+      mapping.section = static_cast<uint8_t>(number - 1);
+    }
     if (v["fine"].exists()) {
       if (!readWhole(v["fine"], 1, kUniverseSize, number)) return fail(problem, "channels");
       mapping.fineOffset = static_cast<int16_t>(number - 1);

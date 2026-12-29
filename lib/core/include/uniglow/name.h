@@ -21,6 +21,7 @@ class Name {
   // spaces or not printable UTF-8.
   bool set(std::string_view text);
 
+  bool isEmpty() const { return text_[0] == '\0'; }
   const char* c_str() const { return text_.data(); }
   std::string_view view() const { return text_.data(); }
 

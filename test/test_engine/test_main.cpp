@@ -275,6 +275,54 @@ static void test_fixed_channels_never_change() {
   check(0);
 }
 
+// Three red sections with a shared dimmer.
+static FixtureProfile makeBar() {
+  FixtureProfile bar;
+  bar.footprint = 4;
+  bar.sectionCount = 3;
+  bar.mappingCount = 4;
+  bar.mappings[0] = {Capability::Dimmer, 0, ChannelMapping::kNoFine, ChannelMapping::kShared};
+  for (uint8_t i = 0; i < 3; ++i) {
+    bar.mappings[1U + i] = {Capability::Red, static_cast<uint16_t>(1 + i), ChannelMapping::kNoFine,
+                            i};
+  }
+  return bar;
+}
+
+static void test_sections_are_controlled_separately() {
+  Fixture f;
+  const size_t bar = f.addFixture(makeBar(), 1);
+  for (size_t i = 1; i < 3; ++i) {
+    f.show->fixtures[f.show->patch.section(bar, i)].id = ++f.lastFixtureId;
+  }
+  TestEngine engine(f);
+  uint32_t now = 0;
+  const auto check = [&](uint8_t dimmer, uint8_t a, uint8_t b, uint8_t c) {
+    engine.update(now += 25);
+    engine.update(now += 5000);
+    const std::array<uint8_t, 4> expected = {dimmer, a, b, c};
+    for (size_t i = 0; i < 4; ++i) {
+      TEST_ASSERT_UINT8_WITHIN(1, expected[i], engine.universe().get(i));
+    }
+  };
+  check(0, 0, 0, 0);
+  // A scene for the first and one for the last section.
+  for (size_t i = 0; i < 2; ++i) {
+    f.scenes[i].targets[0].id = i == 0 ? 2 : 4;
+    f.scenes[i].targets[0].base.set(Capability::Red, 65535);
+    f.scenes[i].targets[0].base.set(Capability::Dimmer, i == 0 ? 65535 : 32768);
+    engine.edited(i);
+  }
+  engine.selectScene(1);
+  check(128, 0, 0, 255);
+  engine.selectScene(0);
+  check(255, 255, 0, 128);
+  engine.setMaster(0.5F);
+  check(128, 255, 0, 128);
+  engine.setBlackout(true);
+  check(0, 0, 0, 0);
+}
+
 static void test_blackout_is_immediate_and_keeps_moving() {
   Fixture f;
   FixtureProfile wheel;  // no dimmer: only the shutter can stop the light
@@ -1084,6 +1132,7 @@ int main() {
   RUN_TEST(test_movement_does_not_jump_while_music_and_speed_change);
   RUN_TEST(test_master_scales_the_brightness_only);
   RUN_TEST(test_fixed_channels_never_change);
+  RUN_TEST(test_sections_are_controlled_separately);
   RUN_TEST(test_blackout_is_immediate_and_keeps_moving);
   RUN_TEST(test_removed_scenes);
   RUN_TEST(test_edited_scene_does_not_jump);

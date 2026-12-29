@@ -110,6 +110,10 @@ static uint32_t addFixture(uint32_t address) {
   return id;
 }
 
+static uint32_t layer(size_t fixture, ScenePart part) {
+  return controller->live().layers.get(fixture, part);
+}
+
 // --- Format ---
 
 static void test_first_start_saves_the_sample_show() {
@@ -157,6 +161,9 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
     scene->gradients[i].followsTempo = false;
     scene->movements[i].followsTempo = false;
     scene->dimmers[i].followsTempo = false;
+    scene->gradients[i].wholeFixtures = true;
+    scene->movements[i].wholeFixtures = true;
+    scene->dimmers[i].wholeFixtures = true;
   }
   scene->targetCount = kMaxFixtures;
   for (uint8_t i = 0; i < kMaxFixtures; ++i) {
@@ -174,7 +181,7 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
   }
   TEST_ASSERT_TRUE(controller->saveScene(id, 0, *scene) == EditResult::Ok);
   const std::string before = sceneJson(controller->show(), 9);
-  TEST_ASSERT_LESS_THAN_size_t(26000, before.size());  // see test/storage/nvs_storage.cpp
+  TEST_ASSERT_LESS_THAN_size_t(26300, before.size());  // see test/storage/nvs_storage.cpp
   restart();
   TEST_ASSERT_TRUE(storage.broken.empty());
   TEST_ASSERT_EQUAL_STRING(before.c_str(), sceneJson(controller->show(), 9).c_str());
@@ -195,6 +202,7 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
   TEST_ASSERT_EQUAL_UINT16(256, dimmer.beatsPerCycle);
   TEST_ASSERT_TRUE(dimmer.spread == Spread::Center);
   TEST_ASSERT_FALSE(dimmer.followsTempo);
+  TEST_ASSERT_TRUE(dimmer.wholeFixtures);
   TEST_ASSERT_EQUAL_INT8(7, controller->show().scenes[9].targets[63].dimmer);
   TEST_ASSERT_EQUAL_UINT16(8091 + 137 * 63,
                            controller->show().scenes[9].targets[63].base.get(Capability::Tilt));
@@ -315,11 +323,13 @@ static void test_largest_fixture_fits() {
   draft.name.set(std::string(Name::kMaxBytes, '"'));
   FixtureProfile& profile = draft.profile;
   profile.footprint = 512;
-  for (uint16_t i = 0; i < kCapabilityCount; ++i) {
-    const auto capability = static_cast<Capability>(i);
-    ChannelMapping& mapping = profile.mappings[profile.mappingCount++];
-    mapping = {capability, static_cast<uint16_t>(200 + i)};
-    if (!isDiscrete(capability)) mapping.fineOffset = static_cast<int16_t>(300 + i);
+  profile.sectionCount = kMaxSections;
+  for (SectionInfo& section : draft.sections) section.name = draft.name;
+  // Eight functions with 16 bits for each section.
+  for (uint16_t i = 0; i < kMaxFixtureChannels; ++i) {
+    profile.mappings[profile.mappingCount++] = {
+        static_cast<Capability>(i % 8 + 1), static_cast<uint16_t>(100 + i),
+        static_cast<int16_t>(250 + i), static_cast<uint8_t>(i / 8)};
   }
   for (uint16_t i = 0; i < kMaxFixedChannels; ++i) {
     profile.fixedChannels[profile.fixedCount++] = {static_cast<uint16_t>(400 + i), 255};
@@ -327,13 +337,148 @@ static void test_largest_fixture_fits() {
   uint32_t id = 0;
   TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
   // See test/storage/nvs_storage.cpp.
-  TEST_ASSERT_LESS_THAN_size_t(4000, storage.fixture(id).size());
+  TEST_ASSERT_LESS_THAN_size_t(12000, storage.fixture(id).size());
   std::string tooMany = storage.fixture(id);
   restart();
   TEST_ASSERT_TRUE(storage.broken.empty());
   TEST_ASSERT_EQUAL_UINT8(kMaxFixedChannels, controller->show().patch.profile(0).fixedCount);
   tooMany.insert(tooMany.rfind(']'), R"(,{"type":"fixed","channel":500,"value":1})");
   TEST_ASSERT_FALSE(readsFixture(tooMany));
+}
+
+// Red sections with a shared dimmer.
+static FixtureDraft barAt(uint32_t address, uint8_t sections) {
+  FixtureDraft draft = dimmerAt(address, "Bar");
+  FixtureProfile& profile = draft.profile;
+  profile.sectionCount = sections;
+  if (sections > 1) profile.mappings[0].section = ChannelMapping::kShared;
+  for (uint8_t i = 0; i < sections; ++i) {
+    profile.mappings[profile.mappingCount++] = {Capability::Red, profile.footprint++,
+                                                ChannelMapping::kNoFine, i};
+  }
+  return draft;
+}
+
+static std::string membersOf(size_t group) {
+  std::string text;
+  const FixtureGroup& members = controller->show().groups[group];
+  for (size_t i = 0; i < members.fixtureCount; ++i) {
+    text += std::to_string(controller->show().fixtures[members.fixtures[i]].id) + " ";
+  }
+  return text;
+}
+
+static void test_sections_survive_a_restart() {
+  FixtureDraft draft = barAt(500, 3);
+  draft.sections[1].name.set("Ring");
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT32(10, id);
+  uint32_t next = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(next, 0, dimmerAt(490)) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT32(13, next);  // each section has an id
+  const std::string good = storage.fixture(10);
+  restart();
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  const Show& show = controller->show();
+  for (const uint32_t section : {10U, 11U, 12U}) {
+    const size_t index = show.findFixture(section);
+    TEST_ASSERT_TRUE(index != Show::kNotFound);
+    TEST_ASSERT_EQUAL_UINT8(3, show.patch.profile(index).sectionCount);
+    TEST_ASSERT_EQUAL_STRING("Bar", show.fixtures[index].name.c_str());
+    TEST_ASSERT_EQUAL_STRING(section == 11 ? "Ring" : "",
+                             show.fixtures[index].section.c_str());
+  }
+  TEST_ASSERT_TRUE(readsFixture(good));
+  const std::pair<const char*, const char*> changes[] = {
+      {",\"section\":3", ",\"section\":4"},
+      {",\"section\":3", ",\"section\":0"},
+      {",\"section\":3", ",\"section\":null"},
+      {",\"section\":3", ""},              // only a dimmer or shutter can be shared
+      {",\"section\":3", ",\"section\":2"},  // twice red
+      {"\"name\":\"Ring\"", "\"name\":7"},
+      {"\"name\":\"Ring\"", "\"name\":\" \""},
+      {"\"name\":\"Ring\"", "\"title\":\"Ring\""},
+      {"{\"id\":11,\"name\":\"Ring\"},", ""},
+      {"\"id\":11", "\"id\":-1"},
+      {"\"sections\":[", "\"sections\":[1,"},
+      {"\"sections\":[", "\"sections\":{},\"x\":["},
+      {"\"sections\":[", "\"x\":["},
+  };
+  for (const auto& [from, to] : changes) {
+    TEST_ASSERT_FALSE_MESSAGE(readsFixture(replaced(good, from, to)), to);
+  }
+  std::string many = R"({"name":""})";
+  for (size_t i = 0; i < kMaxSections; ++i) many += R"(,{"name":""})";
+  TEST_ASSERT_FALSE(readsFixture(replaced(good, "\"sections\":[", "\"sections\":[" + many + ",")));
+  for (size_t length = 0; length < good.size(); ++length) {
+    TEST_ASSERT_FALSE(readsFixture(good.substr(0, length)));
+  }
+
+  // Wrong ids in the storage: missing, twice, of another fixture, not the own one.
+  for (const char* wrong : {"", "\"id\":10,", "\"id\":1,", "\"id\":0,"}) {
+    storage.fixture(10) = replaced(good, "\"id\":11,", wrong);
+    storage.broken.clear();
+    restart();
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, storage.broken.size(), wrong);
+    TEST_ASSERT_TRUE(controller->show().findFixture(12) == Show::kNotFound);
+  }
+}
+
+static void test_number_of_sections_can_change() {
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, barAt(100, 2)) == EditResult::Ok);  // 10, 11
+  uint32_t groupId = 1;
+  FixtureGroup group = controller->show().groups[0];
+  const Show& show = controller->show();
+  group.fixtureCount = 0;
+  for (const uint32_t member : {1U, 10U, 11U, 2U}) group.add(show.findFixture(member));
+  TEST_ASSERT_TRUE(controller->saveGroup(groupId, 1, group) == EditResult::Ok);
+  controller->startScene(1);
+
+  // New ones join the group behind the others and the running scenes.
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 1, barAt(100, 4)) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_STRING("1 10 11 12 13 2 ", membersOf(0).c_str());
+  TEST_ASSERT_EQUAL_UINT32(1, layer(show.findFixture(13), ScenePart::Color));
+  restart();
+  TEST_ASSERT_EQUAL_STRING("1 10 11 12 13 2 ", membersOf(0).c_str());
+
+  // Only the first section stands for the whole fixture.
+  uint32_t section = 11;
+  TEST_ASSERT_TRUE(controller->saveFixture(section, 2, barAt(100, 4)) == EditResult::NotFound);
+  TEST_ASSERT_TRUE(controller->deleteFixture(section) == EditResult::NotFound);
+
+  // Removed ones leave groups and scenes.
+  auto scene = std::make_unique<Scene>(show.scenes[0]);
+  scene->targets[0].isGroup = scene->targets[1].isGroup = false;
+  scene->targets[0].id = 11;
+  scene->targets[1].id = 13;
+  scene->targets[2] = scene->targets[1];
+  scene->targets[2].id = 12;
+  scene->targetCount = 3;
+  uint32_t sceneId = 1;
+  TEST_ASSERT_TRUE(controller->saveScene(sceneId, 1, *scene) == EditResult::Ok);
+  storage.writesUntilFailure = 2;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 2, barAt(100, 2)) == EditResult::StorageFailed);
+  TEST_ASSERT_EQUAL_UINT8(3, controller->show().scenes[0].targetCount);
+  TEST_ASSERT_EQUAL_STRING("1 10 11 12 13 2 ", membersOf(0).c_str());
+  storage.writesUntilFailure = 1000;
+  controller->saveLiveState(0, true);
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 2, barAt(100, 2)) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->saveLiveState(100000));
+  for (int i = 0; i < 2; ++i) {
+    TEST_ASSERT_EQUAL_STRING("1 10 11 2 ", membersOf(0).c_str());
+    TEST_ASSERT_EQUAL_UINT8(1, controller->show().scenes[0].targetCount);
+    TEST_ASSERT_EQUAL_UINT32(3, controller->show().sceneInfo[0].revision);
+    restart();
+  }
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_TRUE(controller->deleteFixture(id) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_STRING("1 2 ", membersOf(0).c_str());
+  TEST_ASSERT_EQUAL_UINT8(0, controller->show().scenes[0].targetCount);
+  TEST_ASSERT_EQUAL_size_t(4, controller->show().patch.size());
+  // The ids are not used again.
+  TEST_ASSERT_EQUAL_UINT32(14, addFixture(100));
 }
 
 // Scene 1 of the sample show with everything in it, for tests that break it.
@@ -424,6 +569,7 @@ static void test_rejects_invalid_scenes() {
       {"\"followsTempo\":true", "\"followsTempo\":1"},
       {"\"spread\":\"alternate\"", "\"spread\":\"wild\""},
       {"\"spread\":\"row\"", "\"spread\":1"},
+      {"\"spread\":\"row\"", "\"spread\":\"row\",\"wholeFixtures\":1"},
       {"\"spread\":\"same\"", "\"spread\":\"\""},
       {"\"colors\":[\"#ff1800\",\"#ff8400\"]", "\"colors\":[]"},
       {"\"#ff1800\"", "\"ff1800\""},
@@ -544,10 +690,6 @@ static void useSingleFixtures(uint32_t sceneId) {
   }
   TEST_ASSERT_TRUE(controller->saveScene(sceneId, controller->show().sceneInfo[index].revision,
                                          *scene) == EditResult::Ok);
-}
-
-static uint32_t layer(size_t fixture, ScenePart part) {
-  return controller->live().layers.get(fixture, part);
 }
 
 static void test_deleted_fixture_leaves_all_scenes() {
@@ -808,13 +950,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":5}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":6}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":4,\"later\":true}";
+  format = "{\"format\":5,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -834,6 +976,22 @@ static void test_older_format_is_not_touched() {
     if (kind == StorageKind::Settings) storage.documents = {{{kind, 0}, "{}"}};
     check_nothing_is_saved(StorageState::Older);
   }
+}
+
+static void test_format_4_is_still_read() {
+  uint32_t id = 4;
+  TEST_ASSERT_TRUE(controller->duplicateScene(id) == EditResult::Ok);
+  const std::string before = show();
+  auto& format = storage.documents[{StorageKind::Format, 0}];
+  format = "{\"format\":4}";
+  storage.writesUntilFailure = 0;
+  check_nothing_is_saved(StorageState::Unreadable);
+  TEST_ASSERT_EQUAL_STRING("{\"format\":4}", format.c_str());
+  storage.writesUntilFailure = 100;
+  restart();
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":5}", format.c_str());
+  TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
 // The power can fail after every document.
@@ -1132,6 +1290,8 @@ int main() {
   RUN_TEST(test_rejects_invalid_fixtures);
   RUN_TEST(test_fixed_channels_survive_a_restart);
   RUN_TEST(test_largest_fixture_fits);
+  RUN_TEST(test_sections_survive_a_restart);
+  RUN_TEST(test_number_of_sections_can_change);
   RUN_TEST(test_rejects_invalid_scenes);
   RUN_TEST(test_truncated_scenes_are_rejected);
   RUN_TEST(test_rejects_invalid_settings);
@@ -1150,6 +1310,7 @@ int main() {
   RUN_TEST(test_unreadable_storage_is_not_touched);
   RUN_TEST(test_newer_format_is_not_touched);
   RUN_TEST(test_older_format_is_not_touched);
+  RUN_TEST(test_format_4_is_still_read);
   RUN_TEST(test_interrupted_first_start_is_completed);
   RUN_TEST(test_show_without_settings_is_not_replaced);
   RUN_TEST(test_live_state_waits_until_nobody_operates);

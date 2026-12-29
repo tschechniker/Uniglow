@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createSender, LiveEvents, request } from './api.js';
 import { ask } from './controls.js';
+import { splitIntoSections } from './fixture-model.js';
 import { language, setLanguage, t } from './i18n.js';
 import { savePreference } from './storage.js';
 import { createAudioView } from './views/audio.js';
@@ -41,7 +42,8 @@ let layerChanges = Promise.resolve(); // one after the other, because the last o
 const app = {
   state: null,
   scenes: [],
-  fixtures: [],
+  devices: [], // as they are patched
+  fixtures: [], // the same, but with an entry for each section
   groups: [],
   change: createSender((change) => request('PATCH', 'api/state', change).then(showState), showError),
   // Starts a scene or clears a part.
@@ -133,7 +135,8 @@ async function loadShow() {
   const [scenes, fixtures, groups, state] = await Promise.all(
     ['api/scenes', 'api/fixtures', 'api/groups', 'api/state'].map((path) => request('GET', path)));
   app.scenes = scenes;
-  app.fixtures = fixtures;
+  app.devices = fixtures;
+  app.fixtures = splitIntoSections(fixtures);
   app.groups = groups;
   loadedRevisions = JSON.stringify(state.revisions);
   showState(state);

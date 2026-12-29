@@ -4,6 +4,7 @@ import {
   ask, button, checkbox, editorBar, field, isNameValid, nameInput, numberInput, select,
 } from '../controls.js';
 import { el } from '../dom.js';
+import { sectionIds } from '../fixture-model.js';
 import { formatNumber, t } from '../i18n.js';
 import {
   capabilitiesOfAll, createLayers, fixturesOfGroups, PART_CAPABILITIES, PARTS, suits, targetNames,
@@ -272,6 +273,19 @@ export async function createSceneEditor(app, id) {
     return field(t('scenes.spread'), choice, t('scenes.spreadHint'));
   }
 
+  // Only shown if there are fixtures with sections.
+  function unitControl(effect) {
+    if (!effect.wholeFixtures && !app.devices.some((device) => device.sections)) return [];
+    return [field(t('scenes.unit'), select(
+      ['section', 'fixture'].map((name) => [name, t(`unit.${name}`)]),
+      effect.wholeFixtures ? 'fixture' : 'section',
+      (name) => {
+        if (name === 'fixture') effect.wholeFixtures = true;
+        else delete effect.wholeFixtures;
+        changed();
+      }))];
+  }
+
   function gradientCard(gradient, index) {
     const title = t('scenes.gradientName', { letter: letter(index) });
     const strip = el('div', { className: 'gradient', ariaHidden: 'true' });
@@ -306,7 +320,7 @@ export async function createSceneEditor(app, id) {
       // A single color has nothing that could change.
       ...(gradient.colors.length > 1 ? [...speedControls(gradient, {
         key: 'beatsPerColor', label: 'scenes.beatsPerColor', choices: COLOR_BEATS, usual: 4,
-      }, changed), spreadControl(gradient, gradientLimits)] : []));
+      }, changed), spreadControl(gradient, gradientLimits), ...unitControl(gradient)] : []));
   }
 
   // The selected point of each movement, kept while the card is drawn again.
@@ -433,7 +447,8 @@ export async function createSceneEditor(app, id) {
     }
     render();
     return effectCard(title, () => removeEffect('movements', 'movement', index),
-      field(t('scenes.shape'), choice), preview.element, content, spreadControl(movement, movementLimits));
+      field(t('scenes.shape'), choice), preview.element, content, spreadControl(movement, movementLimits),
+      ...unitControl(movement));
   }
 
   function dimmerCard(dimmer, index) {
@@ -505,7 +520,7 @@ export async function createSceneEditor(app, id) {
     }
     render();
     return effectCard(title, () => removeEffect('dimmers', 'dimmer', index),
-      field(t('scenes.shape'), choice), content, spreading);
+      field(t('scenes.shape'), choice), content, spreading, ...unitControl(dimmer));
   }
 
   const gradients = el('section', { className: 'panel' });
@@ -562,16 +577,33 @@ export async function createSceneEditor(app, id) {
     changed();
   }
 
-  function setTarget(kind, targetId, on) {
-    if (on) scene.targets.push(newTarget(scene, kind, targetId));
-    else scene.targets = scene.targets.filter((target) => target[kind] !== targetId);
+  const hasTarget = (kind, targetId) => scene.targets.some((target) => target[kind] === targetId);
+
+  function setTargets(kind, ids, on) {
+    scene.targets = on
+      ? [...scene.targets, ...ids.filter((id) => !hasTarget(kind, id)).map((id) => newTarget(scene, kind, id))]
+      : scene.targets.filter((target) => !ids.includes(target[kind]));
     renderTargets();
     changed();
   }
 
-  const targetToggles = (kind, entries) => el('div', { className: 'colors' }, ...entries.map((entry) => toggle(
-    entry.name, scene.targets.some((target) => target[kind] === entry.id), (on) => setTarget(kind, entry.id, on))));
-  const singleFixtures = targetToggles('fixture', app.fixtures);
+  // Entries have a name and the ids that they stand for.
+  function targetToggles(kind, entries) {
+    const isPressed = ({ ids }) => ids.every((id) => hasTarget(kind, id));
+    const toggles = entries.map((entry) => toggle(entry.name, isPressed(entry), (on) => {
+      setTargets(kind, entry.ids, on);
+      // A fixture and its sections depend on each other.
+      toggles.forEach((other, i) => { other.ariaPressed = String(isPressed(entries[i])); });
+    }));
+    return el('div', { className: 'colors' }, ...toggles);
+  }
+  const names = new Map(app.fixtures.map(({ id, name }) => [id, name]));
+  const singleFixtures = targetToggles('fixture', app.devices.flatMap((device) => {
+    const ids = sectionIds(device);
+    const single = ids.map((id) => ({ name: names.get(id), ids: [id] }));
+    if (ids.length === 1) return single;
+    return [{ name: t('fixtures.allSections', { name: device.name, count: ids.length }), ids }, ...single];
+  }));
 
   // --- Settings for each target ---
 
@@ -753,7 +785,7 @@ export async function createSceneEditor(app, id) {
     el('section', { className: 'panel' },
       el('h3', {}, t('scenes.forWhom')),
       app.groups.length > 0
-        ? targetToggles('group', app.groups) : el('p', { className: 'muted' }, t('groups.none')),
+        ? targetToggles('group', app.groups.map(({ id, name }) => ({ name, ids: [id] }))) : el('p', { className: 'muted' }, t('groups.none')),
       app.fixtures.length > 0
         ? el('details', { className: 'card', open: scene.targets.some((target) => target.fixture !== undefined) },
           el('summary', {}, el('strong', {}, t('scenes.singleFixtures'))), singleFixtures)

@@ -173,6 +173,7 @@ EditResult Controller::saveFixture(uint32_t& id, uint32_t revision, const Fixtur
   const bool isNew = id == 0;
   const size_t index = isNew ? show_.patch.freeIndex() : show_.findFixture(id);
   if (index == Patch::kNone) return isNew ? EditResult::Full : EditResult::NotFound;
+  if (!isNew && !show_.patch.isFixture(index)) return EditResult::NotFound;
   if (!isNew && show_.fixtures[index].revision != revision) return EditResult::Conflict;
   switch (show_.patch.check(index, draft.profile, draft.address)) {
     case PatchResult::Ok:
@@ -187,53 +188,97 @@ EditResult Controller::saveFixture(uint32_t& id, uint32_t revision, const Fixtur
       return EditResult::Full;
   }
 
+  // Sections keep their ids in the order of their numbers.
+  const size_t count = draft.profile.sectionCount;
+  const size_t before = isNew ? 0 : show_.patch.profile(index).sectionCount;
+  uint32_t nextId = nextId_;
+  SectionInfos sections = draft.sections;
+  for (size_t i = 0; i < count; ++i) {
+    sections[i].id = i < before ? show_.fixtures[show_.patch.section(index, i)].id : nextId++;
+  }
+  IdList removed;
+  for (size_t i = count; i < before; ++i) {
+    removed.ids[removed.count++] = show_.fixtures[show_.patch.section(index, i)].id;
+  }
+
   FixtureInfo info;
-  info.id = isNew ? nextId_ : id;
+  info.id = sections[0].id;
   info.revision = isNew ? 1 : revision + 1;
   info.name = draft.name;
+  if (!storeScenesWithout(false, removed) || !storeGroupsWithout(removed)) {
+    return EditResult::StorageFailed;
+  }
   JsonWriter json = writer();
-  writeFixture(json, info, draft.profile, draft.address);
+  writeFixture(json, info, draft.profile, draft.address, sections);
   if (!store({StorageKind::Fixture, info.id}, json)) return EditResult::StorageFailed;
 
-  if (isNew) ++nextId_;
+  nextId_ = nextId;
   id = info.id;
-  const std::lock_guard<std::mutex> lock(mutex_);
-  show_.patch.set(index, draft.profile, draft.address);
-  show_.fixtures[index] = info;
-  showChanged_ = true;
-  LayerTable layers = live_.layers;
-  cleanLayers(layers, show_);
-  useLayers(layers);
-  ++live_.revisions.fixtures;
+  if (removed.count > 0) ++operations_;  // saves nextId_, so that no id is used again
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    removeTargets(false, removed);
+    removeMembers(removed);
+    show_.patch.set(index, draft.profile, draft.address);
+    for (size_t i = 0; i < count; ++i) {
+      info.id = sections[i].id;
+      info.section = sections[i].name;
+      show_.fixtures[show_.patch.section(index, i)] = info;
+    }
+    showChanged_ = true;
+    LayerTable layers = live_.layers;
+    cleanLayers(layers, show_);
+    useLayers(layers);
+    ++live_.revisions.fixtures;
+  }
+  return isNew || count <= before ? EditResult::Ok : addSectionsToGroups(index, before);
+}
+
+// Puts the new sections right behind the others.
+EditResult Controller::addSectionsToGroups(size_t fixture, size_t firstNew) {
+  const Patch& patch = show_.patch;
+  for (size_t i = 0; i < show_.groupCount; ++i) {
+    const FixtureGroup& old = show_.groups[i];
+    if (!old.contains(fixture)) continue;
+    size_t last = 0;
+    for (size_t k = 0; k < old.fixtureCount; ++k) {
+      if (patch.fixtureOf(old.fixtures[k]) == fixture) last = k;
+    }
+    FixtureGroup group;
+    group.name = old.name;
+    for (size_t k = 0; k < old.fixtureCount; ++k) {
+      group.add(old.fixtures[k]);
+      if (k != last) continue;
+      for (size_t n = firstNew; n < patch.profile(fixture).sectionCount; ++n) {
+        group.add(patch.section(fixture, n));
+      }
+    }
+    uint32_t id = show_.groupInfo[i].id;
+    const EditResult result = saveGroup(id, show_.groupInfo[i].revision, group);
+    if (result != EditResult::Ok) return result;
+  }
   return EditResult::Ok;
 }
 
 EditResult Controller::deleteFixture(uint32_t id) {
   const size_t index = show_.findFixture(id);
-  if (index == Show::kNotFound) return EditResult::NotFound;
+  if (index == Show::kNotFound || !show_.patch.isFixture(index)) return EditResult::NotFound;
+  IdList removed;
+  for (size_t i = 0; i < show_.patch.profile(index).sectionCount; ++i) {
+    removed.ids[removed.count++] = show_.fixtures[show_.patch.section(index, i)].id;
+  }
 
   // Scenes and groups come first. After a crash, they never refer to a missing
   // fixture.
-  if (!storeScenesWithout(false, id)) return EditResult::StorageFailed;
-  for (size_t i = 0; i < show_.groupCount; ++i) {
-    if (!show_.groups[i].contains(index)) continue;
-    FixtureGroup group = show_.groups[i];
-    group.remove(index);
-    if (!storeGroup({show_.groupInfo[i].id, show_.groupInfo[i].revision + 1}, group)) {
-      return EditResult::StorageFailed;
-    }
+  if (!storeScenesWithout(false, removed) || !storeGroupsWithout(removed)) {
+    return EditResult::StorageFailed;
   }
   if (storage_ && !storage_->remove({StorageKind::Fixture, id})) return EditResult::StorageFailed;
 
   ++operations_;  // saves nextId_, so that the id is not used again
   const std::lock_guard<std::mutex> lock(mutex_);
-  removeTargets(false, id);
-  for (size_t i = 0; i < show_.groupCount; ++i) {
-    if (!show_.groups[i].contains(index)) continue;
-    show_.groups[i].remove(index);
-    ++show_.groupInfo[i].revision;
-    ++live_.revisions.groups;
-  }
+  removeTargets(false, removed);
+  removeMembers(removed);
   show_.patch.remove(index);
   showChanged_ = true;
   LayerTable layers = live_.layers;
@@ -333,7 +378,9 @@ EditResult Controller::saveGroup(uint32_t& id, uint32_t revision, const FixtureG
 EditResult Controller::deleteGroup(uint32_t id) {
   const size_t index = show_.findGroup(id);
   if (index == Show::kNotFound) return EditResult::NotFound;
-  if (!storeScenesWithout(true, id)) return EditResult::StorageFailed;
+  IdList removed;
+  removed.ids[removed.count++] = id;
+  if (!storeScenesWithout(true, removed)) return EditResult::StorageFailed;
   if (storage_ && !storage_->remove({StorageKind::Group, id})) return EditResult::StorageFailed;
 
   ++operations_;  // saves nextId_, so that the id is not used again
@@ -341,7 +388,7 @@ EditResult Controller::deleteGroup(uint32_t id) {
   eraseAt(show_.groups, show_.groupCount, index);
   eraseAt(show_.groupInfo, show_.groupCount, index);
   --show_.groupCount;
-  removeTargets(true, id);
+  removeTargets(true, removed);
   showChanged_ = true;
   LayerTable layers = live_.layers;
   cleanLayers(layers, show_);
@@ -392,23 +439,53 @@ bool Controller::storeSettings(const EngineConfig& config, uint32_t revision) {
   return store({StorageKind::Settings}, json);
 }
 
-// For a group or fixture that will be deleted.
-bool Controller::storeScenesWithout(bool isGroup, uint32_t id) {
+bool Controller::storeScenesWithout(bool isGroup, const IdList& removed) {
   for (size_t i = 0; i < show_.sceneCount; ++i) {
-    if (!show_.scenes[i].hasTarget(isGroup, id)) continue;
-    draft_ = show_.scenes[i];
-    draft_.removeTarget(isGroup, id);
-    if (!storeScene({show_.sceneInfo[i].id, show_.sceneInfo[i].revision + 1}, draft_)) return false;
+    bool isCopied = false;
+    for (size_t k = 0; k < removed.count; ++k) {
+      if (!show_.scenes[i].hasTarget(isGroup, removed.ids[k])) continue;
+      if (!isCopied) draft_ = show_.scenes[i];
+      isCopied = true;
+      draft_.removeTarget(isGroup, removed.ids[k]);
+    }
+    const SceneInfo& info = show_.sceneInfo[i];
+    if (isCopied && !storeScene({info.id, info.revision + 1}, draft_)) return false;
   }
   return true;
 }
 
-void Controller::removeTargets(bool isGroup, uint32_t id) {
+void Controller::removeTargets(bool isGroup, const IdList& removed) {
   for (size_t i = 0; i < show_.sceneCount; ++i) {
-    if (!show_.scenes[i].hasTarget(isGroup, id)) continue;
-    show_.scenes[i].removeTarget(isGroup, id);
+    bool isChanged = false;
+    for (size_t k = 0; k < removed.count; ++k) {
+      if (!show_.scenes[i].hasTarget(isGroup, removed.ids[k])) continue;
+      show_.scenes[i].removeTarget(isGroup, removed.ids[k]);
+      isChanged = true;
+    }
+    if (!isChanged) continue;
     ++show_.sceneInfo[i].revision;
     ++live_.revisions.scenes;
+  }
+}
+
+bool Controller::storeGroupsWithout(const IdList& removed) {
+  for (size_t i = 0; i < show_.groupCount; ++i) {
+    FixtureGroup group = show_.groups[i];
+    for (size_t k = 0; k < removed.count; ++k) group.remove(show_.findFixture(removed.ids[k]));
+    if (group.fixtureCount == show_.groups[i].fixtureCount) continue;
+    if (!storeGroup({show_.groupInfo[i].id, show_.groupInfo[i].revision + 1}, group)) return false;
+  }
+  return true;
+}
+
+void Controller::removeMembers(const IdList& removed) {
+  for (size_t i = 0; i < show_.groupCount; ++i) {
+    FixtureGroup& group = show_.groups[i];
+    const size_t before = group.fixtureCount;
+    for (size_t k = 0; k < removed.count; ++k) group.remove(show_.findFixture(removed.ids[k]));
+    if (group.fixtureCount == before) continue;
+    ++show_.groupInfo[i].revision;
+    ++live_.revisions.groups;
   }
 }
 
@@ -514,7 +591,10 @@ StorageState Controller::checkFormat() {
                      document->root()["format"].get(format) && format > 0 &&
                      format <= kStorageFormat;
   if (!known) return StorageState::Newer;
-  return format < kStorageFormat ? StorageState::Older : StorageState::Ok;
+  if (format < kOldestStorageFormat) return StorageState::Older;
+  // From now on, older versions of Uniglow must leave the show alone.
+  if (format < kStorageFormat && !storeFormat()) return StorageState::Unreadable;
+  return StorageState::Ok;
 }
 
 // True if there are no fixtures, groups, scenes and settings.
@@ -539,6 +619,7 @@ bool Controller::loadStorage() {
 bool Controller::saveSampleShow() {
   bool ok = storeFormat();
   for (size_t i = 0; i < show_.patch.size(); ++i) {
+    if (!show_.patch.isFixture(i)) continue;
     JsonWriter json = writer();
     writeFixture(json, show_, i);
     ok = ok && store({StorageKind::Fixture, show_.fixtures[i].id}, json);
@@ -566,7 +647,7 @@ bool Controller::isUnfinishedSampleShow() {
   if (!storage_->list(StorageKind::Fixture, ids.data(), ids.size(), count)) return false;
   for (size_t i = 0; i < count; ++i) {
     const size_t index = show_.findFixture(ids[i]);
-    if (index == Show::kNotFound) return false;
+    if (index == Show::kNotFound || !show_.patch.isFixture(index)) return false;
     JsonWriter json = writer();
     writeFixture(json, show_, index);
     if (!isStored({StorageKind::Fixture, ids[i]}, json)) return false;
@@ -636,10 +717,26 @@ bool Controller::loadShow() {
     const auto read = [&](const JsonValue& value) {
       const size_t index = show_.patch.freeIndex();
       if (index == Patch::kNone || !readFixture(value, *fixture, problem)) return false;
+      const size_t sectionCount = fixture->profile.sectionCount;
+      SectionInfos& sections = fixture->sections;
+      if (sectionCount == 1) sections[0].id = ids[i];
+      if (sections[0].id != ids[i]) return false;
+      for (size_t k = 0; k < sectionCount; ++k) {
+        const uint32_t id = sections[k].id;
+        if (id == 0 || id > kMaxStoredId || show_.findFixture(id) != Show::kNotFound) return false;
+        for (size_t other = 0; other < k; ++other) {
+          if (sections[other].id == id) return false;
+        }
+      }
       if (show_.patch.set(index, fixture->profile, fixture->address) != PatchResult::Ok) {
         return false;
       }
-      show_.fixtures[index] = {ids[i], readRevision(value), fixture->name};
+      const uint32_t revision = readRevision(value);
+      for (size_t k = 0; k < sectionCount; ++k) {
+        show_.fixtures[show_.patch.section(index, k)] = {sections[k].id, revision, fixture->name,
+                                                         sections[k].name};
+        nextId_ = std::max(nextId_, sections[k].id + 1);
+      }
       return true;
     };
     if (!loadDocument({StorageKind::Fixture, ids[i]}, *document, read)) return false;

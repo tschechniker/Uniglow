@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { request } from '../api.js';
 import {
-  ask, button, editorBar, field, isNameValid, nameInput, numberInput, select,
+  ask, button, checkbox, editorBar, field, isNameValid, nameInput, numberInput, select,
 } from '../controls.js';
 import { el } from '../dom.js';
 import {
-  findOverlaps, FIXED, fromFunctions, FUNCTIONS, hasLight, lastChannel, MAX_FUNCTIONS, nextFreeAddress,
-  TEMPLATES, toFixedValues, toFunctions, UNIVERSE,
+  findOverlaps, FIXED, fromFunctions, FUNCTIONS, hasLight, lastChannel, MAX_FUNCTIONS, MAX_SECTIONS,
+  nextFreeAddress, sectionIds, SHAREABLE, SHARED, TEMPLATES, toFixedValues, toFunctions, toSectionNumbers,
+  UNIVERSE,
 } from '../fixture-model.js';
 import { t } from '../i18n.js';
 import { createGroupList } from './groups.js';
 
-const MAX_FOOTPRINT = 64; // more is possible through the API
+const MAX_FOOTPRINT = 128; // more is possible through the API
 
 export function functionName(name) {
   if (!name) return t('function.unused');
@@ -21,12 +22,15 @@ export function functionName(name) {
 }
 
 export function createFixtureList(app) {
-  const sorted = [...app.fixtures].sort((a, b) => a.address - b.address);
+  const sorted = [...app.devices].sort((a, b) => a.address - b.address);
   const items = sorted.map((fixture) => el('li', {},
     el('a', { href: `#/fixtures/${fixture.id}`, className: 'item' },
       el('strong', {}, fixture.name),
-      el('span', {}, t('fixtures.channels', { first: fixture.address, last: lastChannel(fixture) })))));
-  const used = app.fixtures.reduce((sum, fixture) => sum + fixture.footprint, 0);
+      el('span', {}, [
+        t('fixtures.channels', { first: fixture.address, last: lastChannel(fixture) }),
+        ...(fixture.sections ? [t('fixtures.sectionCount', { count: fixture.sections.length })] : []),
+      ].join(' · ')))));
+  const used = app.devices.reduce((sum, fixture) => sum + fixture.footprint, 0);
   return {
     element: el('div', { className: 'stack' },
       el('div', { className: 'bar' },
@@ -49,13 +53,48 @@ export async function createFixtureEditor(app, id) {
     name: fixture.name,
     address: fixture.address,
     functions: isNew ? [...TEMPLATES.dimmerRgb] : toFunctions(fixture),
+    sections: isNew ? [] : toSectionNumbers(fixture), // the number of the section for each channel
+    sectionNames: fixture.sections?.map((section) => section.name) ?? [''],
     fixedValues: toFixedValues(fixture),
     shutterOpen: fixture.shutterOpen,
     shutterClosed: fixture.shutterClosed,
   };
   let { revision } = fixture;
-  if (isNew) model.address = nextFreeAddress(app.fixtures, { footprint: model.functions.length }) || 1;
-  let saved = isNew ? '' : JSON.stringify(model);
+  let sectionCount = model.sectionNames.length;
+  const savedCount = isNew ? 0 : sectionCount;
+  let hasSharedDimmer = true; // for templates
+  if (isNew) model.address = nextFreeAddress(app.devices, { footprint: model.functions.length }) || 1;
+
+  // The model keeps what belongs to sections beyond the number, because that
+  // number changes with every digit that is typed.
+  const sectionOf = (i) => {
+    const number = model.sections[i] ?? 1;
+    return number === SHARED && sectionCount === 1 ? 1 : number;
+  };
+  const functionOf = (i) => {
+    const name = model.functions[i];
+    return name === FIXED || sectionOf(i) <= sectionCount ? name : '';
+  };
+  const layout = () => ({
+    functions: model.functions.map((_, i) => functionOf(i)),
+    sections: model.functions.map((_, i) => sectionOf(i)),
+    sectionNames: model.sectionNames.slice(0, sectionCount),
+    fixedValues: model.fixedValues,
+  });
+  const content = () => {
+    const current = layout();
+    return {
+      name: model.name,
+      address: model.address,
+      footprint: model.functions.length,
+      shutterOpen: model.shutterOpen,
+      shutterClosed: model.shutterClosed,
+      ...(sectionCount > 1 && { sections: current.sectionNames.map((name) => ({ name })) }),
+      channels: fromFunctions(current),
+    };
+  };
+  const sectionText = (number) => model.sectionNames[number - 1] || String(number);
+  let saved = isNew ? '' : JSON.stringify(content());
 
   const candidate = () => ({
     id: fixture.id, address: model.address, footprint: model.functions.length,
@@ -70,7 +109,7 @@ export async function createFixtureEditor(app, id) {
     } else if (address + footprint - 1 > UNIVERSE) {
       problems.push(t('fixtures.beyondEnd', { last: address + footprint - 1 }));
     } else {
-      for (const other of findOverlaps(app.fixtures, candidate())) {
+      for (const other of findOverlaps(app.devices, candidate())) {
         problems.push(t('fixtures.overlap', {
           first: Math.max(address, other.address),
           last: Math.min(address + footprint - 1, lastChannel(other)),
@@ -78,19 +117,30 @@ export async function createFixtureEditor(app, id) {
         }));
       }
     }
-    const functions = model.functions.filter((name) => name && name !== FIXED);
-    const main = functions.filter((name) => !name.endsWith('.fine'));
+    const current = layout();
+    const { functions } = current;
+    const main = functions.filter((name) => name && name !== FIXED && !name.endsWith('.fine'));
     if (main.length === 0) problems.push(t('fixtures.noFunction'));
     if (main.length > MAX_FUNCTIONS) problems.push(t('fixtures.tooManyFunctions'));
-    for (const name of new Set(functions)) {
-      if (functions.filter((other) => other === name).length > 1) {
-        problems.push(t('fixtures.duplicate', { name: functionName(name) }));
+    for (let section = sectionCount > 1 ? SHARED : 1; section <= sectionCount; ++section) {
+      const own = functions.filter((name, i) => name && name !== FIXED && current.sections[i] === section);
+      if (own.length === 0 && section !== SHARED && sectionCount > 1) {
+        problems.push(t('fixtures.sectionEmpty', { name: sectionText(section) }));
       }
-      if (name.endsWith('.fine') && !functions.includes(name.replace('.fine', ''))) {
-        problems.push(t('fixtures.fineAlone', { name: functionName(name) }));
+      for (const name of new Set(own)) {
+        if (own.filter((other) => other === name).length > 1) {
+          problems.push(t(sectionCount > 1 && section !== SHARED ? 'fixtures.duplicateIn' : 'fixtures.duplicate',
+            { name: functionName(name), section: sectionText(section) }));
+        }
+        if (name.endsWith('.fine') && !own.includes(name.replace('.fine', ''))) {
+          problems.push(t('fixtures.fineAlone', { name: functionName(name) }));
+        }
       }
     }
-    model.functions.forEach((name, i) => {
+    if (!model.sectionNames.slice(0, sectionCount).every((name) => name === '' || isNameValid(name))) {
+      problems.push(t('form.nameTooLong'));
+    }
+    functions.forEach((name, i) => {
       if (name === FIXED && !Number.isInteger(model.fixedValues[i])) {
         problems.push(t('fixtures.fixedInvalid', { number: i + 1 }));
       }
@@ -107,6 +157,7 @@ export async function createFixtureEditor(app, id) {
   const channels = el('ol', { className: 'channels' });
   const shutter = el('div', { className: 'columns' });
   const fixedHint = el('p', { className: 'muted' }, t('fixtures.fixedHint'));
+  const fewerHint = el('p', { className: 'notice', role: 'status' });
   const darkHint = el('p', { className: 'muted', role: 'status' });
 
   const address = numberInput({
@@ -127,12 +178,53 @@ export async function createFixtureEditor(app, id) {
       update();
     },
   });
+  const sections = numberInput({
+    value: sectionCount,
+    min: 1,
+    max: MAX_SECTIONS,
+    onChange: (value) => {
+      if (!Number.isInteger(value)) return;
+      sectionCount = value;
+      while (model.sectionNames.length < value) model.sectionNames.push('');
+      renderSectionNames();
+      renderChannels();
+      update();
+    },
+  });
+  const sectionNames = el('div', { className: 'columns' });
+  const nameDetails = el('details', { className: 'card', open: model.sectionNames.some(Boolean) },
+    el('summary', {}, el('strong', {}, t('fixtures.sectionNames'))), sectionNames);
+  const sharedDimmer = checkbox(t('fixtures.sharedDimmer'), hasSharedDimmer, (checked) => {
+    hasSharedDimmer = checked;
+  });
+  const templateHint = el('small', {}, t('fixtures.templateHint'));
+
+  function renderSectionNames() {
+    nameDetails.hidden = sharedDimmer.hidden = templateHint.hidden = sectionCount === 1;
+    sectionNames.replaceChildren(...model.sectionNames.slice(0, sectionCount).map((name, i) => {
+      const input = el('input', { type: 'text', value: name, maxLength: 32, autocomplete: 'off' });
+      input.addEventListener('input', () => {
+        model.sectionNames[i] = input.value.trim();
+        renderChannels(); // the sections to choose from have other names
+        update();
+      });
+      return field(t('fixtures.sectionLabel', { number: i + 1 }), input);
+    }));
+  }
+
   const template = select(
     [['', t('fixtures.chooseTemplate')], ...Object.keys(TEMPLATES).map((key) => [key, t(`template.${key}`)])],
     '',
     (key) => {
       if (!key) return;
-      model.functions = [...TEMPLATES[key]];
+      const front = sectionCount > 1 && hasSharedDimmer ? ['dimmer'] : [];
+      model.functions = [...front];
+      model.sections = front.map(() => SHARED);
+      for (let section = 1; section <= sectionCount; ++section) {
+        model.functions.push(...TEMPLATES[key]);
+        model.sections.push(...TEMPLATES[key].map(() => section));
+      }
+      footprint.max = Math.max(MAX_FOOTPRINT, model.functions.length);
       footprint.value = model.functions.length;
       template.value = '';
       renderChannels();
@@ -142,17 +234,22 @@ export async function createFixtureEditor(app, id) {
 
   function renderChannels() {
     const options = [['', functionName('')], ...FUNCTIONS.map((name) => [name, functionName(name)])];
-    channels.replaceChildren(...model.functions.map((name, i) => {
-      const choice = select(options, name, (value) => {
+    const sectionOptions = Array.from({ length: sectionCount }, (_, i) => [i + 1, sectionText(i + 1)]);
+    const canShare = (name) => SHAREABLE.includes(name.split('.')[0]);
+    channels.replaceChildren(...model.functions.map((_, i) => {
+      const choice = select(options, functionOf(i), (value) => {
+        const number = sectionOf(i);
+        if (number > sectionCount || (number === SHARED && !canShare(value))) model.sections[i] = 1;
         model.functions[i] = value;
         renderValue();
+        renderSection();
         renderShutter();
         update();
       });
       const row = el('li', {}, el('label', {}, el('span', { className: 'number' }), choice));
       function renderValue() {
         row.querySelector('.fixed')?.remove();
-        if (model.functions[i] !== FIXED) return;
+        if (functionOf(i) !== FIXED) return;
         model.fixedValues[i] ??= 0;
         row.append(el('label', { className: 'fixed' }, el('span', {}, t('fixtures.fixedValue')),
           numberInput({
@@ -162,7 +259,16 @@ export async function createFixtureEditor(app, id) {
             onChange: (number) => { model.fixedValues[i] = number; update(); },
           })));
       }
+      function renderSection() {
+        row.querySelector('.section')?.remove();
+        const name = functionOf(i);
+        if (sectionCount === 1 || !name || name === FIXED) return;
+        const all = canShare(name) ? [[SHARED, t('fixtures.shared')], ...sectionOptions] : sectionOptions;
+        row.append(el('label', { className: 'section' }, el('span', {}, t('fixtures.channelSection')),
+          select(all, sectionOf(i), (value) => { model.sections[i] = Number(value); update(); })));
+      }
       renderValue();
+      renderSection();
       return row;
     }));
     renderShutter();
@@ -179,15 +285,15 @@ export async function createFixtureEditor(app, id) {
       field(t('fixtures.shutterClosed'), value('shutterClosed')));
   }
 
-  const isDirty = () => JSON.stringify(model) !== saved;
+  const isDirty = () => JSON.stringify(content()) !== saved;
 
   function update() {
     const problems = findProblems();
     const { footprint: size, address: start } = candidate();
     warnings.replaceChildren(...problems.map((text) => el('p', {}, text)));
-    const free = nextFreeAddress(app.fixtures, candidate());
+    const free = nextFreeAddress(app.devices, candidate());
     const blocked = !Number.isInteger(start) || start + size - 1 > UNIVERSE
-      || findOverlaps(app.fixtures, candidate()).length > 0;
+      || findOverlaps(app.devices, candidate()).length > 0;
     if (blocked) {
       warnings.append(free
         ? button(t('fixtures.useFree', { address: free }), () => {
@@ -207,32 +313,27 @@ export async function createFixtureEditor(app, id) {
     const hasFixed = model.functions.includes(FIXED);
     fixedHint.hidden = !hasFixed;
     // Without a light source or a shutter, nothing is left that could turn it off.
-    const staysOn = hasFixed && !model.functions.includes('shutter') && !hasLight(model.functions);
+    const { functions } = layout();
+    const staysOn = hasFixed && !functions.includes('shutter') && !hasLight(functions);
+    fewerHint.textContent = sectionCount < savedCount ? t('fixtures.fewerSections') : '';
     darkHint.textContent = staysOn ? t('fixtures.staysOn') : '';
     bar.update({ dirty: isDirty(), valid: problems.length === 0 });
   }
 
   async function save() {
-    const body = {
-      ...(isNew ? {} : { revision }),
-      name: model.name,
-      address: model.address,
-      footprint: model.functions.length,
-      shutterOpen: model.shutterOpen,
-      shutterClosed: model.shutterClosed,
-      channels: fromFunctions(model.functions, model.fixedValues),
-    };
+    const body = { ...(isNew ? {} : { revision }), ...content() };
     const result = isNew
       ? await app.save('POST', 'api/fixtures', body)
       : await app.save('PUT', `api/fixtures/${id}`, body);
     if (!result) return;
     revision = result.revision;
-    saved = JSON.stringify(model);
+    saved = JSON.stringify(content());
     app.navigate('#/fixtures');
   }
 
   async function remove() {
-    const users = [...app.scenes, ...app.groups].filter((user) => user.fixtures.includes(fixture.id));
+    const ids = sectionIds(fixture);
+    const users = [...app.scenes, ...app.groups].filter((user) => user.fixtures.some((used) => ids.includes(used)));
     const text = users.length > 0
       ? t('fixtures.deleteUsed', { names: users.map((user) => user.name).join(', ') })
       : t('fixtures.deleteUnused');
@@ -240,7 +341,7 @@ export async function createFixtureEditor(app, id) {
       title: t('form.deleteTitle', { name: fixture.name }), text, action: t('form.delete'), danger: true,
     });
     if (!yes || !await app.save('DELETE', `api/fixtures/${id}`)) return;
-    saved = JSON.stringify(model);
+    saved = JSON.stringify(content());
     app.navigate('#/fixtures');
   }
 
@@ -254,16 +355,22 @@ export async function createFixtureEditor(app, id) {
       field(t('form.name'), nameInput(model.name, (name) => { model.name = name; update(); })),
       el('div', { className: 'columns' },
         field(t('fixtures.address'), address, t('fixtures.addressHint')),
-        field(t('fixtures.footprint'), footprint)),
-      range),
+        field(t('fixtures.footprint'), footprint),
+        field(t('fixtures.sections'), sections, t('fixtures.sectionsHint'))),
+      range,
+      fewerHint,
+      nameDetails),
     el('section', { className: 'panel' },
       el('h3', {}, t('fixtures.layout')),
+      sharedDimmer,
       field(t('fixtures.template'), template),
+      templateHint,
       channels,
       fixedHint,
       darkHint,
       shutter),
     ...(isNew ? [] : [button(t('form.delete'), remove, 'danger')]));
+  renderSectionNames();
   renderChannels();
   update();
   return { element, isDirty };

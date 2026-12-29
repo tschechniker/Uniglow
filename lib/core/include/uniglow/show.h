@@ -16,10 +16,13 @@ namespace uniglow {
 constexpr size_t kMaxScenes = 64;
 constexpr size_t kMaxGroups = 16;
 
+// Each section has an id of its own. The name and the revision are those of the
+// whole fixture, whose id is the one of its first section.
 struct FixtureInfo {
   uint32_t id = 0;  // never reused
   uint32_t revision = 0;  // grows with every change
   Name name;
+  Name section;  // may be empty
 };
 
 struct SceneInfo {
@@ -55,9 +58,16 @@ struct Show {
   void clear();
 };
 
-// A new or changed fixture.
+struct SectionInfo {
+  uint32_t id = 0;
+  Name name;  // may be empty
+};
+using SectionInfos = std::array<SectionInfo, kMaxSections>;
+
+// A new or changed fixture. The ids only matter for a stored one.
 struct FixtureDraft {
   Name name;
+  SectionInfos sections{};
   DmxAddress address = *DmxAddress::fromNumber(1);
   FixtureProfile profile{};
 };

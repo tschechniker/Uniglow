@@ -163,6 +163,12 @@ main { flex: 1; width: 100%; max-width: 70rem; margin: 0 auto; padding: .5rem 1r
 .moving .lamp::before { width: 7rem; height: 7rem; }
 .moving .lamp::after { width: 1.5rem; height: 1.5rem; }
 
+/* The sections of one fixture share its tile. */
+.sections { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(1.6rem, 1fr)); gap: 2px; margin-bottom: .4rem; }
+.sections .field { grid-column: auto; aspect-ratio: auto; min-height: 5rem; margin: 0; border-radius: .3rem; }
+.sections .lamp::before { width: 6rem; height: 6rem; }
+.sections .lamp::after { width: 1.1rem; height: 1.1rem; }
+
 .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .6rem; }
 .scene { display: grid; align-content: center; min-height: 4rem; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
 .scene small { color: inherit; font-weight: 400; }

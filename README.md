@@ -14,6 +14,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 |---|---|
 | One DMX universe with 512 channels | works |
 | Fixtures: dimmer, RGB, white/amber/UV, 8/16-bit pan/tilt, color wheel, gobo, shutter | works |
+| Fixtures with up to 16 sections, for example LED bars | works |
 | Channels with a fixed value, for example to choose the mode of a fixture | works |
 | Groups of fixtures, in an order of your choice | works |
 | Effects: color gradient; brightness as sine, triangle, ramp, pulse or chase; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
@@ -39,7 +40,15 @@ A scene says which properties it controls and for which groups or single fixture
 - **Off** makes the light dark until you start a scene for the brightness. Without a color scene the light is white, without a movement the head stays in the center.
 - **Music only changes the speed.** For each effect, choose whether it runs on the beats, follows the tempo or ignores the music.
 
-Uniglow can store 64 scenes, 64 fixtures and 16 groups.
+Uniglow can store 64 scenes, 64 fixtures and 16 groups. Each [section](#fixtures-with-sections) counts as a fixture.
+
+## Fixtures with sections
+
+Some lights have parts that can be controlled separately, for example the four sections of an LED bar or the ring around a moving head. Patch such a light once and enter the number of its sections. Groups, scenes and effects then treat each section like a fixture, so a chase can run through the bar.
+
+- **Channels:** choose the section for each channel, or let a template fill them in. Sections can differ from each other and have names.
+- **Shared dimmer or shutter:** choose **All together** as the section. The dimmer follows the brightest section, and the others get darker with their own color channels. A section without a dimmer or colors of its own, for example a lamp with a color wheel, cannot do that: it lights up with the brightest one.
+- **Effects:** choose for each effect whether every section counts separately or the whole fixture moves as one.
 
 ## Channels with a fixed value
 

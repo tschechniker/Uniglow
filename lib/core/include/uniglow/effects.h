@@ -61,6 +61,7 @@ struct ColorGradient {
   // Without beats, the speed may still follow the tempo of the music.
   bool followsTempo = true;
   Spread spread = Spread::Same;
+  bool wholeFixtures = false;  // all sections of a fixture do the same
 
   bool isValid() const;
   Rgb sample(Phase phase) const;
@@ -116,6 +117,7 @@ struct Movement {
   // Without beats, the speed may still follow the tempo of the music.
   bool followsTempo = true;
   Spread spread = Spread::Same;
+  bool wholeFixtures = false;  // all sections of a fixture do the same
 
   bool isValid() const;
   PanTilt sample(Phase phase) const;
@@ -170,6 +172,7 @@ struct DimmerEffect {
   // Without beats, the speed may still follow the tempo of the music.
   bool followsTempo = true;
   Spread spread = Spread::Same;
+  bool wholeFixtures = false;  // all sections of a fixture do the same
 
   bool isValid() const;
 

@@ -9,8 +9,9 @@
 
 namespace uniglow {
 
-constexpr size_t kMaxFixtures = 64;
-constexpr size_t kMaxFixtureChannels = 32;
+constexpr size_t kMaxFixtures = 64;  // each section counts as one
+constexpr size_t kMaxSections = 16;  // per fixture
+constexpr size_t kMaxFixtureChannels = 128;
 constexpr size_t kMaxFixedChannels = 64;  // per fixture
 
 // What a fixture can do. Effects and scenes only know capabilities, never
@@ -68,14 +69,30 @@ class FixtureState {
   std::array<uint16_t, kCapabilityCount> values_{};
 };
 
+// What a fixture or one of its sections can do.
+class CapabilitySet {
+ public:
+  constexpr void add(Capability capability) { bits_ |= bit(capability); }
+  constexpr bool has(Capability capability) const { return (bits_ & bit(capability)) != 0; }
+
+ private:
+  static constexpr uint32_t bit(Capability capability) {
+    return uint32_t{1} << static_cast<unsigned>(capability);
+  }
+  uint32_t bits_ = 0;
+};
+
 // Maps one capability to a channel, or to two for 16-bit resolution. Offsets
 // count from 0, relative to the start address of the fixture.
 struct ChannelMapping {
   static constexpr int16_t kNoFine = -1;
+  static constexpr uint8_t kShared = 0xFF;
 
   Capability capability = Capability::Dimmer;
   uint16_t offset = 0;
   int16_t fineOffset = kNoFine;
+  // Counts from 0. A dimmer or shutter can also act on all sections.
+  uint8_t section = 0;
 };
 
 // A channel that always has the same raw DMX value, for example to choose the
@@ -85,9 +102,11 @@ struct FixedChannel {
   uint8_t value = 0;
 };
 
-// The channel layout of a fixture type.
+// The channel layout of a fixture type. Its sections, for example the parts of
+// an LED bar, are controlled like separate fixtures.
 struct FixtureProfile {
   uint16_t footprint = 0;  // number of channels, including unused ones
+  uint8_t sectionCount = 1;
   uint8_t mappingCount = 0;
   std::array<ChannelMapping, kMaxFixtureChannels> mappings{};
   uint8_t fixedCount = 0;
@@ -97,14 +116,20 @@ struct FixtureProfile {
   uint8_t shutterOpen = 255;
   uint8_t shutterClosed = 0;
 
-  bool has(Capability capability) const;
+  // Includes a shared dimmer or shutter if the section has a light.
+  CapabilitySet capabilities(size_t section = 0) const;
   bool isValid() const;
 };
 
 enum class PatchResult : uint8_t { Ok, InvalidProfile, OutOfRange, Overlap, Full };
 
+using FixtureStates = std::array<FixtureState, kMaxFixtures>;
+
 // The fixtures of a universe and their addresses. Each fixture keeps its index
 // until it is removed, so that scenes can refer to it.
+//
+// Every section has an index of its own, so that all others can treat it like a
+// fixture. The index of the first section is also the one of the whole fixture.
 class Patch {
  public:
   static constexpr size_t kNone = static_cast<size_t>(-1);
@@ -113,8 +138,10 @@ class Patch {
   PatchResult add(const FixtureProfile& profile, DmxAddress address);
 
   // Adds or replaces the fixture with this index. Changes nothing on failure.
+  // Sections keep their indexes. If there are fewer than before, the last ones
+  // are removed.
   PatchResult set(size_t fixture, const FixtureProfile& profile, DmxAddress address);
-  void remove(size_t fixture);
+  void remove(size_t fixture);  // with all its sections
 
   // Checks a fixture without adding it. An existing one at the index is ignored.
   PatchResult check(size_t fixture, const FixtureProfile& profile, DmxAddress address) const;
@@ -126,19 +153,36 @@ class Patch {
   size_t size() const { return size_; }
   bool has(size_t fixture) const { return fixture < size_ && entries_[fixture].used; }
 
-  // Only for existing fixtures.
-  const FixtureProfile& profile(size_t fixture) const { return entries_[fixture].profile; }
-  DmxAddress address(size_t fixture) const { return entries_[fixture].address; }
+  // Only for existing fixtures. Sections return the values of their fixture.
+  const FixtureProfile& profile(size_t fixture) const { return whole(fixture).profile; }
+  DmxAddress address(size_t fixture) const { return whole(fixture).address; }
 
-  // Writes the channels of one fixture. Returns false for an unknown fixture.
-  bool write(size_t fixture, const FixtureState& state, Universe& universe) const;
+  // What this section can do.
+  CapabilitySet capabilities(size_t fixture) const { return entries_[fixture].capabilities; }
+  // The index of the whole fixture that the section belongs to.
+  size_t fixtureOf(size_t section) const { return entries_[section].fixture; }
+  // False for all sections but the first one.
+  bool isFixture(size_t index) const { return has(index) && fixtureOf(index) == index; }
+  // The index of a section, which counts from 0.
+  size_t section(size_t fixture, size_t number) const { return whole(fixture).sections[number]; }
+
+  // Writes the channels of one fixture with all its sections. The states have
+  // the same index as the patch. Returns false for an unknown fixture.
+  bool write(size_t fixture, const FixtureStates& states, Universe& universe) const;
 
  private:
   struct Entry {
     bool used = false;
+    uint8_t fixture = 0;
+    CapabilitySet capabilities;
+    // Only for the first section.
+    std::array<uint8_t, kMaxSections> sections{};
     FixtureProfile profile{};
     DmxAddress address = *DmxAddress::fromNumber(1);
   };
+  const Entry& whole(size_t section) const { return entries_[entries_[section].fixture]; }
+  void release(size_t index);
+
   std::array<Entry, kMaxFixtures> entries_{};
   size_t size_ = 0;
 };

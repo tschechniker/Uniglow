@@ -394,6 +394,26 @@ class EventsTest(ServerTest):
         # The first channel is the dimmer of the first spot.
         events.wait_for("dmx", lambda data: data.startswith("00") and data.endswith("00ab"))
 
+    def test_sections_are_controlled_separately(self):
+        fixture = self.api("POST", "/api/fixtures", {
+            "name": "Bar", "address": 510, "footprint": 3, "shutterOpen": 255, "shutterClosed": 0,
+            "sections": [{"name": ""}, {"name": ""}],
+            "channels": [{"type": "dimmer", "channel": 1},
+                         {"type": "red", "channel": 2, "section": 1},
+                         {"type": "red", "channel": 3, "section": 2}]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/fixtures/{fixture['id']}")
+        scene = self.api("POST", "/api/scenes", {
+            "name": "Second", "parts": ["color", "brightness"], "fadeMs": 0, "fadeBeats": 0,
+            "gradients": [], "movements": [], "dimmers": [], "targets": [{
+                "fixture": fixture["sections"][1]["id"], "base": {"dimmer": 1, "red": 1},
+                "gradient": None, "gradientOffset": 0, "movement": None, "movementOffset": 0,
+                "dimmer": None, "dimmerOffset": 0}]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/scenes/{scene['id']}")
+        events = self.events("/api/events/dmx")
+        self.api("PATCH", "/api/state", {"master": 1, "blackout": False})
+        self.api("POST", "/api/layers", {"scene": scene["id"]})
+        events.wait_for("dmx", lambda data: data.endswith("ff00ff"))
+
     def test_simulated_music(self):
         events = self.events()
         self.api("PATCH", "/api/simulation", {"bpm": 200, "silence": False})
@@ -508,7 +528,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (5, "newer")):
+        for version, name in ((3, "older"), (6, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 
