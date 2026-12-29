@@ -85,7 +85,22 @@ h1 { display: flex; align-items: center; gap: .25rem; font-size: 1.25rem; letter
   background: #3fae5a;
 }
 .offline #connection::before { background: transparent; border: 2px solid var(--danger); }
-#unsaved, #fault { flex: 1 0 100%; padding: .6rem 1rem; border-left: .35rem solid var(--accent); border-radius: .5rem; background: var(--panel); font-weight: 600; }
+/* The live view puts the tempo and the automation here. */
+#tools { flex: 1 0 100%; order: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+#tools:empty { display: none; }
+#tools .tempo { flex: 1; min-height: 0; column-gap: .5rem; row-gap: 0; }
+#tools .tempo strong { font-size: 1.15rem; line-height: 1.2; white-space: nowrap; }
+#tools .source { flex-basis: 100%; color: var(--muted); font-size: .8rem; }
+#tools > button { min-width: 3rem; padding: .25rem .7rem; }
+#tools > small { flex-basis: 100%; }
+#tools > small:empty { display: none; }
+.mode { display: grid; font-weight: 600; line-height: 1.2; }
+.mode small { color: inherit; font-weight: 400; }
+#tools > .active { border-color: var(--accent); color: var(--accent); }
+.menu { width: min(22rem, calc(100vw - 2rem)); padding: 1rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel); color: var(--text); }
+.menu .colors { margin-bottom: .75rem; }
+.menu::backdrop { background: rgb(0 0 0 / .4); }
+#unsaved, #fault { flex: 1 0 100%; order: 2; padding: .6rem 1rem; border-left: .35rem solid var(--accent); border-radius: .5rem; background: var(--panel); font-weight: 600; }
 .quiet { min-width: 3rem; padding: .5rem; background: none; border-color: transparent; }
 svg { display: block; margin: auto; width: 1.5rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 svg .fill { fill: currentColor; stroke: none; }
@@ -223,14 +238,16 @@ footer {
   border-top: 1px solid var(--line);
 }
 #blackout {
-  display: block;
-  width: 100%;
+  flex: 1;
   min-height: 3.25rem;
   border: 2px solid var(--danger);
   background: var(--panel);
   font-size: 1.1rem;
   font-weight: 700;
 }
+.main-row { display: flex; gap: .5rem; }
+#sliders[aria-expanded='true'] { border-color: var(--accent); color: var(--accent); }
+#controls:not(.open), #controls:empty { display: none; }
 #blackout[aria-pressed='true'] { background: var(--danger); color: var(--on-danger); }
 
 
@@ -337,7 +354,6 @@ dialog p { margin: .75rem 0 1.25rem; }
 /* Audio */
 .simulation { border: 2px dashed var(--accent); }
 .tempo { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; min-height: 2.5rem; }
-.tempo a.badge { margin-left: auto; min-height: 2rem; display: inline-flex; align-items: center; text-decoration: none; }
 .tempo strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
 .beat { width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--accent); scale: .5; }
 .beat.hit { animation: beat .25s ease-out; }
@@ -368,6 +384,22 @@ dialog p { margin: .75rem 0 1.25rem; }
 .channel.used { border-color: var(--line); background-color: var(--raised); }
 .channel[aria-current] { outline: 3px solid var(--accent); outline-offset: -1px; }
 
+/* Keeps the tools in one row and two fixtures side by side on small phones. */
+@media (max-width: 28rem) {
+  #tools { gap: .3rem; }
+  #tools .tempo { column-gap: .25rem; }
+  #tools .tempo strong { font-size: 1rem; }
+  #tools .beat { width: .75rem; height: .75rem; }
+  #tools > button { padding: .25rem .5rem; }
+  #tools > .mode { font-size: .9rem; }
+  .stage { grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); }
+}
+
+/* Leaves more room for the scenes. */
+@media (max-width: 49.99rem) {
+  .stage .field { aspect-ratio: 2; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .beat.hit { animation: none; }
 }
@@ -389,6 +421,13 @@ dialog p { margin: .75rem 0 1.25rem; }
     gap: 1rem;
     border-top: none;
   }
-  nav { grid-template-columns: 1fr; gap: .25rem; order: -1; }
+  #tools { flex: 0 1 auto; order: 0; }
+  #tools .tempo { flex: none; width: 9rem; }
+  #sliders { display: none; }
+  #controls:not(:empty) { display: grid; gap: .5rem; }
+  #controls .slider { font-size: .9rem; }
+  #controls output { font-size: 1rem; }
+  .main-row { order: -1; }
+  nav { grid-template-columns: 1fr; gap: .25rem; order: -2; }
   nav a { grid-template-columns: 2rem 1fr; align-items: center; min-height: 3rem; padding: .5rem .75rem; font-size: 1rem; text-align: left; }
 }

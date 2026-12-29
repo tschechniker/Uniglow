@@ -99,7 +99,7 @@ export function createLiveView(app) {
   const { devices, groups } = app;
   if (!groups.some(({ id }) => id === chosenGroup)) chosenGroup = 0;
   const stage = createStage(devices);
-  const source = el('a', { href: '#/audio', className: 'badge' });
+  const source = el('a', { href: '#/audio', className: 'source' });
   const tempo = createTempo(source);
   const pad = createScenePad(app);
   const automation = createAutomation(app);
@@ -123,14 +123,14 @@ export function createLiveView(app) {
 
   const element = el('div', { className: 'stack' },
     el('h2', { className: 'visually-hidden' }, t('nav.live')),
-    tempo.element,
     ...(devices.length > 0
-      ? [stage.element, automation.element, ...(groups.length > 0 ? [createGroupChoice(app, pad.render)] : []), pad.element]
-      : [el('p', { className: 'empty' }, t('fixtures.none'))]),
-    el('section', { className: 'panel columns' }, master.element, speed.element));
+      ? [stage.element, ...(groups.length > 0 ? [createGroupChoice(app, pad.render)] : []), pad.element]
+      : [el('p', { className: 'empty' }, t('fixtures.none'))]));
 
   return {
     element,
+    tools: [tempo.element, ...automation.elements],
+    controls: [master.element, speed.element],
     showState(state) {
       pad.update(state);
       automation.showState(state);

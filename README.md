@@ -43,10 +43,7 @@ A scene says which properties it controls and for which groups or single fixture
 
 ### Automatic scene changes
 
-In the live view, choose who changes the scenes:
-
-- **Manual**, the default: only you do.
-- **Automatic:** Uniglow does as well, for color, brightness and movement.
+At the top of the live view, turn on **Automatic**, and Uniglow changes scenes for color, brightness and movement on its own. It is off at first, then only you change scenes.
 
 Allow it for each scene with **Use automatically**, and enter the range of tempos that it fits. Among the scenes that fit, Uniglow takes the one that has not been visible for the longest time. If none fits, it takes the closest one.
 
@@ -62,8 +59,8 @@ You can change these times in the audio view.
 - **A new song** is music after silence, or another tempo that lasts for a while. When a DJ blends two songs with the same tempo, Uniglow does not notice it. The longest time then takes care of the change.
 - **Single beats** never change a scene.
 - **Silence:** the look stays, for example during an announcement.
-- **Next look** changes everything at once, for example with a new song.
-- **Keep a part:** the automation leaves the color, brightness or movement alone if you say so. It then also ignores scenes that control this part together with others.
+- **Next look**, the arrow, changes everything at once, for example with a new song.
+- **Keep a part** with the lock: the automation leaves the color, brightness or movement alone if you say so. It then also ignores scenes that control this part together with others.
 - **Your own choice** stays for at least the shortest time. The automation never turns on a light whose brightness is **Off**, and never ends a blackout.
 
 Scenes that you made before this feature existed are not used automatically until you allow it.
