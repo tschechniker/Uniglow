@@ -6,8 +6,8 @@
 
 #include "platform/linux/console_demo.h"
 #include "platform/linux/file_storage.h"
+#include "platform/linux/linux_audio_sources.h"
 #include "platform/linux/options.h"
-#include "platform/linux/pulse_sources.h"
 #include "platform/linux/render_thread.h"
 #include "platform/linux/simulated_dmx_output.h"
 #include "platform/linux/static_files.h"
@@ -39,7 +39,8 @@ int serve(const uniglow::Options& options) {
   uniglow::FileStorage storage;
   if (!storage.open(data, problem)) return fail(problem);
   // The controller uses it until the end.
-  uniglow::PulseSources audio;
+  uniglow::alsa::LinuxKernel kernel;
+  uniglow::LinuxAudioSources audio(kernel, uniglow::soundDeviceDirectory());
   const auto controller = std::make_unique<uniglow::Controller>();
   controller->setAudioSources(audio);
   if (!controller->open(storage)) {

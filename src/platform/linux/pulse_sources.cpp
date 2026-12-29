@@ -118,7 +118,9 @@ void PulseSources::beSilent() {
 
 void PulseSources::run() {
   while (!stop_) {
-    if (connect()) serve();
+    const bool isConnected = connect();
+    isAbsent_ = !isConnected;
+    if (isConnected) serve();
     disconnect();
     if (!stop_) wait(static_cast<int>(kRetryMs), false);
   }

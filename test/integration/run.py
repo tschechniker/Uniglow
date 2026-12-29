@@ -38,7 +38,8 @@ class Program:
         # Never listens to the computer that runs the tests.
         self.process = subprocess.Popen(
             [BINARY, "--port", "0", "--data", str(data), *arguments],
-            env={**os.environ, "PULSE_SERVER": f"unix:{audio}"},
+            env={**os.environ, "PULSE_SERVER": f"unix:{audio}",
+                 "UNIGLOW_SOUND_DEVICES": "/does/not/exist"},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.output = ""
         for line in self.process.stdout:
