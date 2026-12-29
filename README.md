@@ -61,6 +61,7 @@ You can change these times in the audio view.
 - **It is a guess:** in computer-made mixes of 76 real songs, Uniglow noticed about three out of four transitions with the same tempo, on average half a minute after the middle of the blend. About every seven minutes, it took a different part of a song for a new one. If it misses a song, the longest time takes care of the change.
 - **Sound change** in the audio view shows how much the last 40 seconds differ from the two minutes before. It needs almost two minutes of music first. Raise its limit if the look often changes within a song, lower it if Uniglow misses songs, or set it to 0 to ignore the sound.
 - **Energy** in the audio view shows how powerful the music feels: calm up to 33 %, strong from 67 %. It rises with dense onsets and a strong bass, compared to the last five minutes. The volume does not matter, so it also works with inputs that keep the level constant. Calm music hardly ever counts as strong, even in its strongest moments. At the start, Uniglow needs a minute or two to know what is usual.
+- **The three bars** next to the tempo show the level that Uniglow chooses scenes by right now. It only changes when the energy has been different for eight seconds.
 - **Breaks and drops:** the light follows after some seconds, not exactly on the beat. You can turn this off in the audio view.
 - **Single beats** never change a scene.
 - **Silence:** the look stays, for example during an announcement.

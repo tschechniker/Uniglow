@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "uniglow/audio.h"
 #include "uniglow/layers.h"
@@ -86,6 +87,13 @@ class LightJockey {
 
   // Somebody has chosen scenes, which stay for at least the minimum time.
   void keepLook();
+
+  // What scenes are chosen by, also without the automation. Not known in
+  // silence and shortly after it.
+  std::optional<EnergyLevel> energyLevel() const {
+    if (!energy_.isKnown()) return std::nullopt;
+    return energy_.level();
+  }
 
   // Changes the look with the next update, also in silence.
   void requestNextLook() { isRequested_ = true; }

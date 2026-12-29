@@ -435,6 +435,23 @@ static void test_frame_contains_all_fixtures() {
   TEST_ASSERT_EQUAL_UINT32(255, dimmer);
 }
 
+static void test_frame_contains_the_energy_level() {
+  uint32_t now = 0;
+  const auto expectLevel = [&](const char* change, const char* level) {
+    bodyOf(send(HttpMethod::Patch, "/api/simulation", change));
+    for (int i = 0; i < 400; ++i) controller->renderFrame(now += 25);
+    char buffer[2048];
+    JsonWriter json(buffer, sizeof(buffer));
+    api->writeFrame(json);
+    TEST_ASSERT_TRUE_MESSAGE(json.text().find("\"energyLevel\":" + std::string(level)) !=
+                                 std::string::npos, level);
+  };
+  expectLevel(R"({"level":0.1})", "\"calm\"");
+  expectLevel(R"({"level":0.5})", "\"normal\"");
+  expectLevel(R"({"level":1})", "\"strong\"");
+  expectLevel(R"({"silence":true})", "null");
+}
+
 static void test_reports_the_dmx_output() {
   const auto expectState = [](DmxState state, const char* text) {
     controller->setDmxState(state);
@@ -528,6 +545,7 @@ int main() {
   RUN_TEST(test_effects_describe_the_limits);
   RUN_TEST(test_dmx_event_contains_all_channels);
   RUN_TEST(test_frame_contains_all_fixtures);
+  RUN_TEST(test_frame_contains_the_energy_level);
   RUN_TEST(test_reports_the_dmx_output);
   RUN_TEST(test_effects_list_all_movement_shapes);
   RUN_TEST(test_effects_list_all_brightness_effects);

@@ -66,6 +66,7 @@ struct FrameSnapshot {
   float speed = 0.0F;  // including the influence of the music
   bool fading = false;
   AudioFeatures audio;
+  std::optional<EnergyLevel> energyLevel;  // see LightJockey
   FixtureStates states{};
   Universe universe;
 };

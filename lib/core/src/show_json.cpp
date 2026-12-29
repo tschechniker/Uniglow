@@ -280,18 +280,6 @@ bool readTarget(const JsonValue& value, const Scene& scene, SceneTarget& target)
          readOffset(value["dimmerOffset"], target.dimmerOffset);
 }
 
-std::string_view energyLevelName(EnergyLevel level) {
-  switch (level) {
-    case EnergyLevel::Calm:
-      return "calm";
-    case EnergyLevel::Normal:
-      return "normal";
-    case EnergyLevel::Strong:
-      return "strong";
-  }
-  return {};
-}
-
 bool readAutomation(const JsonValue& value, SceneAutomation& automation) {
   if (!value["enabled"].get(automation.enabled)) return false;
   // Scenes from versions 7 and 8 have a range of tempos instead, which nobody
@@ -348,6 +336,18 @@ void writeEffect(JsonWriter& json, std::string_view name, std::string_view offse
 
 bool readScenePart(const JsonValue& value, ScenePart& part) {
   return readNamed(value, kScenePartCount, scenePartName, part);
+}
+
+std::string_view energyLevelName(EnergyLevel level) {
+  switch (level) {
+    case EnergyLevel::Calm:
+      return "calm";
+    case EnergyLevel::Normal:
+      return "normal";
+    case EnergyLevel::Strong:
+      return "strong";
+  }
+  return {};
 }
 
 std::string_view scenePartName(ScenePart part) {

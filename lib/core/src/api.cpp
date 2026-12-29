@@ -731,7 +731,13 @@ void Api::writeFrame(JsonWriter& json) {
       .member("soundChange", percent(audio.soundChange))
       .member("energy", percent(audio.energy))
       .member("silence", audio.silence)
-      .endObject()
+      .key("energyLevel");
+  if (frame_.energyLevel) {
+    json.value(energyLevelName(*frame_.energyLevel));
+  } else {
+    json.null();
+  }
+  json.endObject()
       .key("fixtures")
       .beginArray();
   for (size_t i = 0; i < show.patch.size(); ++i) {
