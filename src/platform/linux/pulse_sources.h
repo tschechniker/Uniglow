@@ -32,6 +32,10 @@ class PulseSources : public AudioSources {
   uint32_t revision() const override { return revision_; }
   void read(AudioFeatures& features) const override { latch_.read(features); }
 
+  // True if nothing accepts connections, so that no service uses the sound cards.
+  // Stays false while a service restarts quickly.
+  bool isAbsent() const { return isAbsent_; }
+
  private:
   static constexpr size_t kBlockSamples = 512;
 
@@ -64,6 +68,7 @@ class PulseSources : public AudioSources {
   std::string selected_;
   uint32_t selection_ = 0;  // counts the choices
   std::atomic<bool> isAvailable_{false};
+  std::atomic<bool> isAbsent_{false};
   std::atomic<AudioState> state_{AudioState::Connecting};
   std::atomic<uint32_t> revision_{0};
   std::atomic<bool> stop_{false};

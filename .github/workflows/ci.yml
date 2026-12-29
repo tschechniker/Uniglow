@@ -101,6 +101,7 @@ jobs:
       - run: test/hardware/run.py
       - run: test/storage/run.py
       - run: test/pulse/run.py
+      - run: test/alsa/run.py
       - run: pio test -e native
       - run: pio run -e native
       - run: test/integration/run.py
