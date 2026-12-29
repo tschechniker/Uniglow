@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <memory>
 #include <new>
 
 #include "uniglow/engine.h"
@@ -25,124 +26,156 @@ void tearDown() {}
 
 static const FixtureProfile kMovingHead = [] {
   FixtureProfile profile;
-  profile.footprint = 5;
-  profile.mappingCount = 3;
-  profile.mappings[0] = {Capability::Dimmer, 0};
-  profile.mappings[1] = {Capability::Pan, 1, 2};
-  profile.mappings[2] = {Capability::Tilt, 3, 4};
+  profile.footprint = 7;
+  profile.mappingCount = 5;
+  profile.mappings[0] = {Capability::Red, 0};
+  profile.mappings[1] = {Capability::Gobo, 1};
+  profile.mappings[2] = {Capability::Dimmer, 2};
+  profile.mappings[3] = {Capability::Pan, 3, 4};
+  profile.mappings[4] = {Capability::Tilt, 5, 6};
   return profile;
 }();
 
+// A show with one moving head at the end of the universe and three scenes that
+// control everything. The scenes have the ids 1 to 3.
 struct Fixture {
-  Patch patch;
-  Scene scenes[3];
+  std::unique_ptr<Show> show = std::make_unique<Show>();
+  std::array<Scene, kMaxScenes>& scenes = show->scenes;
   EngineConfig config;
 
   Fixture() {
-    patch.add(kMovingHead, *DmxAddress::fromNumber(508));  // 508..512
-    for (int i = 0; i < 3; ++i) {
+    addFixture(kMovingHead, 506);  // 506..512
+    for (size_t i = 0; i < 3; ++i) {
       Scene& scene = scenes[i];
-      scene.assignmentCount = 1;
-      scene.assignments[0].base.set(Capability::Dimmer, static_cast<uint16_t>((i + 1) * 0x4000));
-      scene.assignments[0].movement = 0;
+      show->sceneInfo[i] = {static_cast<uint32_t>(i + 1), 1};
+      scene.parts.fill(true);
+      scene.targetCount = 1;
+      scene.targets[0].id = 1;
+      scene.targets[0].base.set(Capability::Dimmer, static_cast<uint16_t>((i + 1) * 0x4000));
+      scene.targets[0].movement = 0;
       scene.movementCount = 1;
       scene.fadeMs = 1000;
     }
-    config.beatScene.beats = 8;
-    config.beatScene.minDurationMs = 2000;
+    show->sceneCount = 3;
   }
+
+  size_t addFixture(const FixtureProfile& profile, uint32_t address) {
+    const size_t index = show->patch.freeIndex();
+    TEST_ASSERT_TRUE(show->patch.set(index, profile, *DmxAddress::fromNumber(address)) ==
+                     PatchResult::Ok);
+    show->fixtures[index].id = ++lastFixtureId;
+    return index;
+  }
+
+  uint32_t lastFixtureId = 0;
 };
 
-static uint8_t dimmer(const Engine& engine) { return engine.universe().get(507); }
-static int pan(const Engine& engine) {
+// Tells the engine about changes like the controller does.
+struct TestEngine {
+  explicit TestEngine(Fixture& fixture)
+      : f(fixture), engine(std::make_unique<Engine>(fixture.config)) {
+    showChanged();
+  }
+
+  void selectScene(size_t index) {
+    startScene(layers, *f.show, index);
+    engine->sync(*f.show, layers, false);
+  }
+  void clear(ScenePart part) {
+    clearPart(layers, *f.show, part);
+    engine->sync(*f.show, layers, false);
+  }
+  void showChanged() {
+    cleanLayers(layers, *f.show);
+    engine->sync(*f.show, layers, true);
+  }
+  void edited(size_t scene) {
+    ++f.show->sceneInfo[scene].revision;
+    showChanged();
+  }
+  void update(uint32_t nowMs, const AudioFeatures& features = {}) {
+    engine->update(nowMs, features);
+  }
+
+  void setBaseSpeed(float speed) { engine->setBaseSpeed(speed); }
+  void setMaster(float master) { engine->setMaster(master); }
+  void setBlackout(bool blackout) { engine->setBlackout(blackout); }
+  const Universe& universe() const { return engine->universe(); }
+  const FixtureStates& states() const { return engine->states(); }
+  bool isFading() const { return engine->isFading(); }
+  float speed() const { return engine->speed(); }
+
+  Fixture& f;
+  LayerTable layers;
+  std::unique_ptr<Engine> engine;
+};
+
+static uint8_t dimmer(const TestEngine& engine) { return engine.universe().get(507); }
+static int pan(const TestEngine& engine) {
   return engine.universe().get(508) << 8 | engine.universe().get(509);
 }
 
 static void test_engine_is_dark_without_a_scene() {
   Fixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
-  engine.update(0, AudioFeatures());
-  engine.update(1000, AudioFeatures());
-  TEST_ASSERT_NULL(engine.scene());
-  TEST_ASSERT_EQUAL_size_t(Engine::kNoScene, engine.sceneIndex());
+  TestEngine engine(f);
+  engine.update(0);
+  engine.update(1000);
+  TEST_ASSERT_FALSE(engine.isFading());
   TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
+  Engine unused;  // knows no show at all
+  unused.update(0, AudioFeatures());
+  TEST_ASSERT_EQUAL_UINT8(0, unused.universe().get(0));
 }
 
-static void test_engine_rejects_unknown_and_invalid_scenes() {
+static void test_engine_ignores_unknown_scenes() {
   Fixture f;
-  f.scenes[1].assignments[0].fixture = 7;
-  Engine engine(f.patch, f.scenes, 3, f.config);
-  TEST_ASSERT_FALSE(engine.selectScene(3));
-  TEST_ASSERT_FALSE(engine.selectScene(1));
-  TEST_ASSERT_NULL(engine.scene());
-  TEST_ASSERT_TRUE(engine.selectScene(2));
-  TEST_ASSERT_EQUAL_PTR(&f.scenes[2], engine.scene());
-  Engine empty(f.patch, nullptr, 0);
-  TEST_ASSERT_FALSE(empty.selectScene(0));
-  empty.update(0, AudioFeatures());
+  TestEngine engine(f);
+  engine.selectScene(2);
+  engine.update(0);
+  engine.update(1000);
+  engine.layers.set(0, ScenePart::Brightness, 77);
+  engine.engine->sync(*f.show, engine.layers, false);
+  engine.update(1025);
+  engine.update(3000);
+  TEST_ASSERT_EQUAL_HEX8(0xFF, dimmer(engine));  // still has a color, but no brightness
 }
 
 static void test_engine_fades_to_the_selected_scene() {
   Fixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(0);
   engine.update(5000, AudioFeatures());  // the first update sets the start time
   TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
   engine.update(5500, AudioFeatures());
   TEST_ASSERT_EQUAL_HEX8(0x20, dimmer(engine));
   TEST_ASSERT_TRUE(engine.isFading());
-  TEST_ASSERT_TRUE(engine.selectScene(0));  // must not restart the fade
+  engine.selectScene(0);  // must not restart the fade
   engine.update(6000, AudioFeatures());
   TEST_ASSERT_EQUAL_HEX8(0x40, dimmer(engine));
   TEST_ASSERT_FALSE(engine.isFading());
 }
 
-static void test_engine_changes_scenes_on_beats() {
+static void test_effects_can_ignore_the_tempo() {
   Fixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
-  SimulatedFeatures source;  // 120 BPM: eight beats take four seconds
-  engine.selectScene(0);
-  uint32_t now = 0;
-  const auto runTo = [&](uint32_t end) {
-    for (; now <= end; now += 25) engine.update(now, source.update(now));
-  };
-  runTo(3975);
-  TEST_ASSERT_EQUAL_PTR(&f.scenes[0], engine.scene());
-  runTo(4000);
-  TEST_ASSERT_EQUAL_PTR(&f.scenes[1], engine.scene());
-  runTo(8000);
-  TEST_ASSERT_EQUAL_PTR(&f.scenes[2], engine.scene());
-  runTo(12000);
-  TEST_ASSERT_EQUAL_PTR(&f.scenes[0], engine.scene());
-}
-
-static void test_scene_can_opt_out_of_both_rules() {
-  Fixture f;
-  f.scenes[0].changesOnBeats = false;
-  f.scenes[0].followsTempo = false;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  f.scenes[0].fadeMs = 0;
+  f.scenes[0].movements[0].followsTempo = false;
+  TestEngine engine(f);
+  TestEngine reference(f);
   SimulatedFeatures source;
   source.setBpm(200.0F);
   engine.selectScene(0);
-  for (uint32_t now = 0; now < 30000; now += 25) engine.update(now, source.update(now));
-  TEST_ASSERT_EQUAL_PTR(&f.scenes[0], engine.scene());
-  TEST_ASSERT_EQUAL_FLOAT(1.0F, engine.speed());
-}
-
-static void test_music_skips_invalid_scenes() {
-  Fixture f;
-  f.scenes[1].assignments[0].fixture = 7;
-  Engine engine(f.patch, f.scenes, 3, f.config);
-  SimulatedFeatures source;
-  engine.selectScene(0);
-  for (uint32_t now = 0; now <= 4000; now += 25) engine.update(now, source.update(now));
-  TEST_ASSERT_EQUAL_PTR(&f.scenes[2], engine.scene());
+  reference.selectScene(0);
+  for (uint32_t now = 0; now < 10000; now += 25) {
+    engine.update(now, source.update(now));
+    reference.update(now);  // without music
+    TEST_ASSERT_EQUAL_INT(pan(reference), pan(engine));
+  }
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 1.667F, engine.speed());
 }
 
 static void test_base_speed_and_tempo_are_combined() {
   Fixture f;
-  f.scenes[0].changesOnBeats = false;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   SimulatedFeatures source;
   source.setBpm(180.0F);
   engine.selectScene(0);
@@ -160,9 +193,8 @@ static void test_base_speed_and_tempo_are_combined() {
 
 static void test_movement_continues_across_the_time_overflow() {
   Fixture f;
-  f.scenes[0].changesOnBeats = false;
-  Engine wrapping(f.patch, f.scenes, 3, f.config);
-  Engine reference(f.patch, f.scenes, 3, f.config);
+  TestEngine wrapping(f);
+  TestEngine reference(f);
   wrapping.selectScene(0);
   reference.selectScene(0);
   for (uint32_t i = 0; i < 400; ++i) {
@@ -175,7 +207,7 @@ static void test_movement_continues_across_the_time_overflow() {
 
 static void test_movement_does_not_jump_while_music_and_speed_change() {
   Fixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   SimulatedFeatures source;
   engine.selectScene(0);
   engine.update(0, source.update(0));
@@ -194,7 +226,7 @@ static void test_movement_does_not_jump_while_music_and_speed_change() {
 static void test_master_scales_the_brightness_only() {
   Fixture f;
   f.scenes[0].fadeMs = 0;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(0);
   engine.update(0, AudioFeatures());
   const int position = pan(engine);
@@ -222,16 +254,16 @@ static void test_blackout_is_immediate_and_keeps_moving() {
   rgb.footprint = 1;
   rgb.mappingCount = 1;
   rgb.mappings[0] = {Capability::Red, 0};
-  f.patch.add(wheel, *DmxAddress::fromNumber(1));
-  f.patch.add(rgb, *DmxAddress::fromNumber(3));
+  f.addFixture(wheel, 1);
+  f.addFixture(rgb, 3);
   Scene& scene = f.scenes[0];
   scene.fadeMs = 0;
-  scene.assignmentCount = 3;
-  scene.assignments[1].fixture = 1;
-  scene.assignments[1].base.set(Capability::Gobo, 40);
-  scene.assignments[2].fixture = 2;
-  scene.assignments[2].base.set(Capability::Dimmer, kFullValue).set(Capability::Red, kFullValue);
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  scene.targetCount = 3;
+  scene.targets[1].id = 2;
+  scene.targets[1].base.set(Capability::Gobo, 40);
+  scene.targets[2].id = 3;
+  scene.targets[2].base.set(Capability::Dimmer, kFullValue).set(Capability::Red, kFullValue);
+  TestEngine engine(f);
   engine.selectScene(0);
   engine.update(0, AudioFeatures());
   TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(0));
@@ -257,58 +289,54 @@ static void test_blackout_is_immediate_and_keeps_moving() {
   TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(0));
 }
 
-// While someone edits the scenes, the engine must neither read them nor stop.
-static void test_scene_change_waits_until_scenes_are_available() {
-  Fixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
-  SimulatedFeatures source;
-  engine.selectScene(0);
-  uint32_t now = 0;
-  for (; now <= 4500; now += 25) engine.update(now, source.update(now), false);
-  TEST_ASSERT_EQUAL_size_t(0, engine.sceneIndex());
-  engine.update(now, source.update(now), true);
-  TEST_ASSERT_EQUAL_size_t(1, engine.sceneIndex());
+static void removeScene(Show& show, size_t index) {
+  for (size_t i = index; i + 1 < show.sceneCount; ++i) {
+    show.scenes[i] = show.scenes[i + 1];
+    show.sceneInfo[i] = show.sceneInfo[i + 1];
+  }
+  --show.sceneCount;
 }
 
 static void test_removed_scenes() {
   Fixture f;
-  f.config.beatScene.enabled = false;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(2);
-  engine.update(0, AudioFeatures());
-  engine.update(1000, AudioFeatures());
+  engine.update(0);
+  engine.update(1000);
   TEST_ASSERT_EQUAL_HEX8(0xC0, dimmer(engine));
 
   // Another scene was removed: the active one continues with a new index.
-  engine.setScenes(f.scenes + 1, 2, 1);
-  engine.update(1025, AudioFeatures());
-  TEST_ASSERT_EQUAL_size_t(1, engine.sceneIndex());
+  removeScene(*f.show, 0);
+  engine.showChanged();
+  engine.update(1025);
   TEST_ASSERT_EQUAL_HEX8(0xC0, dimmer(engine));
   TEST_ASSERT_FALSE(engine.isFading());
 
   // The active scene was removed: fade out without a jump.
-  engine.setScenes(f.scenes, 0, Engine::kNoScene);
-  engine.update(1050, AudioFeatures());
-  TEST_ASSERT_EQUAL_size_t(Engine::kNoScene, engine.sceneIndex());
-  TEST_ASSERT_UINT8_WITHIN(4, 0xC0, dimmer(engine));
-  engine.update(5000, AudioFeatures());
+  removeScene(*f.show, 1);
+  const int position = pan(engine);
+  engine.showChanged();
+  engine.update(1050);
+  TEST_ASSERT_UINT8_WITHIN(5, 0xC0, dimmer(engine));
+  TEST_ASSERT_INT_WITHIN(500, position, pan(engine));
+  engine.update(5000);
   TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
+  TEST_ASSERT_EQUAL_HEX16(kCenterValue, pan(engine));
 }
 
 static void test_edited_scene_does_not_jump() {
   Fixture f;
-  f.scenes[0].changesOnBeats = false;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(0);
   uint32_t now = 0;
   for (; now <= 3000; now += 25) engine.update(now, AudioFeatures());
   const int before = pan(engine);
-  f.scenes[0].assignments[0].base.set(Capability::Dimmer, 0xF000);
-  engine.refreshScene();
+  f.scenes[0].targets[0].base.set(Capability::Dimmer, 0xF000);
+  engine.edited(0);
   engine.update(now, AudioFeatures());
   TEST_ASSERT_INT_WITHIN(300, before, pan(engine));
   TEST_ASSERT_UINT8_WITHIN(16, 0x40, dimmer(engine));
-  Engine reference(f.patch, f.scenes, 3, f.config);
+  TestEngine reference(f);
   reference.selectScene(0);
   for (uint32_t t = 0; t <= 4000; t += 25) reference.update(t, AudioFeatures());
   for (now += 25; now <= 4000; now += 25) engine.update(now, AudioFeatures());
@@ -319,30 +347,29 @@ static void test_edited_scene_does_not_jump() {
 static void test_moved_fixture_leaves_no_values_behind() {
   Fixture f;
   f.scenes[0].fadeMs = 0;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(0);
   engine.update(0, AudioFeatures());
   TEST_ASSERT_EQUAL_HEX8(0x40, dimmer(engine));
-  f.patch.set(0, kMovingHead, *DmxAddress::fromNumber(1));
+  f.show->patch.set(0, kMovingHead, *DmxAddress::fromNumber(1));
+  engine.showChanged();
   engine.update(25, AudioFeatures());
   TEST_ASSERT_EQUAL_UINT8(0, dimmer(engine));
-  TEST_ASSERT_EQUAL_HEX8(0x40, engine.universe().get(0));
+  TEST_ASSERT_EQUAL_HEX8(0x40, engine.universe().get(2));
 }
 
 static void test_config_can_change() {
   Fixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   SimulatedFeatures source;
-  engine.selectScene(0);
-  f.config.beatScene.enabled = false;
-  engine.setConfig(f.config);
+  source.setBpm(180.0F);
   uint32_t now = 0;
   for (; now < 10000; now += 25) engine.update(now, source.update(now));
-  TEST_ASSERT_EQUAL_size_t(0, engine.sceneIndex());
-  f.config.beatScene.enabled = true;
-  engine.setConfig(f.config);
-  for (; now < 11000; now += 25) engine.update(now, source.update(now));
-  TEST_ASSERT_EQUAL_size_t(1, engine.sceneIndex());
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 1.5F, engine.speed());
+  f.config.tempoSpeed.enabled = false;
+  engine.engine->setConfig(f.config);
+  for (; now < 20000; now += 25) engine.update(now, source.update(now));
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 1.0F, engine.speed());
 }
 
 // One fixture that shows a gradient from black to red and back.
@@ -351,29 +378,29 @@ struct BeatFixture : Fixture {
   uint32_t now = 0;
 
   BeatFixture() {
-    config.beatScene.enabled = false;
-    for (Scene& scene : scenes) {
+    for (size_t i = 0; i < 3; ++i) {
+      Scene& scene = scenes[i];
       scene.fadeMs = 0;
       scene.gradientCount = 1;
       scene.gradients[0].colorCount = 2;
       scene.gradients[0].colors[1].red = kFullValue;
       scene.gradients[0].beatsPerColor = 1;
-      scene.assignments[0].gradient = 0;
+      scene.targets[0].gradient = 0;
       scene.movements[0].beatsPerCycle = 4;
     }
   }
-  void run(Engine& engine, uint32_t durationMs) {
+  void run(TestEngine& engine, uint32_t durationMs) {
     for (const uint32_t end = now + durationMs; now != end; now += 5) {
       engine.update(now, source.update(now));
     }
   }
 };
 
-static int red(const Engine& engine) { return engine.states()[0].get(Capability::Red); }
+static int red(const TestEngine& engine) { return engine.states()[0].get(Capability::Red); }
 
 static void test_colors_are_reached_on_the_beat_at_any_tempo() {
   BeatFixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(0);
   for (const float bpm : {120.0F, 75.0F, 180.0F, 240.0F}) {
     f.source.setBpm(bpm);
@@ -398,7 +425,7 @@ static void test_movement_takes_the_chosen_number_of_beats() {
   for (const float bpm : {60.0F, 120.0F, 240.0F}) {
     BeatFixture f;
     f.source.setBpm(bpm);
-    Engine engine(f.patch, f.scenes, 3, f.config);
+    TestEngine engine(f);
     engine.setBaseSpeed(3.0F);  // does not matter with a clear tempo
     engine.selectScene(0);
     const auto roundMs = static_cast<uint32_t>(4.0F * 60000.0F / bpm);
@@ -412,7 +439,7 @@ static void test_movement_takes_the_chosen_number_of_beats() {
 static void test_effects_on_beats_continue_in_silence() {
   BeatFixture f;
   f.source.setSilence(true);
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.setBaseSpeed(2.0F);  // 2 * 120 BPM: a round takes one second
   engine.selectScene(0);
   f.run(engine, 505);
@@ -421,7 +448,7 @@ static void test_effects_on_beats_continue_in_silence() {
 
 static void test_effects_on_beats_do_not_jump() {
   BeatFixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(0);
   f.run(engine, 5);
   int lastPan = pan(engine);
@@ -442,7 +469,7 @@ static void test_flash_limit_applies_to_beats() {
   BeatFixture f;
   f.config.maxFlashHz = 0.5F;  // one color change per second
   f.source.setBpm(240.0F);
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(0);
   int changes = 0;
   bool wasRed = false;
@@ -458,7 +485,7 @@ static void test_flash_limit_applies_to_beats() {
 static void test_fade_in_beats_ends_on_a_beat() {
   BeatFixture f;
   f.scenes[1].fadeBeats = 2;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.selectScene(0);
   for (const uint32_t offset : {100U, 400U}) {  // 0.2 and 0.8 beats
     engine.selectScene(0);
@@ -475,7 +502,7 @@ static void test_fade_in_beats_ends_without_music() {
   BeatFixture f;
   f.scenes[0].fadeBeats = 2;
   f.source.setSilence(true);
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   engine.setBaseSpeed(0.0F);
   engine.selectScene(0);
   f.run(engine, 900);
@@ -486,32 +513,545 @@ static void test_fade_in_beats_ends_without_music() {
 
 static void test_update_does_not_allocate() {
   BeatFixture f;
-  Engine engine(f.patch, f.scenes, 3, f.config);
+  TestEngine engine(f);
   SimulatedFeatures source;
   engine.selectScene(0);
   ::operator delete(::operator new(1));
   TEST_ASSERT_GREATER_THAN_INT(0, allocations);  // the counter works
   const int before = allocations;
   for (uint32_t now = 0; now < 20000; now += 25) engine.update(now, source.update(now));
-  engine.refreshScene();
+  engine.edited(0);
   engine.selectScene(1);
+  engine.update(20000, source.update(20000));
+  engine.clear(ScenePart::Color);
+  engine.update(20025, source.update(20025));
   TEST_ASSERT_EQUAL_INT(before, allocations);
+}
+
+// --- Fades ---
+
+// A scene without effects for all parts.
+static void makeStatic(Scene& scene, uint16_t dimmerValue, uint32_t fadeMs, uint16_t gobo = 0) {
+  scene.targets[0].movement = SceneTarget::kNone;
+  scene.targets[0].base.set(Capability::Dimmer, dimmerValue).set(Capability::Gobo, gobo);
+  scene.fadeMs = fadeMs;
+}
+
+static uint16_t value(const TestEngine& engine, Capability capability, size_t fixture = 0) {
+  return engine.states()[fixture].get(capability);
+}
+
+static void test_scene_without_fade_starts_at_once() {
+  Fixture f;
+  makeStatic(f.scenes[0], 60000, 0);
+  TestEngine engine(f);
+  engine.selectScene(0);
+  TEST_ASSERT_FALSE(engine.isFading());
+  engine.update(0);
+  TEST_ASSERT_EQUAL_UINT16(60000, value(engine, Capability::Dimmer));
+}
+
+static void test_discrete_values_switch_in_the_middle() {
+  Fixture f;
+  makeStatic(f.scenes[0], 0, 0, 10);
+  makeStatic(f.scenes[1], 0, 1000, 200);
+  TestEngine engine(f);
+  engine.selectScene(0);
+  engine.update(0);
+  engine.selectScene(1);
+  engine.update(499);
+  TEST_ASSERT_EQUAL_UINT16(10, value(engine, Capability::Gobo));
+  engine.update(500);
+  TEST_ASSERT_EQUAL_UINT16(200, value(engine, Capability::Gobo));
+}
+
+static void test_fade_covers_the_full_16_bit_range() {
+  Fixture f;
+  makeStatic(f.scenes[0], 65535, 0);
+  makeStatic(f.scenes[1], 0, 1000);
+  TestEngine engine(f);
+  engine.selectScene(0);
+  engine.update(0);
+  engine.selectScene(1);
+  engine.update(250);
+  TEST_ASSERT_UINT16_WITHIN(1, 49151, value(engine, Capability::Dimmer));
+  engine.update(249);  // the time runs almost once around
+  TEST_ASSERT_EQUAL_UINT16(0, value(engine, Capability::Dimmer));
+  TEST_ASSERT_FALSE(engine.isFading());
+}
+
+static void test_very_long_fade_does_not_overflow() {
+  Fixture f;
+  makeStatic(f.scenes[0], 65535, 0xFFFFFFFFU);
+  TestEngine engine(f);
+  engine.update(0);
+  engine.selectScene(0);
+  engine.update(0x80000000U);
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, value(engine, Capability::Dimmer));
+}
+
+// Someone edits the show, and the engine cannot read it at the moment.
+static void test_playing_scene_does_not_depend_on_the_show() {
+  Fixture f;
+  f.scenes[0].fadeMs = 0;
+  TestEngine engine(f);
+  engine.selectScene(0);
+  engine.update(0);
+  f.scenes[0] = Scene();
+  f.show->patch.remove(0);
+  engine.update(2500);
+  TEST_ASSERT_EQUAL_HEX8(0x40, dimmer(engine));
+  TEST_ASSERT_INT_WITHIN(5, 32768, pan(engine));  // a quarter of the circle
+}
+
+constexpr Capability kContinuous[] = {Capability::Dimmer, Capability::Red, Capability::Green,
+                                      Capability::Pan, Capability::Tilt};
+
+// Scenes start and interrupt each other at any time, also in parts. Nothing may
+// jump.
+static void test_scene_changes_never_jump() {
+  BeatFixture f;
+  for (size_t i = 0; i < 3; ++i) {
+    Scene& scene = f.scenes[i];
+    scene.fadeMs = 1000;
+    scene.gradients[0].beatsPerColor = 0;
+    scene.gradients[0].cyclesPerSecond = 0.2F;
+    scene.movements[0].beatsPerCycle = 0;
+    scene.movements[0].cyclesPerSecond = 0.2F * static_cast<float>(i);
+  }
+  f.scenes[1].control(ScenePart::Color, false);
+  f.scenes[2].control(ScenePart::Brightness, false);
+  f.scenes[2].movements[0].center = {50000, 10000};
+  TestEngine engine(f);
+  engine.selectScene(0);
+  engine.update(0);
+  engine.update(3000);
+  FixtureState last = engine.states()[0];
+  uint32_t now = 3000;
+  for (int frame = 1; frame < 4000; ++frame) {
+    if (frame % 33 == 0) {
+      // 33 frames are 825 ms: every fade is interrupted before it ends.
+      const int step = frame / 33 * 7 % 11;
+      if (step < 3) {
+        engine.selectScene(static_cast<size_t>(step));
+      } else if (step < 6) {
+        engine.clear(static_cast<ScenePart>(step - 3));
+      } else if (step < 9) {
+        engine.edited(static_cast<size_t>(step - 6));
+      }
+    }
+    engine.update(now += 25);
+    // Without brightness, the color is black, and it turns white before the
+    // light can be seen.
+    const bool isVisible = last.get(Capability::Dimmer) > 0;
+    for (const Capability c : kContinuous) {
+      if (!isVisible && (c == Capability::Red || c == Capability::Green)) continue;
+      const int change = std::abs(int{value(engine, c)} - int{last.get(c)});
+      TEST_ASSERT_LESS_THAN_INT(4000, change);  // fade 1639 plus fastest effect
+    }
+    last = engine.states()[0];
+  }
+}
+
+// --- Layers ---
+
+static const FixtureProfile kRgb = [] {
+  FixtureProfile profile;
+  profile.footprint = 6;
+  profile.mappingCount = 6;
+  constexpr Capability kChannels[] = {Capability::Dimmer, Capability::Red, Capability::Green,
+                                      Capability::Blue, Capability::Pan, Capability::Gobo};
+  for (uint16_t i = 0; i < 6; ++i) profile.mappings[i] = {kChannels[i], i};
+  return profile;
+}();
+
+// Two pairs of RGB heads and separate scenes for color, brightness and
+// movement, two of each. Each effect is different.
+struct LayerFixture : Fixture {
+  enum : size_t { kRed, kBlue, kPulse, kWave, kCircle, kLine };
+
+  LayerFixture() {
+    show->patch.remove(0);
+    lastFixtureId = 0;
+    show->sceneCount = 6;
+    for (size_t g = 0; g < 2; ++g) {
+      show->groupInfo[g].id = static_cast<uint32_t>(g + 1);
+      for (size_t i = 0; i < 2; ++i) {
+        show->groups[g].add(addFixture(kRgb, static_cast<uint32_t>(1 + 10 * (2 * g + i))));
+      }
+    }
+    show->groupCount = 2;
+    for (size_t i = 0; i < 6; ++i) {
+      Scene& scene = scenes[i];
+      scene = Scene();
+      show->sceneInfo[i] = {static_cast<uint32_t>(i + 1), 1};
+      scene.control(static_cast<ScenePart>(i / 2));
+      scene.fadeMs = 1000;
+      scene.targetCount = 2;
+      const float speed = i % 2 == 0 ? 0.3F : 0.4F;
+      scene.gradientCount = scene.dimmerCount = scene.movementCount = 1;
+      scene.gradients[0].colorCount = 2;
+      scene.gradients[0].cyclesPerSecond = speed;
+      scene.gradients[0].spread = Spread::Row;
+      scene.dimmers[0].cyclesPerSecond = speed;
+      scene.dimmers[0].spread = Spread::Alternate;
+      scene.movements[0].cyclesPerSecond = speed;
+      for (size_t g = 0; g < 2; ++g) {
+        SceneTarget& target = scene.targets[g];
+        target.isGroup = true;
+        target.id = static_cast<uint32_t>(g + 1);
+        target.base.set(Capability::Dimmer, kFullValue);
+        target.gradient = target.dimmer = target.movement = 0;
+      }
+    }
+    scenes[kRed].gradients[0].colors[0].red = kFullValue;
+    scenes[kBlue].gradients[0].colors[0].blue = kFullValue;
+    scenes[kWave].dimmers[0].shape = DimmerShape::Triangle;
+    scenes[kLine].movements[0].shape = MovementShape::Line;
+  }
+};
+
+static void expectSamePart(ScenePart part, const TestEngine& a, const TestEngine& b) {
+  for (size_t i = 0; i < 4; ++i) {
+    for (size_t k = 0; k < kCapabilityCount; ++k) {
+      const auto capability = static_cast<Capability>(k);
+      if (partOf(capability) != part) continue;
+      TEST_ASSERT_EQUAL_UINT16(value(a, capability, i), value(b, capability, i));
+    }
+  }
+}
+
+// The reason for all this: another movement, but the light does not notice.
+static void test_swapping_one_part_does_not_affect_the_others() {
+  using F = LayerFixture;
+  for (size_t swapped = 0; swapped < kScenePartCount; ++swapped) {
+    LayerFixture f;
+    TestEngine engine(f);
+    TestEngine reference(f);
+    for (const size_t scene : {F::kRed, F::kPulse, F::kCircle}) {
+      engine.selectScene(scene);
+      reference.selectScene(scene);
+    }
+    for (uint32_t now = 0; now <= 8000; now += 25) {
+      if (now == 2000) engine.selectScene(swapped * 2 + 1);
+      if (now == 2500) engine.selectScene(swapped * 2);  // during the fade
+      if (now == 2700) engine.selectScene(swapped * 2 + 1);
+      if (now == 5000 && swapped == 2) engine.clear(ScenePart::Movement);
+      engine.update(now);
+      reference.update(now);
+      for (size_t part = 0; part < kScenePartCount; ++part) {
+        if (part != swapped) expectSamePart(static_cast<ScenePart>(part), reference, engine);
+      }
+    }
+    TEST_ASSERT_FALSE(engine.universe().get(0) == reference.universe().get(0) &&
+                      engine.universe().get(1) == reference.universe().get(1) &&
+                      engine.universe().get(3) == reference.universe().get(3) &&
+                      engine.universe().get(4) == reference.universe().get(4));
+  }
+}
+
+static void test_groups_can_show_different_scenes() {
+  using F = LayerFixture;
+  LayerFixture f;
+  TestEngine engine(f);
+  engine.selectScene(F::kRed);
+  startScene(engine.layers, *f.show, F::kBlue, 1);
+  engine.engine->sync(*f.show, engine.layers, false);
+  uint32_t now = 0;
+  int blueInFirst = 0;
+  int redInSecond = 0;
+  int light[2] = {};
+  for (; now < 6000; now += 25) {
+    engine.update(now);
+    if (now < 1000) continue;
+    blueInFirst += value(engine, Capability::Blue, 0) + value(engine, Capability::Blue, 1);
+    redInSecond += value(engine, Capability::Red, 2) + value(engine, Capability::Red, 3);
+    light[0] += value(engine, Capability::Red, 0) >> 8;
+    light[1] += value(engine, Capability::Blue, 2) >> 8;
+  }
+  TEST_ASSERT_EQUAL_INT(0, blueInFirst);
+  TEST_ASSERT_EQUAL_INT(0, redInSecond);
+  TEST_ASSERT_GREATER_THAN_INT(1000, light[0]);
+  TEST_ASSERT_GREATER_THAN_INT(1000, light[1]);
+
+  // A group that joins later is in sync with the one that is running.
+  startScene(engine.layers, *f.show, F::kRed, 1);
+  engine.engine->sync(*f.show, engine.layers, false);
+  TestEngine reference(f);
+  reference.selectScene(F::kRed);
+  for (uint32_t time = 0; time < now; time += 25) reference.update(time);
+  for (const uint32_t end = now + 2000; now < end; now += 25) {
+    engine.update(now);
+    reference.update(now);
+  }
+  expectSamePart(ScenePart::Color, reference, engine);
+}
+
+static void runTo(TestEngine& engine, uint32_t& now, uint32_t end) {
+  while (now < end) engine.update(now += 25);
+}
+
+static void test_missing_parts_have_defaults() {
+  using F = LayerFixture;
+  LayerFixture f;
+  f.scenes[F::kPulse].targets[0].dimmer = f.scenes[F::kPulse].targets[1].dimmer = -1;
+  TestEngine engine(f);
+  uint32_t now = 0;
+  // Only a brightness: white and centered.
+  engine.selectScene(F::kPulse);
+  engine.update(0);
+  TEST_ASSERT_EQUAL_UINT16(0, value(engine, Capability::Dimmer));
+  runTo(engine, now, 2000);
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, value(engine, Capability::Dimmer));
+  for (const Capability c : {Capability::Red, Capability::Green, Capability::Blue}) {
+    TEST_ASSERT_EQUAL_UINT16(kFullValue, value(engine, c));
+  }
+  TEST_ASSERT_EQUAL_UINT16(kCenterValue, value(engine, Capability::Pan));
+
+  // Only a color: fully lit.
+  TestEngine other(f);
+  now = 0;
+  other.selectScene(F::kRed);
+  other.update(0);
+  TEST_ASSERT_EQUAL_UINT16(0, value(other, Capability::Dimmer));
+  runTo(other, now, 500);
+  TEST_ASSERT_EQUAL_UINT16(32767, value(other, Capability::Dimmer));
+  runTo(other, now, 2000);
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, value(other, Capability::Dimmer));
+  TEST_ASSERT_EQUAL_UINT16(0, value(other, Capability::Green));
+  // The color ends: the light fades out and does not turn white.
+  other.clear(ScenePart::Color);
+  runTo(other, now, 2500);
+  TEST_ASSERT_UINT16_WITHIN(2, 32768, value(other, Capability::Dimmer));
+  TEST_ASSERT_EQUAL_UINT16(0, value(other, Capability::Green));
+  runTo(other, now, 4000);
+  TEST_ASSERT_EQUAL_UINT16(0, value(other, Capability::Dimmer));
+}
+
+// "Off" stays off until someone starts a brightness.
+static void test_off_is_dark_even_with_a_color() {
+  using F = LayerFixture;
+  LayerFixture f;
+  f.scenes[F::kPulse].targets[0].dimmer = f.scenes[F::kPulse].targets[1].dimmer = -1;
+  TestEngine engine(f);
+  uint32_t now = 0;
+  engine.selectScene(F::kRed);
+  engine.update(0);
+  runTo(engine, now, 2000);
+  engine.clear(ScenePart::Brightness);
+  runTo(engine, now, 2500);
+  TEST_ASSERT_UINT16_WITHIN(2, 32768, value(engine, Capability::Dimmer));
+  runTo(engine, now, 3000);
+  TEST_ASSERT_EQUAL_UINT16(0, value(engine, Capability::Dimmer));
+  engine.selectScene(F::kBlue);
+  engine.showChanged();
+  for (; now < 6000; now += 25) {
+    engine.update(now);
+    TEST_ASSERT_EQUAL_UINT16(0, value(engine, Capability::Dimmer));
+  }
+  engine.selectScene(F::kPulse);
+  runTo(engine, now, 8000);
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, value(engine, Capability::Dimmer));
+}
+
+static FixtureProfile profileOf(std::initializer_list<Capability> capabilities) {
+  FixtureProfile profile;
+  for (const Capability c : capabilities) {
+    profile.mappings[profile.mappingCount++] = {c, profile.footprint++};
+  }
+  return profile;
+}
+
+// The best that a fixture without a color can do.
+static void test_white_depends_on_the_fixture() {
+  Fixture f;
+  const size_t rgbw = f.addFixture(
+      profileOf({Capability::Red, Capability::Green, Capability::Blue, Capability::White}), 1);
+  const size_t rgba = f.addFixture(
+      profileOf({Capability::Red, Capability::Green, Capability::Blue, Capability::Amber}), 11);
+  const size_t uv = f.addFixture(profileOf({Capability::Uv}), 21);
+  const size_t shutter = f.addFixture(profileOf({Capability::Shutter, Capability::Gobo}), 31);
+  Scene& scene = f.scenes[0];
+  scene.fadeMs = 0;
+  scene.control(ScenePart::Color, false);
+  scene.targetCount = 5;
+  for (size_t i = 1; i < 5; ++i) {
+    scene.targets[i].id = static_cast<uint32_t>(i + 1);
+    scene.targets[i].base.set(Capability::Dimmer, kFullValue);
+  }
+  TestEngine engine(f);
+  const auto at = [&](uint32_t address) { return engine.universe().get(address - 1); };
+  engine.update(0);
+  TEST_ASSERT_EQUAL_UINT8(0, at(31));  // only the shutter can stop the light
+  engine.selectScene(0);
+  engine.update(25);
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, value(engine, Capability::White, rgbw));
+  TEST_ASSERT_EQUAL_UINT16(0, value(engine, Capability::Red, rgbw));
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, value(engine, Capability::Red, rgba));
+  TEST_ASSERT_EQUAL_UINT16(0, value(engine, Capability::Amber, rgba));
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, value(engine, Capability::Uv, uv));
+  TEST_ASSERT_EQUAL_UINT16(1, value(engine, Capability::Shutter, shutter));
+  TEST_ASSERT_EQUAL_UINT8(255, at(4));
+  TEST_ASSERT_EQUAL_UINT8(255, at(11));
+  TEST_ASSERT_EQUAL_UINT8(255, at(21));
+  TEST_ASSERT_EQUAL_UINT8(255, at(31));
+  engine.clear(ScenePart::Brightness);
+  engine.update(50);
+  engine.update(2000);
+  for (const uint32_t address : {1U, 4U, 11U, 21U, 31U}) TEST_ASSERT_EQUAL_UINT8(0, at(address));
+}
+
+// Counts flashes of a fixture whose color and brightness come from two scenes.
+static void test_flash_limit_covers_several_scenes() {
+  using F = LayerFixture;
+  for (const bool beats : {false, true}) {
+    LayerFixture f;
+    f.config.maxFlashHz = 2.0F;
+    for (const size_t i : {F::kRed, F::kBlue}) {
+      f.scenes[i].gradients[0].colors[0] = {kFullValue, 0, 0};
+      f.scenes[i].gradients[0].cyclesPerSecond = 5.0F;
+      f.scenes[i].gradients[0].beatsPerColor = beats ? 1 : 0;
+    }
+    f.scenes[F::kPulse].dimmers[0].shape = DimmerShape::Pulse;
+    f.scenes[F::kPulse].dimmers[0].cyclesPerSecond = 4.3F;
+    f.scenes[F::kPulse].dimmers[0].beatsPerCycle = beats ? 1 : 0;
+    TestEngine engine(f);
+    SimulatedFeatures source;
+    source.setBpm(240.0F);
+    engine.setBaseSpeed(4.0F);
+    engine.selectScene(F::kRed);
+    engine.selectScene(F::kPulse);
+    int flashes = 0;
+    bool wasBright = true;
+    for (uint32_t now = 0; now < 20000; now += 5) {
+      if (now % 5000 == 4000) engine.selectScene(now % 10000 == 4000 ? F::kBlue : F::kRed);
+      engine.update(now, source.update(now));
+      const float light = static_cast<float>(value(engine, Capability::Dimmer)) / 65535.0F *
+                          static_cast<float>(value(engine, Capability::Red)) / 65535.0F;
+      const bool bright = light > 0.5F;
+      if (bright && !wasBright) ++flashes;
+      wasBright = bright;
+    }
+    TEST_ASSERT_GREATER_THAN_INT(3, flashes);
+    TEST_ASSERT_LESS_OR_EQUAL_INT(41, flashes);
+  }
+}
+
+// The rest of the light must not notice when a scene is edited.
+static void test_edits_only_affect_their_own_layers() {
+  using F = LayerFixture;
+  LayerFixture f;
+  TestEngine engine(f);
+  TestEngine reference(f);
+  for (const size_t scene : {F::kRed, F::kPulse, F::kCircle}) {
+    engine.selectScene(scene);
+    reference.selectScene(scene);
+  }
+  for (uint32_t now = 0; now <= 6000; now += 25) {
+    if (now == 2000) {
+      f.scenes[F::kCircle].movements[0].panRadius = 500;
+      engine.edited(F::kCircle);
+    }
+    if (now == 2100) engine.selectScene(F::kLine);
+    if (now == 2500) {  // it is still visible during the fade
+      f.scenes[F::kCircle].movements[0].panRadius = 20000;
+      engine.edited(F::kCircle);
+    }
+    if (now == 2600) {  // the fade continues from the deleted scene
+      removeScene(*f.show, F::kCircle);
+      engine.showChanged();
+    }
+    if (now == 4000) {
+      f.show->groups[0].name.set("Renamed");
+      engine.showChanged();
+      TEST_ASSERT_FALSE(engine.isFading());
+    }
+    const int before = value(engine, Capability::Pan);
+    engine.update(now);
+    reference.update(now);
+    if (now > 0) TEST_ASSERT_INT_WITHIN(1500, before, value(engine, Capability::Pan));
+    expectSamePart(ScenePart::Color, reference, engine);
+    expectSamePart(ScenePart::Brightness, reference, engine);
+  }
+}
+
+// The index of a deleted fixture is used again, even within one frame.
+static void test_new_fixture_does_not_take_over_old_layers() {
+  using F = LayerFixture;
+  LayerFixture f;
+  TestEngine engine(f);
+  engine.selectScene(F::kRed);
+  uint32_t now = 0;
+  engine.update(0);
+  runTo(engine, now, 2000);
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(0));
+  f.show->groups[0].remove(0);
+  f.show->patch.remove(0);
+  TEST_ASSERT_EQUAL_size_t(0, f.addFixture(kRgb, 100));
+  engine.showChanged();
+  engine.update(now += 25);
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(0));
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(99));
+  runTo(engine, now, 4000);
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(99));
+}
+
+// Every scene runs at the same time, and then they all change places. There are
+// not enough players for all fades.
+static void test_all_scenes_can_run_at_the_same_time() {
+  Fixture f;
+  while (f.show->patch.size() > 0) f.show->patch.remove(f.show->patch.size() - 1);
+  f.lastFixtureId = 0;
+  const FixtureProfile dimmerOnly = profileOf({Capability::Dimmer});
+  for (uint32_t i = 0; i < kMaxFixtures; ++i) f.addFixture(dimmerOnly, i + 1);
+  f.show->sceneCount = kMaxScenes;
+  for (size_t i = 0; i < kMaxScenes; ++i) {
+    f.show->sceneInfo[i] = {static_cast<uint32_t>(i + 1), 1};
+    Scene& scene = f.scenes[i];
+    scene = Scene();
+    scene.control(ScenePart::Brightness);
+    scene.fadeMs = 1000;
+    scene.targetCount = 1;
+    scene.targets[0].id = static_cast<uint32_t>(i + 1);
+    scene.targets[0].base.set(Capability::Dimmer, static_cast<uint16_t>((i + 1) << 8));
+  }
+  TestEngine engine(f);
+  uint32_t now = 0;
+  for (size_t i = 0; i < kMaxScenes; ++i) engine.selectScene(i);
+  engine.update(0);
+  runTo(engine, now, 1000);
+  for (size_t i = 0; i < kMaxScenes; ++i) {
+    TEST_ASSERT_EQUAL_UINT8(i + 1, engine.universe().get(i));
+  }
+  // New scenes with new ids take the places of all others at once.
+  for (size_t i = 0; i < kMaxScenes; ++i) {
+    f.show->sceneInfo[i].id += 1000;
+    f.scenes[i].targets[0].base.set(Capability::Dimmer, static_cast<uint16_t>((101 + i) << 8));
+  }
+  cleanLayers(engine.layers, *f.show);
+  for (size_t i = 0; i < kMaxScenes; ++i) startScene(engine.layers, *f.show, i);
+  engine.engine->sync(*f.show, engine.layers, true);
+  runTo(engine, now, 1500);
+  for (size_t i = 0; i < kMaxScenes; ++i) {
+    TEST_ASSERT_UINT8_WITHIN(1, i + 51, engine.universe().get(i));
+  }
+  runTo(engine, now, 2100);
+  for (size_t i = 0; i < kMaxScenes; ++i) {
+    TEST_ASSERT_EQUAL_UINT8(i + 101, engine.universe().get(i));
+  }
 }
 
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_engine_is_dark_without_a_scene);
-  RUN_TEST(test_engine_rejects_unknown_and_invalid_scenes);
+  RUN_TEST(test_engine_ignores_unknown_scenes);
   RUN_TEST(test_engine_fades_to_the_selected_scene);
-  RUN_TEST(test_engine_changes_scenes_on_beats);
-  RUN_TEST(test_scene_can_opt_out_of_both_rules);
-  RUN_TEST(test_music_skips_invalid_scenes);
+  RUN_TEST(test_effects_can_ignore_the_tempo);
   RUN_TEST(test_base_speed_and_tempo_are_combined);
   RUN_TEST(test_movement_continues_across_the_time_overflow);
   RUN_TEST(test_movement_does_not_jump_while_music_and_speed_change);
   RUN_TEST(test_master_scales_the_brightness_only);
   RUN_TEST(test_blackout_is_immediate_and_keeps_moving);
-  RUN_TEST(test_scene_change_waits_until_scenes_are_available);
   RUN_TEST(test_removed_scenes);
   RUN_TEST(test_edited_scene_does_not_jump);
   RUN_TEST(test_moved_fixture_leaves_no_values_behind);
@@ -524,5 +1064,20 @@ int main() {
   RUN_TEST(test_fade_in_beats_ends_on_a_beat);
   RUN_TEST(test_fade_in_beats_ends_without_music);
   RUN_TEST(test_update_does_not_allocate);
+  RUN_TEST(test_scene_without_fade_starts_at_once);
+  RUN_TEST(test_discrete_values_switch_in_the_middle);
+  RUN_TEST(test_fade_covers_the_full_16_bit_range);
+  RUN_TEST(test_very_long_fade_does_not_overflow);
+  RUN_TEST(test_playing_scene_does_not_depend_on_the_show);
+  RUN_TEST(test_scene_changes_never_jump);
+  RUN_TEST(test_swapping_one_part_does_not_affect_the_others);
+  RUN_TEST(test_groups_can_show_different_scenes);
+  RUN_TEST(test_missing_parts_have_defaults);
+  RUN_TEST(test_off_is_dark_even_with_a_color);
+  RUN_TEST(test_white_depends_on_the_fixture);
+  RUN_TEST(test_flash_limit_covers_several_scenes);
+  RUN_TEST(test_edits_only_affect_their_own_layers);
+  RUN_TEST(test_new_fixture_does_not_take_over_old_layers);
+  RUN_TEST(test_all_scenes_can_run_at_the_same_time);
   return UNITY_END();
 }

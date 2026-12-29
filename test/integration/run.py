@@ -224,17 +224,20 @@ class StaticFilesTest(ServerTest):
 class ApiTest(ServerTest):
     def test_changes_the_state(self):
         scenes = self.api("GET", "/api/scenes")
-        self.assertEqual(3, len(scenes))
-        state = self.api("PATCH", "/api/state",
-                         {"scene": scenes[1]["id"], "master": 0.5, "blackout": False})
-        self.assertEqual(scenes[1]["id"], state["scene"])
+        self.assertEqual(9, len(scenes))
+        self.api("PATCH", "/api/state", {"master": 0.5, "blackout": False})
+        state = self.api("POST", "/api/layers", {"scene": 2, "group": 2})
+        self.assertEqual([1, 1, 2, 2], [layer[1] for layer in state["layers"]])
+        self.assertEqual(0.5, state["master"])
+        state = self.api("POST", "/api/layers", {"scene": 1})
+        self.api("POST", "/api/layers", {"scene": 99}, 404)
         self.assertEqual(state, self.api("GET", "/api/state"))
         self.assertTrue(state["savesShow"])
         self.assertEqual("simulated", state["dmx"])
 
     def test_rejects_invalid_requests(self):
         before = self.api("GET", "/api/state")
-        for status, body in ((400, "{"), (400, {"master": 2}), (404, {"scene": 99}),
+        for status, body in ((400, "{"), (400, {"master": 2}), (400, {"scene": 1}),
                              (400, {"other": 1}), (400, "[" * 1000)):
             self.assertIn("code", self.api("PATCH", "/api/state", body, status)["error"])
         self.api("GET", "/api/other", status=404)
@@ -251,7 +254,7 @@ class ApiTest(ServerTest):
         client = connection.sock
         for _ in range(20):
             connection.request("GET", "/api/state")
-            self.assertIn(b"scene", connection.getresponse().read())
+            self.assertIn(b"layers", connection.getresponse().read())
             self.assertIs(client, connection.sock)
 
     def test_pipelined_and_split_requests(self):
@@ -285,7 +288,7 @@ class SecurityTest(ServerTest):
     def test_oversized_and_ambiguous_requests(self):
         head = b"POST /api/state HTTP/1.1\r\nHost: localhost:%d\r\n" % self.port
         for status, data in ((431, head + b"X: " + b"x" * 9000),
-                             (413, head + b"Content-Length: 24577\r\n\r\n" + b"x" * 24577),
+                             (413, head + b"Content-Length: 32769\r\n\r\n" + b"x" * 32769),
                              (400, head + b"Content-Length: 1\r\nContent-Length: 2\r\n\r\nx"),
                              (501, head + b"Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n"),
                              (400, b"\x16\x03\x01\x02\x00\x01\r\n\r\n")):
@@ -331,9 +334,10 @@ class EventsTest(ServerTest):
         self.assertEqual("state", first.read()[0])
         self.assertEqual("text/event-stream", first.response.getheader("Content-Type"))
         for scene in (2, 3, 1):
-            self.api("PATCH", "/api/state", {"scene": scene, "master": scene / 4})
+            self.api("PATCH", "/api/state", {"master": scene / 4})
+            self.api("POST", "/api/layers", {"scene": scene})
             for events in (first, second):
-                state = events.wait_for("state", lambda data: data["scene"] == scene)
+                state = events.wait_for("state", lambda data: data["layers"][0][1] == scene)
                 self.assertEqual(scene / 4, state["master"])
 
     def test_frames_show_blackout(self):
@@ -422,28 +426,37 @@ class StorageTest(unittest.TestCase):
         fixture = self.api("GET", "/api/fixtures/1")
         fixture.update(name="Neu", address=200)
         fixture = self.api("POST", "/api/fixtures", fixture)
-        scene = self.api("GET", "/api/scenes/2")
-        scene["fixtures"].append(dict(scene["fixtures"][0], id=fixture["id"]))
+        scene = self.api("GET", "/api/scenes/8")
+        scene["parts"] = ["color", "brightness", "movement"]
+        scene["targets"].append(
+            {"fixture": fixture["id"], **{k: v for k, v in scene["targets"][0].items() if k != "group"}})
         scene["movements"][0].update(shape="points", points=[[0, 0.25], [1, 0.75]], hold=0.5)
         scene["dimmers"].append({
             "shape": "chase", "low": 0, "high": 1, "hold": 0.5, "fade": 0.25, "pattern": "bounce",
-            "width": 1, "cyclesPerSecond": 0.5, "beatsPerCycle": 1})
-        scene["fixtures"][0].update(dimmer=0, dimmerOffset=0.5)
-        scene = self.api("PUT", "/api/scenes/2", scene)
+            "width": 1, "cyclesPerSecond": 0.5, "beatsPerCycle": 1,
+            "followsTempo": False, "spread": "random"})
+        scene["targets"][0].update(dimmer=0, dimmerOffset=0.5)
+        scene = self.api("PUT", "/api/scenes/8", scene)
         self.api("DELETE", "/api/scenes/1")
+        group = self.api("POST", "/api/groups", {"name": "Köpfe", "fixtures": [fixture["id"], 3]})
         settings = self.api("GET", "/api/settings")
-        settings["beatScene"]["beats"] = 5
+        settings["tempoSpeed"]["smoothingMs"] = 500
         settings = self.api("PUT", "/api/settings", settings)
-        self.api("PATCH", "/api/state", {"scene": 2, "master": 0.25, "blackout": True})
+        self.api("PATCH", "/api/state", {"master": 0.25, "blackout": True})
+        self.api("POST", "/api/layers", {"scene": 8, "group": 2})
+        self.api("POST", "/api/layers", {"clear": "brightness", "group": 1})
+        layers = self.api("GET", "/api/state")["layers"]
+        self.assertEqual([[1, None, 0, None], [3, 8, 8, 8]], [layers[0], layers[2]])
         self.assertEqual(0, self.stop())
 
         self.start()
         self.assertEqual(fixture, self.api("GET", f"/api/fixtures/{fixture['id']}"))
-        self.assertEqual(scene, self.api("GET", "/api/scenes/2"))
-        self.assertEqual([2, 3], [entry["id"] for entry in self.api("GET", "/api/scenes")])
+        self.assertEqual(scene, self.api("GET", "/api/scenes/8"))
+        self.assertEqual(group, self.api("GET", "/api/groups")[2])
+        self.assertEqual(list(range(2, 10)), [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual(settings, self.api("GET", "/api/settings"))
         state = self.api("GET", "/api/state")
-        self.assertEqual((2, 0.25, True), (state["scene"], state["master"], state["blackout"]))
+        self.assertEqual((layers, 0.25, True), (state["layers"], state["master"], state["blackout"]))
 
     def test_saved_data_survives_a_crash(self):
         """Kills the program while it writes. Answered changes must never be lost."""
@@ -466,7 +479,7 @@ class StorageTest(unittest.TestCase):
             loaded = self.api("GET", "/api/scenes/1")
             self.assertIn(loaded["revision"], (confirmed, confirmed + 1))
             self.assertEqual([], list(self.data.glob("*.broken")))
-            self.assertEqual(3, len(self.api("GET", "/api/scenes")))
+            self.assertEqual(9, len(self.api("GET", "/api/scenes")))
 
     def test_damaged_files_are_kept(self):
         self.start()
@@ -474,22 +487,29 @@ class StorageTest(unittest.TestCase):
         (self.data / "scene-2.json").write_text('{"name":')
         (self.data / "scene-x.json").write_text("not ours")
         self.start()
-        self.assertEqual([1, 3], [entry["id"] for entry in self.api("GET", "/api/scenes")])
+        self.assertEqual([1, *range(3, 10)],
+                         [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual('{"name":', (self.data / "scene-2.json.broken").read_text())
         self.assertEqual("not ours", (self.data / "scene-x.json").read_text())
 
-    def test_newer_data_is_not_touched(self):
+    def test_data_of_other_versions_is_not_touched(self):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        (self.data / "format.json").write_text('{"format":4}')
+        for version, name in ((3, "older"), (5, "newer")):
+            with self.subTest(name):
+                self.check_is_not_touched(version, name)
+
+    def check_is_not_touched(self, version, name):
+        (self.data / "format.json").write_text(json.dumps({"format": version}))
         before = {path.name: path.read_bytes() for path in self.data.iterdir()}
         self.start()
         state = self.api("GET", "/api/state")
-        self.assertEqual(("newer", False), (state["storage"], state["savesShow"]))
+        self.assertEqual((name, False), (state["storage"], state["savesShow"]))
         self.api("PATCH", "/api/state", {"master": 0.5})
         self.api("DELETE", "/api/scenes/2")
-        self.assertEqual([1, 3], [entry["id"] for entry in self.api("GET", "/api/scenes")])
+        self.assertEqual([1, *range(3, 10)],
+                         [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual(0, self.stop())
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.data.iterdir()})
 
@@ -507,7 +527,7 @@ class StorageTest(unittest.TestCase):
         try:
             with self.assertRaisesRegex(AssertionError, "storage_failed"):
                 self.api("POST", "/api/scenes/1/duplicate", {})
-            self.assertEqual(3, len(self.api("GET", "/api/scenes")))
+            self.assertEqual(9, len(self.api("GET", "/api/scenes")))
         finally:
             self.data.chmod(0o755)
 

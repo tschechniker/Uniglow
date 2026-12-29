@@ -39,10 +39,12 @@ int serve(const uniglow::Options& options) {
   if (!storage.open(data, problem)) return fail(problem);
   const auto controller = std::make_unique<uniglow::Controller>();
   if (!controller->open(storage)) {
-    const bool isNewer = controller->storageState() == uniglow::StorageState::Newer;
+    const uniglow::StorageState state = controller->storageState();
+    const char* const reason = state == uniglow::StorageState::Older   ? "an older version has written"
+                               : state == uniglow::StorageState::Newer ? "a newer version has written"
+                                                                       : "cannot load the show from";
     std::fprintf(stderr, "uniglow: %s %s, using the sample show and saving nothing\n",
-                 isNewer ? "a newer version has written" : "cannot load the show from",
-                 data.c_str());
+                 reason, data.c_str());
   }
 
   const uniglow::SteadyClock clock;

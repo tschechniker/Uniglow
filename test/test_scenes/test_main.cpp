@@ -2,23 +2,91 @@
 #include <unity.h>
 
 #include <cmath>
-#include <cstdlib>
 #include <limits>
+#include <memory>
 #include <string>
+#include <utility>
 
+#include "uniglow/player.h"
 #include "uniglow/scenes.h"
 
 using namespace uniglow;
 
-void setUp() {}
+constexpr float kFlashHz = 3.0F;
+constexpr size_t kFixtures = 4;
+
+// Four moving heads with the ids 1 to 4.
+static std::unique_ptr<Show> show;
+
+static FixtureProfile makeHead() {
+  FixtureProfile profile;
+  profile.footprint = 6;
+  profile.mappingCount = 6;
+  constexpr Capability kChannels[] = {Capability::Dimmer, Capability::Red, Capability::Green,
+                                      Capability::Blue, Capability::Pan, Capability::Tilt};
+  for (uint16_t i = 0; i < 6; ++i) profile.mappings[i] = {kChannels[i], i};
+  return profile;
+}
+
+static void addFixture(const FixtureProfile& profile) {
+  const size_t index = show->patch.size();
+  const auto address = static_cast<uint32_t>(1 + index * 8);
+  show->patch.add(profile, *DmxAddress::fromNumber(address));
+  show->fixtures[index].id = static_cast<uint32_t>(index + 1);
+}
+
+static uint32_t addGroup(std::initializer_list<size_t> fixtures) {
+  const size_t index = show->groupCount++;
+  show->groupInfo[index].id = static_cast<uint32_t>(index + 101);
+  for (const size_t fixture : fixtures) TEST_ASSERT_TRUE(show->groups[index].add(fixture));
+  return show->groupInfo[index].id;
+}
+
+void setUp() {
+  show = std::make_unique<Show>();
+  for (size_t i = 0; i < kFixtures; ++i) addFixture(makeHead());
+}
 void tearDown() {}
 
-constexpr float kFlashHz = 3.0F;
+static Scene& controlAll(Scene& scene) {
+  scene.parts.fill(true);
+  return scene;
+}
 
-static Scene staticScene(uint16_t dimmer, uint16_t gobo = 0) {
+// Runs one scene and shows all of its parts.
+struct Player : ScenePlayer {
+  void start(const Scene& scene, const BeatTime& time = {}) {
+    SceneUses resolved;
+    resolved.resolve(*show, scene);
+    ScenePlayer::start({1, 1}, scene, resolved, time);
+  }
+  void advance(uint32_t elapsedMs, float speed, float maxFlashHz, const BeatTime& time = {}) {
+    ScenePlayer::advance(elapsedMs, {speed, 1.0F}, maxFlashHz, time);
+  }
+  // As the engine does for color and brightness that are visible together.
+  void share() {
+    clearShares();
+    for (size_t i = 0; i < kMaxFixtures; ++i) {
+      if (!changesColor(i) || !changesBrightness(i)) continue;
+      shareGradient(i);
+      shareDimmer(i);
+    }
+  }
+  FixtureState state(size_t fixture = 0) const {
+    FixtureState result;
+    for (size_t i = 0; i < kScenePartCount; ++i) {
+      render(fixture, static_cast<ScenePart>(i), result);
+    }
+    return result;
+  }
+};
+
+static Scene staticScene(uint16_t dimmer) {
   Scene scene;
-  scene.assignmentCount = 1;
-  scene.assignments[0].base.set(Capability::Dimmer, dimmer).set(Capability::Gobo, gobo);
+  controlAll(scene);
+  scene.targetCount = 1;
+  scene.targets[0].id = 1;
+  scene.targets[0].base.set(Capability::Dimmer, dimmer);
   return scene;
 }
 
@@ -26,192 +94,88 @@ static Scene movingScene(float cyclesPerSecond) {
   Scene scene = staticScene(kFullValue);
   scene.movementCount = 1;
   scene.movements[0].cyclesPerSecond = cyclesPerSecond;
-  scene.assignments[0].movement = 0;
+  scene.targets[0].movement = 0;
   scene.gradientCount = 1;
   scene.gradients[0].colors = {Rgb{65535, 0, 0}, Rgb{0, 65535, 0}};
   scene.gradients[0].colorCount = 2;
   scene.gradients[0].cyclesPerSecond = cyclesPerSecond;
-  scene.assignments[0].gradient = 0;
+  scene.targets[0].gradient = 0;
   return scene;
-}
-
-static void startWithFade(SceneMixer& mixer, Scene scene, uint32_t fadeMs) {
-  scene.fadeMs = fadeMs;
-  mixer.start(scene);
-}
-
-static uint16_t value(const SceneMixer& mixer, Capability capability) {
-  return mixer.states()[0].get(capability);
 }
 
 static void test_scene_validation() {
   const Scene valid = movingScene(1.0F);
-  TEST_ASSERT_TRUE(valid.isValid(1));
-  TEST_ASSERT_TRUE(Scene().isValid(0));
-  TEST_ASSERT_FALSE(valid.isValid(0));  // unknown fixture
+  TEST_ASSERT_TRUE(valid.isValid());
+  TEST_ASSERT_FALSE(Scene().isValid());  // controls nothing
 
   Scene scene = valid;
-  scene.assignments[0].gradient = 1;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  scene.targetCount = 0;
+  TEST_ASSERT_TRUE(scene.isValid());
+  scene.targets[0].id = 0;
+  scene.targetCount = 1;
+  TEST_ASSERT_FALSE(scene.isValid());
   scene = valid;
-  scene.assignments[0].movement = -2;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  scene.targets[0].gradient = 1;
+  TEST_ASSERT_FALSE(scene.isValid());
+  scene = valid;
+  scene.targets[0].movement = -2;
+  TEST_ASSERT_FALSE(scene.isValid());
   scene = valid;
   scene.gradients[0].colorCount = 0;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  TEST_ASSERT_FALSE(scene.isValid());
   scene = valid;
   scene.movements[0].cyclesPerSecond = NAN;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  TEST_ASSERT_FALSE(scene.isValid());
   scene = valid;
-  scene.assignmentCount = 2;  // the same fixture twice
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  scene.targetCount = 2;
+  scene.targets[1].id = 1;  // the same fixture twice
+  TEST_ASSERT_FALSE(scene.isValid());
+  scene.targets[1].isGroup = true;  // a group may have the same id
+  TEST_ASSERT_TRUE(scene.isValid());
   scene = valid;
-  scene.assignmentCount = kMaxFixtures + 1;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  scene.targetCount = kMaxSceneTargets + 1;
+  TEST_ASSERT_FALSE(scene.isValid());
   scene = valid;
   scene.gradientCount = kMaxSceneEffects + 1;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  TEST_ASSERT_FALSE(scene.isValid());
   scene = valid;
   scene.movementCount = kMaxSceneEffects + 1;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  TEST_ASSERT_FALSE(scene.isValid());
 }
 
 static void test_player_combines_base_values_and_effects() {
   const Scene scene = movingScene(1.0F);
-  ScenePlayer player;
-  FixtureStates states;
-  player.render(states);  // nothing started yet
-  TEST_ASSERT_EQUAL_UINT16(0, states[0].get(Capability::Dimmer));
-
+  Player player;
   player.start(scene);
   player.advance(500, 1.0F, kFlashHz);
-  player.render(states);
-  TEST_ASSERT_EQUAL_UINT16(kFullValue, states[0].get(Capability::Dimmer));
-  TEST_ASSERT_EQUAL_UINT16(0, states[0].get(Capability::Red));
-  TEST_ASSERT_EQUAL_UINT16(65535, states[0].get(Capability::Green));
-  TEST_ASSERT_UINT16_WITHIN(1, 32768 - 8192, states[0].get(Capability::Pan));
-  TEST_ASSERT_EQUAL_UINT16(0, states[1].get(Capability::Dimmer));  // not assigned
+  TEST_ASSERT_EQUAL_UINT16(kFullValue, player.state(0).get(Capability::Dimmer));
+  TEST_ASSERT_EQUAL_UINT16(0, player.state(0).get(Capability::Red));
+  TEST_ASSERT_EQUAL_UINT16(65535, player.state(0).get(Capability::Green));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768 - 8192, player.state(0).get(Capability::Pan));
+  TEST_ASSERT_EQUAL_UINT16(0, player.state(1).get(Capability::Dimmer));  // not assigned
 }
 
 static void test_player_applies_speed_and_offsets() {
   Scene scene = movingScene(1.0F);
-  scene.assignmentCount = 2;
-  scene.assignments[1] = scene.assignments[0];
-  scene.assignments[1].fixture = 1;
-  scene.assignments[1].gradientOffset = 0x80000000U;
-  scene.assignments[1].movementOffset = 0x80000000U;
-  ScenePlayer player;
-  FixtureStates states;
+  scene.targetCount = 2;
+  scene.targets[1] = scene.targets[0];
+  scene.targets[1].id = 2;
+  scene.targets[1].gradientOffset = 0x80000000U;
+  scene.targets[1].movementOffset = 0x80000000U;
+  Player player;
   player.start(scene);
   player.advance(250, 2.0F, kFlashHz);  // half a cycle
-  player.render(states);
-  TEST_ASSERT_EQUAL_UINT16(65535, states[0].get(Capability::Green));
-  TEST_ASSERT_EQUAL_UINT16(65535, states[1].get(Capability::Red));
-  TEST_ASSERT_UINT16_WITHIN(1, 32768 + 8192, states[1].get(Capability::Pan));
+  TEST_ASSERT_EQUAL_UINT16(65535, player.state(0).get(Capability::Green));
+  TEST_ASSERT_EQUAL_UINT16(65535, player.state(1).get(Capability::Red));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768 + 8192, player.state(1).get(Capability::Pan));
 }
 
 static void test_player_limits_flashes() {
   const Scene scene = movingScene(1.0F);
-  ScenePlayer player;
-  FixtureStates states;
+  Player player;
   player.start(scene);
   player.advance(500, 100.0F, 1.0F);  // limited to 1 Hz: half a cycle
-  player.render(states);
-  TEST_ASSERT_EQUAL_UINT16(65535, states[0].get(Capability::Green));
-}
-
-static void test_first_scene_fades_in_from_dark() {
-  const Scene scene = staticScene(60000);
-  SceneMixer mixer;
-  startWithFade(mixer, scene, 1000);
-  TEST_ASSERT_TRUE(mixer.isFading());
-  TEST_ASSERT_EQUAL_UINT16(0, value(mixer, Capability::Dimmer));
-  mixer.advance(500, 1.0F, kFlashHz);
-  TEST_ASSERT_EQUAL_UINT16(30000, value(mixer, Capability::Dimmer));
-  mixer.advance(500, 1.0F, kFlashHz);
-  TEST_ASSERT_EQUAL_UINT16(60000, value(mixer, Capability::Dimmer));
-  TEST_ASSERT_FALSE(mixer.isFading());
-}
-
-static void test_scene_without_fade_starts_at_once() {
-  const Scene scene = staticScene(60000);
-  SceneMixer mixer;
-  startWithFade(mixer, scene, 0);
-  TEST_ASSERT_FALSE(mixer.isFading());
-  TEST_ASSERT_EQUAL_UINT16(60000, value(mixer, Capability::Dimmer));
-}
-
-static void test_discrete_values_switch_in_the_middle() {
-  const Scene a = staticScene(0, 10);
-  const Scene b = staticScene(0, 200);
-  SceneMixer mixer;
-  startWithFade(mixer, a, 0);
-  startWithFade(mixer, b, 1000);
-  mixer.advance(499, 1.0F, kFlashHz);
-  TEST_ASSERT_EQUAL_UINT16(10, value(mixer, Capability::Gobo));
-  mixer.advance(1, 1.0F, kFlashHz);
-  TEST_ASSERT_EQUAL_UINT16(200, value(mixer, Capability::Gobo));
-}
-
-static void test_fade_covers_the_full_16_bit_range() {
-  const Scene a = staticScene(65535);
-  const Scene b = staticScene(0);
-  SceneMixer mixer;
-  startWithFade(mixer, a, 0);
-  startWithFade(mixer, b, 1000);
-  mixer.advance(250, 1.0F, kFlashHz);
-  TEST_ASSERT_UINT16_WITHIN(1, 49151, value(mixer, Capability::Dimmer));
-  mixer.advance(std::numeric_limits<uint32_t>::max(), 1.0F, kFlashHz);
-  TEST_ASSERT_EQUAL_UINT16(0, value(mixer, Capability::Dimmer));
-  TEST_ASSERT_FALSE(mixer.isFading());
-}
-
-static void test_very_long_fade_does_not_overflow() {
-  const Scene scene = staticScene(65535);
-  SceneMixer mixer;
-  startWithFade(mixer, scene, std::numeric_limits<uint32_t>::max());
-  mixer.advance(0x80000000U, 1.0F, kFlashHz);
-  TEST_ASSERT_UINT16_WITHIN(1, 32768, value(mixer, Capability::Dimmer));
-}
-
-// Someone edits or deletes the scene while it is visible.
-static void test_playing_scene_does_not_depend_on_the_original() {
-  Scene scene = staticScene(60000);
-  SceneMixer mixer;
-  startWithFade(mixer, scene, 0);
-  Scene original = movingScene(1.0F);
-  original.fadeMs = 0;
-  mixer.start(original);
-  original = Scene();
-  mixer.advance(500, 1.0F, kFlashHz);
-  TEST_ASSERT_EQUAL_UINT16(kFullValue, value(mixer, Capability::Dimmer));
-  TEST_ASSERT_EQUAL_UINT16(65535, value(mixer, Capability::Green));
-}
-
-// Scenes start and interrupt each other at any time. Nothing may jump.
-static void test_scene_changes_never_jump() {
-  Scene scenes[] = {movingScene(0.2F), staticScene(20000), movingScene(-0.4F)};
-  scenes[2].movements[0].center = {50000, 10000};
-  SceneMixer mixer;
-  startWithFade(mixer, scenes[0], 0);
-  FixtureState last = mixer.states()[0];
-  constexpr Capability kContinuous[] = {Capability::Dimmer, Capability::Red, Capability::Green,
-                                        Capability::Pan, Capability::Tilt};
-  for (int frame = 1; frame < 2000; ++frame) {
-    if (frame % 33 == 0) {
-      // 33 frames are 825 ms: every fade is interrupted before it ends.
-      startWithFade(mixer, scenes[(frame / 33) % 3], 1000);
-      for (const Capability c : kContinuous) {
-        TEST_ASSERT_UINT16_WITHIN(1, last.get(c), mixer.states()[0].get(c));
-      }
-    }
-    mixer.advance(25, 1.0F, kFlashHz);
-    for (const Capability c : kContinuous) {
-      const int change = std::abs(int{mixer.states()[0].get(c)} - int{last.get(c)});
-      TEST_ASSERT_LESS_THAN_INT(4000, change);  // fade 1639 plus fastest effect
-    }
-    last = mixer.states()[0];
-  }
+  TEST_ASSERT_EQUAL_UINT16(65535, player.state(0).get(Capability::Green));
 }
 
 // With 3 points and 2 beats for each, a round takes 6 beats.
@@ -228,15 +192,13 @@ static void test_points_are_reached_on_beats() {
     const uint16_t second = direction > 0.0F ? 30000 : 60000;
     const uint16_t third = direction > 0.0F ? 60000 : 30000;
     const uint16_t expected[] = {1000, 1000, second, second, third, third, 1000, 1000};
-    ScenePlayer player;
-    FixtureStates states;
+    Player player;
     BeatTime time;
     time.bpm = 120.0F;
     player.start(scene, time);
     for (const uint16_t pan : expected) {
       player.advance(0, 1.0F, kFlashHz, time);
-      player.render(states);
-      TEST_ASSERT_UINT16_WITHIN(2, pan, states[0].get(Capability::Pan));
+      TEST_ASSERT_UINT16_WITHIN(2, pan, player.state(0).get(Capability::Pan));
       time.position += BeatTime::kBeat;
     }
   }
@@ -247,38 +209,36 @@ static Scene wavingScene(DimmerShape shape, float cyclesPerSecond) {
   scene.dimmerCount = 1;
   scene.dimmers[0].shape = shape;
   scene.dimmers[0].cyclesPerSecond = cyclesPerSecond;
-  scene.assignments[0].dimmer = 0;
+  scene.targets[0].dimmer = 0;
   return scene;
 }
 
-static uint16_t dimmerOf(const ScenePlayer& player, size_t fixture = 0) {
-  FixtureStates states;
-  player.render(states);
-  return states[fixture].get(Capability::Dimmer);
+static uint16_t dimmerOf(const Player& player, size_t fixture = 0) {
+  return player.state(fixture).get(Capability::Dimmer);
 }
 
 static void test_dimmer_validation() {
   Scene scene = wavingScene(DimmerShape::Sine, 1.0F);
-  TEST_ASSERT_TRUE(scene.isValid(1));
-  scene.assignments[0].dimmer = 1;
-  TEST_ASSERT_FALSE(scene.isValid(1));
-  scene.assignments[0].dimmer = -2;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  TEST_ASSERT_TRUE(scene.isValid());
+  scene.targets[0].dimmer = 1;
+  TEST_ASSERT_FALSE(scene.isValid());
+  scene.targets[0].dimmer = -2;
+  TEST_ASSERT_FALSE(scene.isValid());
   scene = wavingScene(DimmerShape::Sine, NAN);
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  TEST_ASSERT_FALSE(scene.isValid());
   scene = wavingScene(DimmerShape::Sine, 1.0F);
   scene.dimmerCount = kMaxSceneEffects + 1;
-  TEST_ASSERT_FALSE(scene.isValid(1));
+  TEST_ASSERT_FALSE(scene.isValid());
 }
 
 static void test_wave_scales_the_base_dimmer() {
   Scene scene = wavingScene(DimmerShape::RampDown, 1.0F);
-  scene.assignmentCount = 2;
-  scene.assignments[1] = scene.assignments[0];
-  scene.assignments[1].fixture = 1;
-  scene.assignments[1].dimmerOffset = 0x80000000U;
-  scene.assignments[0].base.set(Capability::Dimmer, 30000);
-  ScenePlayer player;
+  scene.targetCount = 2;
+  scene.targets[1] = scene.targets[0];
+  scene.targets[1].id = 2;
+  scene.targets[1].dimmerOffset = 0x80000000U;
+  scene.targets[0].base.set(Capability::Dimmer, 30000);
+  Player player;
   player.start(scene);
   TEST_ASSERT_EQUAL_UINT16(30000, dimmerOf(player));
   TEST_ASSERT_UINT16_WITHIN(1, 32768, dimmerOf(player, 1));
@@ -290,7 +250,7 @@ static void test_wave_scales_the_base_dimmer() {
 static void test_wave_follows_beats() {
   Scene scene = wavingScene(DimmerShape::RampDown, 0.1F);
   scene.dimmers[0].beatsPerCycle = 2;
-  ScenePlayer player;
+  Player player;
   BeatTime time;
   time.bpm = 120.0F;
   player.start(scene, time);
@@ -303,20 +263,19 @@ static void test_wave_follows_beats() {
 
 // Counts how often a value rises above the middle in 20 seconds.
 static int flashesIn20Seconds(const Scene& scene, bool beats, float limit) {
-  ScenePlayer player;
-  FixtureStates states;
+  Player player;
   BeatTime time;
   time.bpm = beats ? 240.0F : 0.0F;
   player.start(scene, time);
+  player.share();
   int flashes = 0;
   bool wasBright = true;
   for (int ms = 0; ms < 20000; ms += 5) {
     time.position += static_cast<uint64_t>(static_cast<double>(time.bpm) / 60000.0 * 5.0 *
                                            static_cast<double>(BeatTime::kBeat));
     player.advance(5, 100.0F, limit, time);
-    player.render(states);
-    const float light = static_cast<float>(states[0].get(Capability::Dimmer)) / 65535.0F *
-                        static_cast<float>(states[0].get(Capability::Red)) / 65535.0F;
+    const float light = static_cast<float>(player.state(0).get(Capability::Dimmer)) / 65535.0F *
+                        static_cast<float>(player.state(0).get(Capability::Red)) / 65535.0F;
     const bool bright = light > 0.5F;
     if (bright && !wasBright) ++flashes;
     wasBright = bright;
@@ -328,7 +287,7 @@ static void test_flash_limit_covers_color_and_brightness_together() {
   for (const bool beats : {false, true}) {
     for (const bool colors : {false, true}) {
       Scene scene = wavingScene(DimmerShape::Pulse, 5.0F);
-      scene.assignments[0].base.set(Capability::Red, kFullValue);
+      scene.targets[0].base.set(Capability::Red, kFullValue);
       scene.dimmers[0].beatsPerCycle = beats ? 1 : 0;
       if (colors) {
         scene.gradientCount = 1;
@@ -336,7 +295,7 @@ static void test_flash_limit_covers_color_and_brightness_together() {
         scene.gradients[0].colorCount = 2;
         scene.gradients[0].cyclesPerSecond = 4.0F;
         scene.gradients[0].beatsPerColor = beats ? 1 : 0;
-        scene.assignments[0].gradient = 0;
+        scene.targets[0].gradient = 0;
       }
       const int flashes = flashesIn20Seconds(scene, beats, 2.0F);
       TEST_ASSERT_GREATER_THAN_INT(0, flashes);
@@ -351,19 +310,21 @@ static void test_color_and_brightness_share_the_flash_limit() {
   scene.gradientCount = 1;
   scene.gradients[0].colors = {Rgb{65535, 0, 0}, Rgb{0, 0, 0}};
   scene.gradients[0].colorCount = 2;
-  scene.assignments[0].gradient = 0;
-  ScenePlayer player;
+  scene.targets[0].gradient = 0;
+  Player player;
   player.start(scene);
+  player.share();
   player.advance(250, 1.0F, 2.0F);  // at 1 Hz
   TEST_ASSERT_UINT16_WITHIN(1, 49151, dimmerOf(player));
   scene.gradients[0].colorCount = 1;  // never changes
   player.start(scene);
+  player.share();
   player.advance(250, 1.0F, 2.0F);  // at 2 Hz
   TEST_ASSERT_UINT16_WITHIN(1, 32768, dimmerOf(player));
 }
 
 // Which of the fixtures 0 to 3 are lit, for example "X--X".
-static std::string litFixtures(const ScenePlayer& player) {
+static std::string litFixtures(const Player& player) {
   std::string text;
   for (size_t i = 0; i < 4; ++i) text += dimmerOf(player, i) > 32768 ? 'X' : '-';
   return text;
@@ -371,29 +332,36 @@ static std::string litFixtures(const ScenePlayer& player) {
 
 static Scene chasingScene() {
   Scene scene = wavingScene(DimmerShape::Chase, 1.0F);
-  scene.assignmentCount = 4;
-  // The order of the assignments does not matter.
+  scene.targetCount = 4;
   for (uint8_t i = 0; i < 4; ++i) {
-    scene.assignments[i] = scene.assignments[0];
-    scene.assignments[i].fixture = static_cast<uint8_t>(3 - i);
-    scene.assignments[i].dimmerOffset = i * 0x30000000U;  // has no effect
+    scene.targets[i] = scene.targets[0];
+    scene.targets[i].id = i + 1U;
+    scene.targets[i].dimmerOffset = i * 0x30000000U;  // has no effect
   }
   return scene;
 }
 
-static void test_chase_follows_the_patch() {
+static void test_chase_follows_the_targets() {
   Scene scene = chasingScene();
-  ScenePlayer player;
+  Player player;
   player.start(scene);
   player.advance(500, 1.0F, kFlashHz);  // the middle of the first step
   for (const char* expected : {"X---", "-X--", "--X-", "---X", "X---"}) {
     TEST_ASSERT_EQUAL_STRING(expected, litFixtures(player).c_str());
     player.advance(1000, 1.0F, kFlashHz);
   }
-  scene.assignments[1].dimmer = FixtureAssignment::kNone;  // fixture 2 is always on
+  scene.targets[2].dimmer = SceneTarget::kNone;  // fixture 2 is always on
   player.start(scene);
   player.advance(500, 1.0F, kFlashHz);
   for (const char* expected : {"X-X-", "-XX-", "--XX", "X-X-"}) {
+    TEST_ASSERT_EQUAL_STRING(expected, litFixtures(player).c_str());
+    player.advance(1000, 1.0F, kFlashHz);
+  }
+  scene = chasingScene();
+  std::swap(scene.targets[0], scene.targets[3]);
+  player.start(scene);
+  player.advance(500, 1.0F, kFlashHz);
+  for (const char* expected : {"---X", "-X--", "--X-", "X---"}) {
     TEST_ASSERT_EQUAL_STRING(expected, litFixtures(player).c_str());
     player.advance(1000, 1.0F, kFlashHz);
   }
@@ -404,7 +372,7 @@ static void test_chase_steps_on_beats() {
   scene.dimmers[0].beatsPerCycle = 2;
   for (const float direction : {1.0F, -1.0F}) {
     scene.dimmers[0].cyclesPerSecond = direction;
-    ScenePlayer player;
+    Player player;
     BeatTime time;
     time.bpm = 120.0F;
     player.start(scene, time);
@@ -426,11 +394,8 @@ static void test_flash_limit_covers_chases() {
     for (const uint8_t fixtures : {uint8_t{1}, uint8_t{2}, uint8_t{3}, uint8_t{4}}) {
       for (const bool beats : {false, true}) {
         Scene scene = chasingScene();
-        scene.assignmentCount = fixtures;
-        for (uint8_t i = 0; i < fixtures; ++i) scene.assignments[i].fixture = i;
-        for (FixtureAssignment& assignment : scene.assignments) {
-          assignment.base.set(Capability::Red, kFullValue);
-        }
+        scene.targetCount = fixtures;
+        for (SceneTarget& target : scene.targets) target.base.set(Capability::Red, kFullValue);
         scene.dimmers[0].pattern = static_cast<ChasePattern>(pattern);
         scene.dimmers[0].cyclesPerSecond = 5.0F;
         scene.dimmers[0].beatsPerCycle = beats ? 1 : 0;
@@ -440,27 +405,164 @@ static void test_flash_limit_covers_chases() {
   }
 }
 
+// --- Groups ---
+
+static SceneTarget groupTarget(uint32_t id) {
+  SceneTarget target;
+  target.isGroup = true;
+  target.id = id;
+  target.base.set(Capability::Dimmer, kFullValue);
+  return target;
+}
+
+// For example "0:2 3:0": the fixtures in their order, each with its target.
+static std::string castText(const Scene& scene) {
+  const SceneCast cast = castOf(*show, scene);
+  std::string text;
+  for (size_t i = 0; i < cast.count; ++i) {
+    if (i > 0) text += ' ';
+    text += std::to_string(cast.members[i].fixture) + ':' + std::to_string(cast.members[i].target);
+  }
+  return text;
+}
+
+static void test_targets_decide_about_their_fixtures() {
+  Scene scene;
+  controlAll(scene);
+  scene.targetCount = 3;
+  scene.targets[0] = groupTarget(addGroup({3, 0, 1}));
+  scene.targets[1] = groupTarget(addGroup({1, 2}));  // fixture 1 belongs to the first group
+  scene.targets[2].id = 1;                           // fixture 0 on its own
+  TEST_ASSERT_EQUAL_STRING("3:0 1:0 2:1 0:2", castText(scene).c_str());
+  std::swap(scene.targets[0], scene.targets[1]);
+  TEST_ASSERT_EQUAL_STRING("1:0 2:0 3:1 0:2", castText(scene).c_str());
+  scene.targets[1].id = 99;  // unknown
+  scene.targets[2].id = 99;
+  TEST_ASSERT_EQUAL_STRING("1:0 2:0", castText(scene).c_str());
+  show->groups[1].fixtureCount = 0;  // empty
+  TEST_ASSERT_EQUAL_STRING("", castText(scene).c_str());
+  show->patch.remove(3);
+  scene.targets[1].id = 101;
+  TEST_ASSERT_EQUAL_STRING("0:1 1:1", castText(scene).c_str());
+}
+
+static void test_group_sets_every_fixture() {
+  while (show->patch.size() < kMaxFixtures) addFixture(makeHead());
+  Scene scene;
+  controlAll(scene);
+  scene.targetCount = 1;
+  scene.targets[0] = groupTarget(addGroup({}));
+  for (size_t i = 0; i < kMaxFixtures; ++i) show->groups[0].add(i);
+  Player player;
+  player.start(scene);
+  for (size_t i = 0; i < kMaxFixtures; ++i) TEST_ASSERT_EQUAL_UINT16(65535, dimmerOf(player, i));
+}
+
+static void test_chase_follows_the_group_without_gaps() {
+  FixtureProfile gobo;  // has no brightness
+  gobo.footprint = 1;
+  gobo.mappingCount = 1;
+  gobo.mappings[0] = {Capability::Gobo, 0};
+  addFixture(gobo);
+  Scene scene = wavingScene(DimmerShape::Chase, 1.0F);
+  scene.targets[0] = groupTarget(addGroup({2, 4, 0, 3}));
+  scene.targets[0].dimmer = 0;
+  Player player;
+  player.start(scene);
+  player.advance(500, 1.0F, kFlashHz);
+  for (const char* expected : {"--X-", "X---", "---X", "--X-"}) {
+    TEST_ASSERT_EQUAL_STRING(expected, litFixtures(player).c_str());
+    player.advance(1000, 1.0F, kFlashHz);
+  }
+}
+
+static void test_spread_shifts_the_fixtures_of_a_group() {
+  Scene scene = movingScene(0.0F);
+  scene.targets[0] = groupTarget(addGroup({3, 2, 1, 0}));
+  scene.targets[0].movement = scene.targets[0].gradient = 0;
+  scene.movements[0].spread = Spread::Row;
+  scene.gradients[0].spread = Spread::Alternate;
+  scene.targets[0].movementOffset = 0x10000000U;
+  SceneUses uses;
+  uses.resolve(*show, scene);
+  TEST_ASSERT_EQUAL_HEX32(0x10000000U, uses.fixtures[3].movementOffset);
+  TEST_ASSERT_EQUAL_HEX32(0xD0000000U, uses.fixtures[2].movementOffset);
+  TEST_ASSERT_EQUAL_HEX32(0x90000000U, uses.fixtures[1].movementOffset);
+  TEST_ASSERT_EQUAL_HEX32(0x50000000U, uses.fixtures[0].movementOffset);
+  TEST_ASSERT_EQUAL_HEX32(0U, uses.fixtures[1].gradientOffset);
+  TEST_ASSERT_EQUAL_HEX32(0x80000000U, uses.fixtures[0].gradientOffset);
+  scene.control(ScenePart::Movement, false);
+  uses.resolve(*show, scene);
+  TEST_ASSERT_EQUAL_INT8(SceneTarget::kNone, uses.fixtures[0].movement);
+  TEST_ASSERT_EQUAL_INT8(0, uses.fixtures[0].gradient);
+}
+
+static void test_parts_of_capabilities_and_fixtures() {
+  TEST_ASSERT_TRUE(partOf(Capability::Gobo) == ScenePart::Color);
+  TEST_ASSERT_TRUE(partOf(Capability::ColorWheel) == ScenePart::Color);
+  TEST_ASSERT_TRUE(partOf(Capability::Uv) == ScenePart::Color);
+  TEST_ASSERT_TRUE(partOf(Capability::Shutter) == ScenePart::Brightness);
+  TEST_ASSERT_TRUE(partOf(Capability::Tilt) == ScenePart::Movement);
+  FixtureProfile profile;
+  profile.footprint = 1;
+  profile.mappingCount = 1;
+  profile.mappings[0] = {Capability::Red, 0};
+  TEST_ASSERT_TRUE(suits(profile, ScenePart::Color));
+  TEST_ASSERT_TRUE(suits(profile, ScenePart::Brightness));  // dims the red
+  TEST_ASSERT_FALSE(suits(profile, ScenePart::Movement));
+  profile.mappings[0].capability = Capability::Shutter;
+  TEST_ASSERT_FALSE(suits(profile, ScenePart::Color));
+  TEST_ASSERT_TRUE(suits(profile, ScenePart::Brightness));
+}
+
+static void test_player_only_sets_its_part() {
+  Player player;
+  player.start(movingScene(0.0F));
+  FixtureState state;
+  state.set(Capability::Pan, 7).set(Capability::Dimmer, 8);
+  player.render(0, ScenePart::Color, state);
+  TEST_ASSERT_EQUAL_UINT16(65535, state.get(Capability::Red));
+  TEST_ASSERT_EQUAL_UINT16(7, state.get(Capability::Pan));
+  TEST_ASSERT_EQUAL_UINT16(8, state.get(Capability::Dimmer));
+}
+
+// Each effect decides on its own whether it follows the tempo of the music.
+static void test_tempo_only_affects_effects_that_follow_it() {
+  Scene scene = movingScene(0.5F);
+  scene.movements[0].followsTempo = false;
+  SceneUses uses;
+  uses.resolve(*show, scene);
+  ScenePlayer player;
+  player.start({1, 1}, scene, uses);
+  player.advance(1000, {0.5F, 2.0F}, kFlashHz);
+  FixtureState state;
+  player.render(0, ScenePart::Color, state);
+  player.render(0, ScenePart::Movement, state);
+  TEST_ASSERT_EQUAL_UINT16(65535, state.get(Capability::Green));      // half a cycle
+  TEST_ASSERT_UINT16_WITHIN(1, 32768 + 8192, state.get(Capability::Tilt));  // a quarter
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_scene_validation);
   RUN_TEST(test_player_combines_base_values_and_effects);
   RUN_TEST(test_player_applies_speed_and_offsets);
   RUN_TEST(test_player_limits_flashes);
-  RUN_TEST(test_first_scene_fades_in_from_dark);
-  RUN_TEST(test_scene_without_fade_starts_at_once);
-  RUN_TEST(test_discrete_values_switch_in_the_middle);
-  RUN_TEST(test_fade_covers_the_full_16_bit_range);
-  RUN_TEST(test_very_long_fade_does_not_overflow);
-  RUN_TEST(test_playing_scene_does_not_depend_on_the_original);
-  RUN_TEST(test_scene_changes_never_jump);
   RUN_TEST(test_points_are_reached_on_beats);
   RUN_TEST(test_dimmer_validation);
   RUN_TEST(test_wave_scales_the_base_dimmer);
   RUN_TEST(test_wave_follows_beats);
   RUN_TEST(test_flash_limit_covers_color_and_brightness_together);
   RUN_TEST(test_color_and_brightness_share_the_flash_limit);
-  RUN_TEST(test_chase_follows_the_patch);
+  RUN_TEST(test_chase_follows_the_targets);
   RUN_TEST(test_chase_steps_on_beats);
   RUN_TEST(test_flash_limit_covers_chases);
+  RUN_TEST(test_targets_decide_about_their_fixtures);
+  RUN_TEST(test_group_sets_every_fixture);
+  RUN_TEST(test_chase_follows_the_group_without_gaps);
+  RUN_TEST(test_spread_shifts_the_fixtures_of_a_group);
+  RUN_TEST(test_parts_of_capabilities_and_fixtures);
+  RUN_TEST(test_player_only_sets_its_part);
+  RUN_TEST(test_tempo_only_affects_effects_that_follow_it);
   return UNITY_END();
 }

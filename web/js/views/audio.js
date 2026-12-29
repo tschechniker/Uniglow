@@ -50,7 +50,7 @@ export async function createAudioView(app) {
 
   // --- Rules ---
 
-  const { tempoSpeed, beatScene } = settings;
+  const { tempoSpeed } = settings;
   const numbers = [];
   const number = (text, target, key, options, factor = 1) => {
     const input = numberInput({
@@ -100,13 +100,6 @@ export async function createAudioView(app) {
           number('audio.minFactor', tempoSpeed, 'minFactor', { min: 0.1, max: 1, step: 0.05 }),
           number('audio.maxFactor', tempoSpeed, 'maxFactor', { min: 1, max: 4, step: 0.05 }),
           number('audio.minConfidence', tempoSpeed, 'minConfidence', { min: 0, max: 100 }, 0.01))),
-      el('fieldset', { className: 'card' },
-        el('legend', {}, t('audio.beatRule')),
-        el('small', {}, t('audio.beatRuleHint')),
-        toggle('audio.enabled', beatScene),
-        el('div', { className: 'columns' },
-          number('audio.beats', beatScene, 'beats', { min: 1, max: 256 }),
-          number('audio.minDuration', beatScene, 'minDurationMs', { min: 1, max: 600, step: 0.5 }, 1000))),
       el('fieldset', { className: 'card' },
         el('legend', {}, t('audio.safety')),
         number('audio.maxFlash', settings, 'maxFlashHz', { min: 0.5, max: 3, step: 0.1 }),

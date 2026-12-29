@@ -4,11 +4,12 @@ import {
   ask, button, checkbox, editorBar, field, isNameValid, nameInput, numberInput, select,
 } from '../controls.js';
 import { el } from '../dom.js';
-import { capabilitiesOf, hasLight } from '../fixture-model.js';
 import { formatNumber, t } from '../i18n.js';
+import {
+  capabilitiesOfAll, createLayers, fixturesOfGroups, PART_CAPABILITIES, PARTS, suits, targetNames,
+} from '../layers.js';
 import { createPreview } from '../movement.js';
 import { createSlider } from '../slider.js';
-import { spread, SPREAD_NAMES } from '../spread.js';
 
 const USUAL_MAX_SPEED = 2; // cycles per second
 const EXAMPLE_BPM = 120;
@@ -16,24 +17,23 @@ const FADE_BEATS = [1, 2, 4, 8, 16];
 const COLOR_BEATS = [1, 2, 4, 8, 16];
 const CYCLE_BEATS = [1, 2, 4, 8, 16, 32, 64];
 const STEP_BEATS = [1, 2, 4, 8];
-// Which fixtures an effect can act on.
-const SUITS = {
-  gradient: (capabilities) => ['red', 'green', 'blue'].some((name) => capabilities.includes(name)),
-  dimmer: hasLight,
-  movement: (capabilities) => ['pan', 'tilt'].some((name) => capabilities.includes(name)),
+// The effects of each part: their list in the scene and their name in a target.
+const EFFECTS = {
+  color: { list: 'gradients', key: 'gradient' },
+  brightness: { list: 'dimmers', key: 'dimmer' },
+  movement: { list: 'movements', key: 'movement' },
 };
+const RGB = ['red', 'green', 'blue'];
 const letter = (index) => String.fromCharCode(65 + index);
 const percentText = (value) => `${formatNumber(value)} %`;
 
 export function createSceneList(app) {
+  const layers = createLayers(app);
   const items = new Map(app.scenes.map((scene) => {
-    const active = el('span', { className: 'badge' }, t('scenes.active'));
+    const active = el('span', { className: 'badge' });
     const link = el('a', { href: `#/scenes/${scene.id}`, className: 'item' },
       el('strong', {}, scene.name),
-      el('span', {}, t(scene.fadeBeats > 0 ? 'scenes.summaryBeats' : 'scenes.summary', {
-        fixtures: scene.fixtures.length,
-        fade: scene.fadeBeats || formatNumber(scene.fadeMs / 1000, 1),
-      })),
+      el('span', {}, `${scene.parts.map((part) => t(`part.${part}`)).join(' + ')} · ${targetNames(app, scene)}`),
       active);
     return [scene.id, { link, active }];
   }));
@@ -46,39 +46,91 @@ export function createSceneList(app) {
         ? el('ul', { className: 'list' }, ...[...items.values()].map(({ link }) => el('li', {}, link)))
         : el('p', { className: 'empty' }, t('scenes.none'))),
     showState(state) {
-      for (const [id, { active }] of items) active.hidden = id !== state.scene;
+      for (const [id, { active }] of items) {
+        const shown = layers.sceneState(state, id);
+        active.hidden = shown === 'false';
+        active.textContent = t(shown === 'mixed' ? 'live.partly' : 'scenes.active');
+      }
     },
   };
 }
 
-function newScene(app) {
+const newGradient = (colors) => ({
+  colors, cyclesPerSecond: 0.1, beatsPerColor: 4, followsTempo: true, spread: 'alternate',
+});
+const newDimmer = () => ({
+  shape: 'sine',
+  low: 0,
+  high: 1,
+  hold: 0.5,
+  fade: 0.2,
+  pattern: 'forward',
+  width: 1,
+  cyclesPerSecond: 0.5,
+  beatsPerCycle: 4,
+  followsTempo: true,
+  spread: 'same',
+});
+const newMovement = () => ({
+  shape: 'circle',
+  center: [0.5, 0.5],
+  radius: [0.15, 0.1],
+  rotation: 0,
+  seed: 1,
+  hold: 0,
+  points: [],
+  cyclesPerSecond: 0.1,
+  beatsPerCycle: 16,
+  followsTempo: true,
+  spread: 'alternate',
+});
+
+// kind is 'group' or 'fixture'. New targets take part in the first effects.
+function newTarget(scene, kind, id) {
+  const first = (list) => (scene[list].length > 0 ? 0 : null);
   return {
-    name: '',
-    fadeMs: 2000,
-    fadeBeats: 4,
-    followsTempo: true,
-    changesOnBeats: true,
-    gradients: [{ colors: ['#ff8400', '#ff1800'], cyclesPerSecond: 0.1, beatsPerColor: 4 }],
-    movements: [],
-    dimmers: [],
-    fixtures: app.fixtures.map((fixture) => ({
-      ...newAssignment(fixture),
-      gradient: capabilitiesOf(fixture).includes('red') ? 0 : null,
-    })),
+    [kind]: id,
+    base: { dimmer: 1 },
+    gradient: first('gradients'),
+    gradientOffset: 0,
+    movement: first('movements'),
+    movementOffset: 0,
+    dimmer: first('dimmers'),
+    dimmerOffset: 0,
   };
 }
 
-function newAssignment(fixture) {
-  return {
-    id: fixture.id,
-    base: hasLight(capabilitiesOf(fixture)) ? { dimmer: 1 } : {},
-    gradient: null,
-    gradientOffset: 0,
-    movement: null,
-    movementOffset: 0,
-    dimmer: null,
-    dimmerOffset: 0,
+function newScene(app) {
+  const scene = {
+    name: '',
+    parts: ['color'],
+    fadeMs: 2000,
+    fadeBeats: 4,
+    gradients: [newGradient(['#ff8400', '#ff1800'])],
+    movements: [],
+    dimmers: [],
+    targets: [],
   };
+  scene.targets = app.groups.length > 0
+    ? app.groups.map(({ id }) => newTarget(scene, 'group', id))
+    : app.fixtures.map(({ id }) => newTarget(scene, 'fixture', id));
+  return scene;
+}
+
+// The scene without everything that belongs to parts it does not control.
+function withoutUnusedParts(scene) {
+  const result = structuredClone(scene);
+  for (const part of PARTS) {
+    if (scene.parts.includes(part)) continue;
+    const { list, key } = EFFECTS[part];
+    result[list] = [];
+    for (const target of result.targets) {
+      target[key] = null;
+      target[`${key}Offset`] = 0;
+      for (const name of PART_CAPABILITIES[part]) delete target.base[name];
+    }
+  }
+  return result;
 }
 
 // A slider that directly changes a value between 0 and 1.
@@ -90,21 +142,22 @@ function fractionSlider(label, value, onInput) {
   return slider.element;
 }
 
-// Chooses a number of beats, or 0 for a time that does not follow the music.
-function beatSelect(label, choices, value, freeText, onChange) {
+// Chooses a number of beats. first are more options before them.
+function beatSelect(label, choices, value, first, onChange) {
   const beats = [...new Set([...choices, value])].filter((n) => n > 0).sort((a, b) => a - b);
   const options = beats.map((n) => [n, t(n === 1 ? 'scenes.oneBeat' : 'scenes.beats', {
     beats: n, seconds: formatNumber(n * 60 / EXAMPLE_BPM, 1), bpm: EXAMPLE_BPM,
   })]);
-  return field(label, select([[0, freeText], ...options], value, (text) => onChange(Number(text))));
+  return field(label, select([...first, ...options], value, (text) => onChange(Number(text))));
 }
 
-// Tempo and direction of an effect. beats describes how it follows the music and
+// How the music influences an effect, its tempo and its direction. beats tells
 // what the speed counts, usually whole cycles.
 function speedControls(effect, beats, changed) {
   const size = Math.abs(effect.cyclesPerSecond);
   let speed = size;
   let backwards = effect.cyclesPerSecond < 0;
+  let lastBeats = effect[beats.key] || beats.usual;
   const apply = () => {
     effect.cyclesPerSecond = backwards ? -speed : speed;
     changed();
@@ -120,22 +173,37 @@ function speedControls(effect, beats, changed) {
     onInput: (value) => { speed = value; apply(); },
   });
   slider.set(size);
-  const showSlider = () => { slider.element.hidden = effect[beats.key] > 0; };
-  showSlider();
-  const choice = beatSelect(t(beats.label), beats.choices, effect[beats.key], t('scenes.free'), (value) => {
-    effect[beats.key] = value;
+  const choice = beatSelect(t(beats.label), beats.choices, lastBeats, [], (value) => {
+    lastBeats = effect[beats.key] = value;
+    apply();
+  });
+  const influence = () => {
+    if (effect[beats.key] > 0) return 'beats';
+    return effect.followsTempo ? 'tempo' : 'none';
+  };
+  const hint = el('small', { role: 'status' });
+  const show = () => {
+    choice.hidden = influence() !== 'beats';
+    slider.element.hidden = !choice.hidden;
+    hint.textContent = t(`influence.${influence()}Hint`, { bpm: EXAMPLE_BPM });
+  };
+  const music = select(['beats', 'tempo', 'none'].map((name) => [name, t(`influence.${name}`)]), influence(), (name) => {
+    effect[beats.key] = name === 'beats' ? lastBeats : 0;
+    effect.followsTempo = name !== 'none';
     // The direction is the sign of the speed, so a stopped effect needs one.
-    if (value > 0 && speed === 0) {
+    if (name === 'beats' && speed === 0) {
       speed = 0.1;
       slider.set(speed);
     }
-    showSlider();
+    show();
     apply();
   });
-  return [choice, slider.element, checkbox(t('scenes.backwards'), backwards, (checked) => {
-    backwards = checked;
-    apply();
-  })];
+  show();
+  return [field(t('scenes.influence'), music), choice, slider.element, hint,
+    checkbox(t('scenes.backwards'), backwards, (checked) => {
+      backwards = checked;
+      apply();
+    })];
 }
 
 function hexPart(value) {
@@ -148,26 +216,41 @@ export async function createSceneEditor(app, id) {
     request('GET', 'api/effects'), isNew ? newScene(app) : request('GET', `api/scenes/${id}`)]);
   const { id: sceneId, revision: loadedRevision, ...scene } = loaded;
   let revision = loadedRevision;
-  let saved = isNew ? '' : JSON.stringify(scene);
+  let saved = isNew ? '' : JSON.stringify(withoutUnusedParts(scene));
   const [gradientLimits, movementLimits, dimmerLimits] = ['gradient', 'movement', 'dimmer'].map(
     (type) => effects.find((effect) => effect.type === type));
 
-  const isDirty = () => JSON.stringify(scene) !== saved;
-  const changed = () => bar.update({
-    dirty: isDirty(), valid: isNameValid(scene.name) && Number.isFinite(scene.fadeMs),
-  });
+  const content = () => JSON.stringify(withoutUnusedParts(scene));
+  const isDirty = () => content() !== saved;
+  const problem = el('p', { className: 'notice', role: 'status' });
+  const changed = () => {
+    let text = '';
+    if (scene.parts.length === 0) text = t('scenes.needsPart');
+    else if (scene.targets.length === 0) text = t('scenes.needsTarget');
+    if (problem.textContent !== text) problem.textContent = text;
+    bar.update({
+      dirty: isDirty(), valid: text === '' && isNameValid(scene.name) && Number.isFinite(scene.fadeMs),
+    });
+  };
+
+  const fixtureIdsOf = (target) => (target.group === undefined
+    ? [target.fixture] : fixturesOfGroups(app.groups, [target.group]));
+  const targetCapabilities = (target) => {
+    const ids = fixtureIdsOf(target);
+    return capabilitiesOfAll(app.fixtures.filter(({ id: fixture }) => ids.includes(fixture)));
+  };
 
   // --- Effects ---
 
-  // Removes an effect and corrects the fixtures that refer to it or to later ones.
+  // Removes an effect and corrects the targets that refer to it or to later ones.
   function removeEffect(list, key, index) {
     scene[list].splice(index, 1);
-    for (const assignment of scene.fixtures) {
+    for (const assignment of scene.targets) {
       if (assignment[key] === index) assignment[key] = null;
       else if (assignment[key] > index) assignment[key] -= 1;
     }
     renderEffects();
-    renderFixtures();
+    renderTargets();
     changed();
   }
 
@@ -176,37 +259,17 @@ export async function createSceneEditor(app, id) {
       el('legend', {}, title), ...content, button(t('scenes.removeEffect', { name: title }), onRemove, 'quiet'));
   }
 
-  // The fixtures of this scene with an effect, or with none, in the order of the
-  // list. The scene can have another order.
-  function fixturesWith(key, index) {
-    return app.fixtures
-      .filter((fixture) => SUITS[key](capabilitiesOf(fixture)))
-      .map(({ id: fixture }) => scene.fixtures.find((entry) => entry.id === fixture))
-      .filter((assignment) => assignment?.[key] === index);
+  // Lets all targets without an effect of this type use this one.
+  function useOnFreeTargets(key, index) {
+    for (const target of scene.targets) target[key] ??= index;
   }
 
-  // Lets all fixtures without an effect of this type use this one.
-  function useOnFreeFixtures(key, index) {
-    for (const assignment of fixturesWith(key, null)) assignment[key] = index;
-  }
-
-  // Buttons that set the shifts of all fixtures with this effect at once.
-  function spreadControls(key, index) {
-    const result = el('small', { role: 'status' }, t('scenes.spreadHint'));
-    const apply = (name) => () => {
-      if (fixturesWith(key, index).length === 0) useOnFreeFixtures(key, index);
-      const users = fixturesWith(key, index);
-      spread(name, users.length).forEach((offset, i) => { users[i][`${key}Offset`] = offset; });
-      result.textContent = users.length > 0
-        ? t('scenes.spreadDone', { name: t(`spread.${name}`), fixtures: users.length })
-        : t('scenes.spreadNone');
-      renderFixtures();
+  function spreadControl(effect, limits) {
+    const choice = select(limits.spreads.map((name) => [name, t(`spread.${name}`)]), effect.spread, (name) => {
+      effect.spread = name;
       changed();
-    };
-    return el('div', { className: 'stack tight', role: 'group', ariaLabel: t('scenes.spread') },
-      el('span', {}, t('scenes.spread')),
-      el('div', { className: 'colors' }, ...SPREAD_NAMES.map((name) => button(t(`spread.${name}`), apply(name)))),
-      result);
+    });
+    return field(t('scenes.spread'), choice, t('scenes.spreadHint'));
   }
 
   function gradientCard(gradient, index) {
@@ -239,10 +302,11 @@ export async function createSceneEditor(app, id) {
     remove.disabled = gradient.colors.length <= 1;
     showStrip();
     return effectCard(title, () => removeEffect('gradients', 'gradient', index),
-      strip, el('div', { className: 'colors' }, ...colors, add, remove), 
-      ...speedControls(gradient, {
-        key: 'beatsPerColor', label: 'scenes.beatsPerColor', choices: COLOR_BEATS,
-      }, changed), spreadControls('gradient', index));
+      strip, el('div', { className: 'colors' }, ...colors, add, remove),
+      // A single color has nothing that could change.
+      ...(gradient.colors.length > 1 ? [...speedControls(gradient, {
+        key: 'beatsPerColor', label: 'scenes.beatsPerColor', choices: COLOR_BEATS, usual: 4,
+      }, changed), spreadControl(gradient, gradientLimits)] : []));
   }
 
   // The selected point of each movement, kept while the card is drawn again.
@@ -362,19 +426,20 @@ export async function createSceneEditor(app, id) {
         key: 'beatsPerCycle',
         label: movement.shape === 'points' ? 'scenes.beatsPerPoint' : 'scenes.beatsPerCycle',
         choices: CYCLE_BEATS,
+        usual: movement.shape === 'points' ? 4 : 16,
       }, update));
       preview.draw(selectedPoints.get(movement));
       if (focusKey) content.querySelector(`[data-key="${focusKey}"]`)?.focus();
     }
     render();
     return effectCard(title, () => removeEffect('movements', 'movement', index),
-      field(t('scenes.shape'), choice), preview.element, content, spreadControls('movement', index));
+      field(t('scenes.shape'), choice), preview.element, content, spreadControl(movement, movementLimits));
   }
 
   function dimmerCard(dimmer, index) {
     const title = t('scenes.dimmerName', { letter: letter(index) });
     const content = el('div', { className: 'stack' });
-    const spreading = spreadControls('dimmer', index);
+    const spreading = spreadControl(dimmer, dimmerLimits);
     const part = (name, label) => fractionSlider(t(label), dimmer[name], (value) => {
       dimmer[name] = value;
       changed();
@@ -385,7 +450,7 @@ export async function createSceneEditor(app, id) {
       if (wasChase !== (shape === 'chase')) {
         // The beats now count for one step or for a whole cycle.
         if (dimmer.beatsPerCycle > 0) dimmer.beatsPerCycle = wasChase ? 4 : 1;
-        renderFixtures(); // the place in a chase replaces the shift
+        renderTargets(); // the place in a chase replaces the shift
       }
       render();
       changed();
@@ -434,6 +499,7 @@ export async function createSceneEditor(app, id) {
           label: isChase ? 'scenes.beatsPerStep' : 'scenes.beatsPerWave',
           speedLabel: isChase ? 'scenes.stepSpeed' : 'scenes.effectSpeed',
           choices: isChase ? STEP_BEATS : CYCLE_BEATS,
+          usual: isChase ? 1 : 4,
         }, changed));
       if (focusKey) content.querySelector(`[data-key="${focusKey}"]`)?.focus();
     }
@@ -448,66 +514,90 @@ export async function createSceneEditor(app, id) {
 
   function renderEffects() {
     previews = [];
-    const section = (title, list, createCard, limits, create) => {
+    const section = (part, createCard, limits, create) => {
+      const { list } = EFFECTS[part];
       const add = button(t('scenes.addEffect'), () => {
         scene[list].push(create());
-        if (list === 'dimmers') useOnFreeFixtures('dimmer', scene.dimmers.length - 1);
+        useOnFreeTargets(EFFECTS[part].key, scene[list].length - 1);
         renderEffects();
-        renderFixtures();
+        renderTargets();
         changed();
       });
       add.disabled = scene[list].length >= limits.maxPerScene;
-      return [el('h3', {}, title), ...scene[list].map(createCard), add];
+      return [el('h3', {}, t(`part.${part}`)), ...scene[list].map(createCard), add];
     };
-    gradients.replaceChildren(...section(t('scenes.gradients'), 'gradients', gradientCard,
-      gradientLimits, () => ({ colors: ['#ffffff', '#0020ff'], cyclesPerSecond: 0.1, beatsPerColor: 4 })),
-    el('small', {}, t('scenes.flashHint')));
-    dimmers.replaceChildren(...section(t('scenes.dimmers'), 'dimmers', dimmerCard,
-      dimmerLimits, () => ({
-        shape: 'sine',
-        low: 0,
-        high: 1,
-        hold: 0.5,
-        fade: 0.2,
-        pattern: 'forward',
-        width: 1,
-        cyclesPerSecond: 0.5,
-        beatsPerCycle: 4,
-      })), el('small', {}, t('scenes.dimmerHint')));
-    movements.replaceChildren(...section(t('scenes.movements'), 'movements', movementCard,
-      movementLimits, () => ({
-        shape: 'circle',
-        center: [0.5, 0.5],
-        radius: [0.15, 0.1],
-        rotation: 0,
-        seed: 1,
-        hold: 0,
-        points: [],
-        cyclesPerSecond: 0.1,
-        beatsPerCycle: 16,
-      })));
+    gradients.replaceChildren(...section('color', gradientCard, gradientLimits,
+      () => newGradient(['#ffffff', '#0020ff'])), el('small', {}, t('scenes.flashHint')));
+    dimmers.replaceChildren(...section('brightness', dimmerCard, dimmerLimits, newDimmer),
+      el('small', {}, t('scenes.dimmerHint')));
+    movements.replaceChildren(...section('movement', movementCard, movementLimits, newMovement));
+    gradients.hidden = !scene.parts.includes('color');
+    dimmers.hidden = !scene.parts.includes('brightness');
+    movements.hidden = !scene.parts.includes('movement');
   }
 
-  // --- Fixtures ---
+  // --- What and for whom ---
 
-  const fixtureList = el('div', { className: 'stack tight' });
+  function toggle(text, pressed, onChange) {
+    const element = button(text, () => {
+      const on = element.ariaPressed !== 'true';
+      element.ariaPressed = String(on);
+      onChange(on);
+    }, 'chip');
+    element.ariaPressed = String(pressed);
+    return element;
+  }
+
+  function setPart(part, on) {
+    scene.parts = PARTS.filter((name) => (name === part ? on : scene.parts.includes(name)));
+    const { list, key } = EFFECTS[part];
+    if (on && part === 'brightness') {
+      for (const target of scene.targets) target.base.dimmer ??= 1;
+    } else if (on && scene[list].length === 0) {
+      scene[list].push(part === 'color' ? newGradient(['#ff8400', '#ff1800']) : newMovement());
+      useOnFreeTargets(key, 0);
+    }
+    renderEffects();
+    renderTargets();
+    changed();
+  }
+
+  function setTarget(kind, targetId, on) {
+    if (on) scene.targets.push(newTarget(scene, kind, targetId));
+    else scene.targets = scene.targets.filter((target) => target[kind] !== targetId);
+    renderTargets();
+    changed();
+  }
+
+  const targetToggles = (kind, entries) => el('div', { className: 'colors' }, ...entries.map((entry) => toggle(
+    entry.name, scene.targets.some((target) => target[kind] === entry.id), (on) => setTarget(kind, entry.id, on))));
+  const singleFixtures = targetToggles('fixture', app.fixtures);
+
+  // --- Settings for each target ---
+
+  const targetList = el('div', { className: 'stack tight' });
+  const targetPanel = el('section', { className: 'panel' },
+    el('h3', {}, t('scenes.perTarget')), el('small', {}, t('scenes.perTargetHint')), targetList);
+  const cannot = el('p', { className: 'notice', role: 'status' });
   const open = new Set();
 
   function baseControls(assignment, capabilities) {
     const { base } = assignment;
-    const has = (name) => capabilities.includes(name);
+    const has = (name) => capabilities.includes(name)
+      && scene.parts.some((part) => PART_CAPABILITIES[part].includes(name));
     const set = (name) => (value) => { base[name] = value; changed(); };
     const controls = [];
     const fraction = (name, initial = 0) => controls.push(
       fractionSlider(t(`function.${name}`), base[name] ?? initial, set(name)));
 
-    if (hasLight(capabilities)) fraction('dimmer');
-    if (assignment.gradient === null && ['red', 'green', 'blue'].some(has)) {
+    // Without a dimmer channel, the colors get darker instead.
+    if (scene.parts.includes('brightness') && suits('brightness', capabilities)) fraction('dimmer');
+    if (assignment.gradient === null && RGB.some(has)) {
       const input = el('input', {
         type: 'color', value: `#${hexPart(base.red)}${hexPart(base.green)}${hexPart(base.blue)}`,
       });
       input.addEventListener('input', () => {
-        ['red', 'green', 'blue'].forEach((name, i) => {
+        RGB.forEach((name, i) => {
           base[name] = parseInt(input.value.slice(1 + i * 2, 3 + i * 2), 16) / 255;
         });
         changed();
@@ -539,7 +629,7 @@ export async function createSceneEditor(app, id) {
     const options = [['', t(noneText)], ...scene[list].map((_, i) => [i, t(nameKey, { letter: letter(i) })])];
     const controls = [field(t(`scenes.${key}Choice`), select(options, assignment[key] ?? '', (value) => {
       assignment[key] = value === '' ? null : Number(value);
-      renderFixtures(assignment.id, key);
+      renderTargets(keyOf(assignment), key);
       changed();
     }))];
     controls[0].dataset.key = key;
@@ -552,59 +642,59 @@ export async function createSceneEditor(app, id) {
     return controls;
   }
 
-  function fixtureCard(fixture) {
-    const capabilities = capabilitiesOf(fixture);
-    const assignment = scene.fixtures.find((entry) => entry.id === fixture.id);
-    const join = checkbox(t('scenes.takesPart'), Boolean(assignment), (checked) => {
-      if (checked) scene.fixtures.push(newAssignment(fixture));
-      else scene.fixtures = scene.fixtures.filter((entry) => entry.id !== fixture.id);
-      renderFixtures(fixture.id, 'join');
-      changed();
-    });
-    join.dataset.key = 'join';
-    const content = [join];
-    if (assignment) {
-      if (SUITS.gradient(capabilities)) {
-        content.push(...effectControls(assignment, 'gradient', 'gradients', 'scenes.noGradient', 'scenes.gradientName'));
-      }
-      if (SUITS.dimmer(capabilities)) {
-        content.push(...effectControls(assignment, 'dimmer', 'dimmers', 'scenes.noDimmer', 'scenes.dimmerName',
-          (effect) => effect.shape !== 'chase'));
-      }
-      if (SUITS.movement(capabilities)) {
-        content.push(...effectControls(assignment, 'movement', 'movements', 'scenes.noMovement', 'scenes.movementName'));
-      }
-      content.push(...baseControls(assignment, capabilities));
+  const keyOf = (target) => (target.group === undefined ? `fixture${target.fixture}` : `group${target.group}`);
+
+  function targetCard(target) {
+    const list = target.group === undefined ? app.fixtures : app.groups;
+    const name = list.find((entry) => entry.id === (target.group ?? target.fixture))?.name ?? '';
+    const capabilities = targetCapabilities(target);
+    const can = (part) => scene.parts.includes(part) && suits(part, capabilities);
+    const content = [];
+    if (can('color') && RGB.some((color) => capabilities.includes(color))) {
+      content.push(...effectControls(target, 'gradient', 'gradients', 'scenes.noGradient', 'scenes.gradientName'));
     }
-    const details = el('details', { className: 'card', open: open.has(fixture.id) },
-      el('summary', {}, el('strong', {}, fixture.name),
-        el('span', { className: 'muted' }, t(assignment ? 'scenes.on' : 'scenes.dark'))),
-      ...content);
-    details.dataset.fixture = fixture.id;
+    if (can('brightness')) {
+      content.push(...effectControls(target, 'dimmer', 'dimmers', 'scenes.noDimmer', 'scenes.dimmerName',
+        (effect) => effect.shape !== 'chase'));
+    }
+    if (can('movement')) {
+      content.push(...effectControls(target, 'movement', 'movements', 'scenes.noMovement', 'scenes.movementName'));
+    }
+    content.push(...baseControls(target, capabilities));
+    const key = keyOf(target);
+    const details = el('details', { className: 'card', open: open.has(key) },
+      el('summary', {}, el('strong', {}, name)),
+      ...(content.length > 0 ? content : [el('p', { className: 'muted' }, t('scenes.nothingToSet'))]));
+    details.dataset.target = key;
     details.addEventListener('toggle', () => {
-      if (details.open) open.add(fixture.id);
-      else open.delete(fixture.id);
+      if (details.open) open.add(key);
+      else open.delete(key);
     });
     return details;
   }
 
   // After a change, the focus returns to the control that caused it.
-  function renderFixtures(focusFixture, focusKey) {
-    fixtureList.replaceChildren(...app.fixtures.map(fixtureCard));
-    if (focusFixture === undefined) return;
-    fixtureList.querySelector(
-      `[data-fixture="${focusFixture}"] [data-key="${focusKey}"] :is(select, input)`)?.focus();
+  function renderTargets(focusTarget, focusKey) {
+    targetList.replaceChildren(...scene.targets.map(targetCard));
+    targetPanel.hidden = scene.targets.length === 0 || scene.parts.length === 0;
+    const all = [...new Set(scene.targets.flatMap(targetCapabilities))];
+    cannot.textContent = scene.targets.length > 0
+      ? scene.parts.filter((part) => !suits(part, all)).map((part) => t(`scenes.cannot.${part}`)).join(' ') : '';
+    if (focusTarget === undefined) return;
+    targetList.querySelector(
+      `[data-target="${focusTarget}"] [data-key="${focusKey}"] :is(select, input)`)?.focus();
   }
 
   // --- Actions ---
 
   async function save() {
+    const body = withoutUnusedParts(scene);
     const result = isNew
-      ? await app.save('POST', 'api/scenes', scene)
-      : await app.save('PUT', `api/scenes/${id}`, { ...scene, revision });
+      ? await app.save('POST', 'api/scenes', body)
+      : await app.save('PUT', `api/scenes/${id}`, { ...body, revision });
     if (!result) return;
     revision = result.revision;
-    saved = JSON.stringify(scene);
+    saved = JSON.stringify(body);
     bar.setTitle(scene.name);
     changed();
     if (isNew) app.navigate(`#/scenes/${result.id}`);
@@ -616,12 +706,12 @@ export async function createSceneEditor(app, id) {
   async function remove() {
     const yes = await ask({
       title: t('form.deleteTitle', { name: scene.name }),
-      text: t(app.state?.scene === sceneId ? 'scenes.deleteActive' : 'scenes.deleteText'),
+      text: t(app.state && layers.sceneState(app.state, sceneId) !== 'false' ? 'scenes.deleteActive' : 'scenes.deleteText'),
       action: t('form.delete'),
       danger: true,
     });
     if (!yes || !await app.save('DELETE', `api/scenes/${id}`)) return;
-    saved = JSON.stringify(scene);
+    saved = content();
     app.navigate('#/scenes');
   }
 
@@ -643,7 +733,8 @@ export async function createSceneEditor(app, id) {
   }
   showFadeTime();
 
-  const activate = button(t('scenes.activate'), () => app.change({ scene: sceneId }));
+  const layers = createLayers(app);
+  const activate = button(t('scenes.activate'), () => app.changeLayers({ scene: sceneId }));
   const bar = editorBar({
     title: isNew ? t('scenes.new') : loaded.name, back: '#/scenes', onSave: save,
   });
@@ -651,30 +742,36 @@ export async function createSceneEditor(app, id) {
     bar.element,
     ...(isNew ? [] : [el('div', { className: 'actions' }, activate,
       button(t('scenes.duplicate'), duplicate), button(t('form.delete'), remove, 'danger'))]),
+    problem,
     el('section', { className: 'panel' },
-      field(t('form.name'), nameInput(scene.name, (name) => { scene.name = name; changed(); })),
-      beatSelect(t('scenes.fade'), FADE_BEATS, scene.fadeBeats, t('scenes.inSeconds'), (beats) => {
+      field(t('form.name'), nameInput(scene.name, (name) => { scene.name = name; changed(); }))),
+    el('section', { className: 'panel' },
+      el('h3', {}, t('scenes.what')),
+      el('div', { className: 'colors', role: 'group', ariaLabel: t('scenes.what') },
+        ...PARTS.map((part) => toggle(t(`part.${part}`), scene.parts.includes(part), (on) => setPart(part, on)))),
+      el('small', {}, t('scenes.whatHint'))),
+    el('section', { className: 'panel' },
+      el('h3', {}, t('scenes.forWhom')),
+      app.groups.length > 0
+        ? targetToggles('group', app.groups) : el('p', { className: 'muted' }, t('groups.none')),
+      app.fixtures.length > 0
+        ? el('details', { className: 'card', open: scene.targets.some((target) => target.fixture !== undefined) },
+          el('summary', {}, el('strong', {}, t('scenes.singleFixtures'))), singleFixtures)
+        : el('p', { className: 'muted' }, t('fixtures.none')),
+      cannot),
+    gradients,
+    dimmers,
+    movements,
+    targetPanel,
+    el('section', { className: 'panel' },
+      beatSelect(t('scenes.fade'), FADE_BEATS, scene.fadeBeats, [[0, t('scenes.inSeconds')]], (beats) => {
         scene.fadeBeats = beats;
         showFadeTime();
         changed();
       }),
-      fadeTime,
-      checkbox(t('scenes.followsTempo'), scene.followsTempo, (checked) => {
-        scene.followsTempo = checked;
-        changed();
-      }),
-      checkbox(t('scenes.changesOnBeats'), scene.changesOnBeats, (checked) => {
-        scene.changesOnBeats = checked;
-        changed();
-      })),
-    gradients,
-    dimmers,
-    movements,
-    el('section', { className: 'panel' },
-      el('h3', {}, t('nav.fixtures')),
-      app.fixtures.length > 0 ? fixtureList : el('p', { className: 'empty' }, t('fixtures.none'))));
+      fadeTime));
   renderEffects();
-  renderFixtures();
+  renderTargets();
   changed();
 
   // --- Preview ---
@@ -699,7 +796,8 @@ export async function createSceneEditor(app, id) {
       bpm = audio.bpm > 0 ? audio.bpm : EXAMPLE_BPM;
     },
     showState(state) {
-      const isActive = state.scene === sceneId;
+      if (isNew) return;
+      const isActive = layers.sceneState(state, sceneId) === 'true';
       activate.disabled = isActive;
       activate.textContent = t(isActive ? 'scenes.isActive' : 'scenes.activate');
     },

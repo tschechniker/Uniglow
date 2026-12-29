@@ -1,6 +1,6 @@
 # Uniglow
 
-Uniglow ist ein Open-Source-Controller für DMX-Licht inklusive Moving Lights, inspiriert von WLED. Er analysiert Musik über einen Line-Eingang und passt Szenen und Geschwindigkeit daran an. Er läuft auf dem ESP32, später auch unter Linux, auf dem Raspberry Pi und in Docker.
+Uniglow ist ein Open-Source-Controller für DMX-Licht inklusive Moving Lights, inspiriert von WLED. Er analysiert Musik über einen Line-Eingang und passt die Geschwindigkeit der Effekte daran an. Er läuft auf dem ESP32, später auch unter Linux, auf dem Raspberry Pi und in Docker.
 
 Diese Regeln gelten für jede Änderung. Wenn eine Aufgabe einer Regel widerspricht, frag nach, statt sie zu umgehen.
 
@@ -33,14 +33,14 @@ WLED wird nur als Inspiration genannt. Uniglow darf nicht wie ein offizieller Ab
 
 ### Audio
 
-Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln → Szene oder Geschwindigkeit.
+Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln → Geschwindigkeit.
 
 - Der Plattformcode liefert nur Samples in festen Blöcken (Mono, Abtastrate als Parameter). Die gesamte Analyse liegt im Kern.
 - Die Analyse liefert Merkmale: Pegel, Bass/Mitten/Höhen, Beat, geschätztes Tempo (BPM) mit Verlässlichkeit und Stille.
 - Effekte und Szenen kennen nur diese Merkmale, nie rohe Samples.
-- Reaktionsregeln sind konfigurierbar und je Szene abschaltbar. Sie ändern die Geschwindigkeit oder wechseln die Szene.
+- Reaktionsregeln sind konfigurierbar und je Effekt abschaltbar. Sie ändern nur die Geschwindigkeit. Szenen wechselt die Musik vorerst nicht.
 - Die Empfindlichkeit passt sich automatisch an den Pegel an. Rauschen bei Stille darf keine Reaktion auslösen.
-- Geschwindigkeiten ändern sich geglättet und innerhalb fester Grenzen. Szenen haben eine Mindestdauer und werden überblendet, damit das Licht nicht hektisch wird.
+- Geschwindigkeiten ändern sich geglättet und innerhalb fester Grenzen. Szenen werden überblendet, damit das Licht nicht hektisch wird.
 - Ohne Signal oder bei unsicherem Tempo läuft Uniglow mit der eingestellten Grundgeschwindigkeit weiter.
 - Die Blitzfrequenz ist auch bei Audiosteuerung durch eine einstellbare Obergrenze beschränkt.
 - Die Audioanalyse darf die DMX-Ausgabe nie blockieren. Bei Überlast fallen Audioblöcke weg, keine DMX-Bilder.

@@ -15,10 +15,11 @@ using namespace uniglow;
 namespace {
 
 constexpr size_t kSmall = 16 * 4096;      // so that pages are reused often
-constexpr size_t kReal = 0x100000;        // as in partitions.csv
+constexpr size_t kReal = 0x200000;        // as in partitions.csv
 // All limits used up, with names and numbers that need many characters.
-constexpr size_t kLargestScene = 18899;
+constexpr size_t kLargestScene = 26000;
 constexpr size_t kLargestFixture = 1698;
+constexpr size_t kLargestGroup = 1000;
 
 std::mt19937 generator(1);
 
@@ -114,7 +115,8 @@ void testPowerFailureWithController() {
       flash.restorePower();
       NvsStorage storage;
       const auto controller = load(storage);
-      CHECK(controller->show().sceneCount == 3 && controller->show().patch.size() == 4);
+      CHECK(controller->show().sceneCount == 9 && controller->show().groupCount == 2 &&
+            controller->show().patch.size() == 4);
       if (!wasCut) break;
       ++failures;
     }
@@ -140,7 +142,7 @@ void testPowerFailureWithController() {
     const Show& show = controller->show();
     const bool isDeleted = show.findFixture(2) == Show::kNotFound;
     CHECK(isDeleted || !sawDeleted);
-    CHECK(show.sceneCount == 4 || (show.sceneCount == 3 && !sawCopied));
+    CHECK(show.sceneCount == 10 || (show.sceneCount == 9 && !sawCopied));
     if (!wasCut) {
       CHECK(sawDeleted && sawCopied);
       break;
@@ -222,9 +224,12 @@ void testLargestShowFits() {
     CHECK(storage.quarantine({StorageKind::Settings}));
   }
   CHECK(storage.write({StorageKind::Settings}, randomText(300)));
-  CHECK(storage.write({StorageKind::Live}, randomText(200)));
+  CHECK(storage.write({StorageKind::Live}, randomText(2500)));
   for (uint32_t id = 1; id <= kMaxFixtures; ++id) {
     CHECK(storage.write({StorageKind::Fixture, id}, randomText(kLargestFixture)));
+  }
+  for (uint32_t id = 1; id <= kMaxGroups; ++id) {
+    CHECK(storage.write({StorageKind::Group, id}, randomText(kLargestGroup)));
   }
   for (uint32_t i = 0; i < 1000; ++i) {
     const std::string text = randomText(kLargestScene);

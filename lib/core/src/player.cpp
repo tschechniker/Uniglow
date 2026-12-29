@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "uniglow/player.h"
+
+#include <algorithm>
+#include <limits>
+
+namespace uniglow {
+
+namespace {
+
+constexpr int8_t kNone = SceneTarget::kNone;
+
+Phase phaseOf(const BeatCycle& cycle, float direction) {
+  return Phase(direction < 0.0F ? 0U - cycle.value() : cycle.value());
+}
+
+float speedOf(const EffectSpeed& speed, bool followsTempo) {
+  return followsTempo ? speed.base * speed.tempoFactor : speed.base;
+}
+
+}  // namespace
+
+SceneCast castOf(const Show& show, const Scene& scene) {
+  constexpr uint8_t kFree = 0xFF;
+  std::array<uint8_t, kMaxFixtures> owners;
+  owners.fill(kFree);
+  for (uint8_t i = 0; i < scene.targetCount; ++i) {
+    if (scene.targets[i].isGroup) continue;
+    const size_t fixture = show.findFixture(scene.targets[i].id);
+    if (fixture != Show::kNotFound) owners[fixture] = i;
+  }
+  SceneCast cast;
+  const auto add = [&](size_t fixture, uint8_t target) {
+    cast.members[cast.count++] = {static_cast<uint8_t>(fixture), target};
+  };
+  for (uint8_t i = 0; i < scene.targetCount; ++i) {
+    if (!scene.targets[i].isGroup) {
+      const size_t fixture = show.findFixture(scene.targets[i].id);
+      if (fixture != Show::kNotFound && owners[fixture] == i) add(fixture, i);
+      continue;
+    }
+    const size_t index = show.findGroup(scene.targets[i].id);
+    if (index == Show::kNotFound) continue;
+    const FixtureGroup& group = show.groups[index];
+    for (size_t k = 0; k < group.fixtureCount; ++k) {
+      const size_t fixture = group.fixtures[k];
+      if (!show.patch.has(fixture) || owners[fixture] != kFree) continue;
+      owners[fixture] = i;
+      add(fixture, i);
+    }
+  }
+  return cast;
+}
+
+bool FixtureUse::operator==(const FixtureUse& other) const {
+  return base == other.base && gradient == other.gradient && movement == other.movement &&
+         dimmer == other.dimmer && chasePosition == other.chasePosition &&
+         gradientOffset == other.gradientOffset && movementOffset == other.movementOffset &&
+         dimmerOffset == other.dimmerOffset;
+}
+
+void SceneUses::resolve(const Show& show, const Scene& scene) {
+  using Counts = std::array<uint8_t, kMaxSceneEffects>;
+  fixtures.fill(FixtureUse());
+  Counts gradients{};
+  Counts movements{};
+  Counts dimmers{};
+  const SceneCast cast = castOf(show, scene);
+  // The first round counts the fixtures of each effect, the second one uses it.
+  for (const bool isCounting : {true, false}) {
+    Counts gradientPositions{};
+    Counts movementPositions{};
+    Counts dimmerPositions{};
+    for (size_t i = 0; i < cast.count; ++i) {
+      const size_t fixture = cast.members[i].fixture;
+      const SceneTarget& target = scene.targets[cast.members[i].target];
+      const FixtureProfile& profile = show.patch.profile(fixture);
+      const auto isUsed = [&](ScenePart part, int8_t effect) {
+        return effect != kNone && scene.controls(part) && suits(profile, part);
+      };
+      FixtureUse& use = fixtures[fixture];
+      use.base = target.base;
+      if (isUsed(ScenePart::Color, target.gradient)) {
+        const auto effect = static_cast<size_t>(target.gradient);
+        use.gradient = target.gradient;
+        use.gradientOffset = target.gradientOffset +
+                             spreadOffset(scene.gradients[effect].spread,
+                                          gradientPositions[effect]++, gradients[effect]);
+      }
+      if (isUsed(ScenePart::Movement, target.movement)) {
+        const auto effect = static_cast<size_t>(target.movement);
+        use.movement = target.movement;
+        use.movementOffset = target.movementOffset +
+                             spreadOffset(scene.movements[effect].spread,
+                                          movementPositions[effect]++, movements[effect]);
+      }
+      if (isUsed(ScenePart::Brightness, target.dimmer)) {
+        const auto effect = static_cast<size_t>(target.dimmer);
+        use.dimmer = target.dimmer;
+        use.chasePosition = dimmerPositions[effect]++;
+        use.dimmerOffset = target.dimmerOffset + spreadOffset(scene.dimmers[effect].spread,
+                                                              use.chasePosition, dimmers[effect]);
+      }
+    }
+    if (!isCounting) break;
+    gradients = gradientPositions;
+    movements = movementPositions;
+    dimmers = dimmerPositions;
+  }
+  chaseLengths = dimmers;
+}
+
+void ScenePlayer::start(const SceneInfo& info, const Scene& scene, const SceneUses& uses,
+                        const BeatTime& time) {
+  gradientPhases_.fill(Phase());
+  movementPhases_.fill(Phase());
+  dimmerPhases_.fill(Phase());
+  // Without effects, all of them are new and begin with this beat.
+  gradientCount_ = movementCount_ = dimmerCount_ = 0;
+  replace(info, scene, uses, time);
+}
+
+void ScenePlayer::replace(const SceneInfo& info, const Scene& scene, const SceneUses& uses,
+                          const BeatTime& time) {
+  // Effects that are new or now take another number of beats begin on a beat.
+  for (size_t i = 0; i < kMaxSceneEffects; ++i) {
+    if (i >= gradientCount_ || gradients_[i].beatsPerColor != scene.gradients[i].beatsPerColor) {
+      gradientBeats_[i].start(time);
+    }
+    if (i >= movementCount_ || movements_[i].beatsPerCycle != scene.movements[i].beatsPerCycle) {
+      movementBeats_[i].start(time);
+    }
+    if (i >= dimmerCount_ || dimmers_[i].beatsPerCycle != scene.dimmers[i].beatsPerCycle) {
+      dimmerBeats_[i].start(time);
+    }
+  }
+  info_ = info;
+  uses_ = uses;
+  gradients_ = scene.gradients;
+  movements_ = scene.movements;
+  dimmers_ = scene.dimmers;
+  gradientCount_ = scene.gradientCount;
+  movementCount_ = scene.movementCount;
+  dimmerCount_ = scene.dimmerCount;
+  clearShares();
+}
+
+void ScenePlayer::advance(uint32_t elapsedMs, const EffectSpeed& speed, float maxFlashHz,
+                          const BeatTime& time) {
+  for (size_t i = 0; i < gradientCount_; ++i) {
+    const ColorGradient& gradient = gradients_[i];
+    const float flashHz = gradientShares_[i] ? maxFlashHz / 2.0F : maxFlashHz;
+    if (gradient.beatsPerColor > 0) {
+      // One flash takes two color changes: on and off.
+      gradientBeats_[i].advance(time, gradient.beatsPerColor, gradient.colorCount,
+                                flashHz * 2.0F);
+      gradientPhases_[i] = phaseOf(gradientBeats_[i], gradient.cyclesPerSecond);
+      continue;
+    }
+    const float cycles = gradient.cyclesPerSecond * speedOf(speed, gradient.followsTempo);
+    gradientPhases_[i].advance(elapsedMs, gradient.limitedSpeed(cycles, flashHz));
+  }
+  for (size_t i = 0; i < movementCount_; ++i) {
+    const Movement& movement = movements_[i];
+    if (movement.beatsPerCycle > 0) {
+      movementBeats_[i].advance(time, movement.beatsPerCycle, movement.beatSteps(),
+                                std::numeric_limits<float>::infinity());
+      movementPhases_[i] = phaseOf(movementBeats_[i], movement.cyclesPerSecond);
+    } else {
+      movementPhases_[i].advance(
+          elapsedMs, movement.cyclesPerSecond * speedOf(speed, movement.followsTempo));
+    }
+  }
+  for (size_t i = 0; i < dimmerCount_; ++i) {
+    const DimmerEffect& dimmer = dimmers_[i];
+    const float limit = dimmer.maxSpeed(dimmerShares_[i] ? maxFlashHz / 2.0F : maxFlashHz);
+    const uint32_t steps = dimmer.steps(uses_.chaseLengths[i]);
+    if (dimmer.beatsPerCycle > 0) {
+      dimmerBeats_[i].advance(time, dimmer.beatsPerCycle, steps, limit);
+      dimmerPhases_[i] = phaseOf(dimmerBeats_[i], dimmer.cyclesPerSecond);
+    } else {
+      const float wanted = dimmer.cyclesPerSecond * speedOf(speed, dimmer.followsTempo);
+      const float cycles = std::clamp(wanted, -limit, limit);
+      dimmerPhases_[i].advance(elapsedMs, cycles / static_cast<float>(steps));
+    }
+  }
+}
+
+void ScenePlayer::render(size_t fixture, ScenePart part, FixtureState& state) const {
+  const FixtureUse& use = uses_.fixtures[fixture];
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if (partOf(capability) == part) state.set(capability, use.base.get(capability));
+  }
+  if (part == ScenePart::Color && use.gradient != kNone) {
+    const auto index = static_cast<size_t>(use.gradient);
+    const Rgb color = gradients_[index].sample(gradientPhases_[index].shifted(use.gradientOffset));
+    state.set(Capability::Red, color.red)
+        .set(Capability::Green, color.green)
+        .set(Capability::Blue, color.blue);
+  }
+  if (part == ScenePart::Movement && use.movement != kNone) {
+    const auto index = static_cast<size_t>(use.movement);
+    const PanTilt position =
+        movements_[index].sample(movementPhases_[index].shifted(use.movementOffset));
+    state.set(Capability::Pan, position.pan).set(Capability::Tilt, position.tilt);
+  }
+  if (part == ScenePart::Brightness && use.dimmer != kNone) {
+    const auto index = static_cast<size_t>(use.dimmer);
+    const DimmerEffect& dimmer = dimmers_[index];
+    const bool isChase = dimmer.shape == DimmerShape::Chase;
+    const uint32_t level =
+        dimmer.sample(dimmerPhases_[index].shifted(isChase ? 0 : use.dimmerOffset),
+                      use.chasePosition, uses_.chaseLengths[index]);
+    const uint32_t base = state.get(Capability::Dimmer);
+    state.set(Capability::Dimmer, static_cast<uint16_t>(base * level / kFullValue));
+  }
+}
+
+void ScenePlayer::clearShares() {
+  gradientShares_.fill(false);
+  dimmerShares_.fill(false);
+}
+
+void ScenePlayer::shareGradient(size_t fixture) {
+  gradientShares_[static_cast<size_t>(uses_.fixtures[fixture].gradient)] = true;
+}
+
+void ScenePlayer::shareDimmer(size_t fixture) {
+  dimmerShares_[static_cast<size_t>(uses_.fixtures[fixture].dimmer)] = true;
+}
+
+bool ScenePlayer::changesColor(size_t fixture) const {
+  const int8_t gradient = uses_.fixtures[fixture].gradient;
+  return gradient != kNone && gradients_[static_cast<size_t>(gradient)].colorCount > 1;
+}
+
+bool ScenePlayer::changesBrightness(size_t fixture) const {
+  return uses_.fixtures[fixture].dimmer != kNone;
+}
+
+}  // namespace uniglow

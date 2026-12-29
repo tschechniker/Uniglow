@@ -91,6 +91,13 @@ Measure the modules without power and without any wires.
 | no connection | **10 kΩ between DI and 3.3 V.** In the diagram, `D4` then goes to the 3.3 V pin of the board instead of GND. |
 | anything else | Stop. This guide does not cover the module. |
 
+**MAX485, between DE and VCC, and between RE and VCC.** The chip only sends while DE is high, and it has no pull-up resistors of its own. Many modules add them:
+
+| Result | `P8` and `P9` |
+|---|---|
+| about 10 kΩ on both | The module already pulls DE and RE high. You can leave out both wires, but they do no harm. |
+| anything else | Both wires are needed. Without them the pins may float: DMX can seem to work and fail later. |
+
 **MAX485, between A and B:** about 120 Ω means that the module has a terminator. This is right as long as Uniglow is at the beginning of the DMX line.
 
 **PCM1808,** only for the line input:
@@ -100,7 +107,7 @@ Measure the modules without power and without any wires.
 
 ### 5. Connect DMX
 
-1. Connect the supply of the MAX485 module (`P6`, `P7`), and tie `DE` and `RE` to +5 V (`P8`, `P9`).
+1. Connect the supply of the MAX485 module (`P6`, `P7`), and tie `DE` and `RE` to +5 V (`P8`, `P9`). Only a module with its own pull-up resistors works without `P8` and `P9`, see [step 4](#4-check-the-modules).
 2. Solder R1 and R2 close to the module (`D1` to `D4`). **R1 = 1 kΩ is always needed.** It limits the current into DI if the ESP32 runs while the module has no power, for example during flashing. This lowers the risk, but the datasheet does not name a permitted current.
 3. Connect the XLR socket: pin 1 to GND, pin 2 to B, pin 3 to A (`D5` to `D7`). The numbers are printed next to the contacts.
 4. **Never connect RO.** It carries 5 V and can damage the ESP32.

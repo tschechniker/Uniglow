@@ -521,6 +521,44 @@ static void test_chase_ignores_unknown_places() {
   TEST_ASSERT_FALSE(chaseOf(static_cast<ChasePattern>(kChasePatternCount)).isValid());
 }
 
+static void test_spread_puts_later_fixtures_behind() {
+  const uint32_t row[] = {0, 3 * kQuarter, 2 * kQuarter, kQuarter};
+  const uint32_t center[] = {2 * kQuarter, 0, 0, 2 * kQuarter};
+  for (uint32_t i = 0; i < 4; ++i) {
+    TEST_ASSERT_EQUAL_HEX32(0, spreadOffset(Spread::Same, i, 4));
+    TEST_ASSERT_EQUAL_HEX32(row[i], spreadOffset(Spread::Row, i, 4));
+    TEST_ASSERT_EQUAL_HEX32(center[i], spreadOffset(Spread::Center, i, 4));
+    TEST_ASSERT_EQUAL_HEX32(i % 2 * 0x80000000U, spreadOffset(Spread::Alternate, i, 4));
+    for (uint32_t k = 0; k < i; ++k) {
+      const uint32_t distance =
+          spreadOffset(Spread::Random, i, 4) - spreadOffset(Spread::Random, k, 4);
+      TEST_ASSERT_TRUE(distance > kQuarter / 4 && distance < 0U - kQuarter / 4);
+    }
+  }
+  TEST_ASSERT_EQUAL_HEX32(0, spreadOffset(Spread::Center, 1, 3));  // the one in the middle
+  for (size_t i = 0; i < kSpreadCount; ++i) {
+    const auto spread = static_cast<Spread>(i);
+    TEST_ASSERT_EQUAL_HEX32(0, spreadOffset(spread, 0, 0));
+    TEST_ASSERT_EQUAL_HEX32(0, spreadOffset(spread, 5, 4));  // out of range
+    if (spread != Spread::Random) TEST_ASSERT_EQUAL_HEX32(0, spreadOffset(spread, 0, 1));
+    ColorGradient gradient;
+    gradient.colorCount = 1;
+    gradient.spread = spread;
+    TEST_ASSERT_TRUE(gradient.isValid());
+  }
+  const auto unknown = static_cast<Spread>(kSpreadCount);
+  ColorGradient gradient;
+  gradient.colorCount = 1;
+  gradient.spread = unknown;
+  TEST_ASSERT_FALSE(gradient.isValid());
+  Movement movement;
+  movement.spread = unknown;
+  TEST_ASSERT_FALSE(movement.isValid());
+  DimmerEffect dimmer;
+  dimmer.spread = unknown;
+  TEST_ASSERT_FALSE(dimmer.isValid());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_phase_advances_by_speed);
@@ -555,5 +593,6 @@ int main() {
   RUN_TEST(test_chase_fades_between_steps);
   RUN_TEST(test_soft_chases_never_jump);
   RUN_TEST(test_chase_ignores_unknown_places);
+  RUN_TEST(test_spread_puts_later_fixtures_behind);
   return UNITY_END();
 }
