@@ -16,7 +16,9 @@ export function createTempo(...children) {
         beat.classList.add('hit');
       }
       beats = audio.beats;
-      const value = audio.silence ? t('audio.isSilent') : `${formatNumber(audio.bpm)} BPM`;
+      let value = `${formatNumber(audio.bpm)} BPM`;
+      if (audio.silence) value = t('audio.isSilent');
+      else if (audio.bpm === 0) value = t('audio.noTempo');
       if (text.textContent !== value) text.textContent = value;
     },
   };

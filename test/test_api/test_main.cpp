@@ -437,6 +437,53 @@ static void test_effects_list_all_movement_shapes() {
                                 "\"star\",\"random\",\"points\"]") != std::string::npos);
 }
 
+class OneAudioSource : public AudioSources {
+ public:
+  bool isAvailable() const override { return true; }
+  bool get(size_t index, AudioSource& source) const override {
+    if (index > 0) return false;
+    source.id.set("line");
+    source.name.set("Line \"in\"");
+    source.kind = AudioSourceKind::Input;
+    return true;
+  }
+  void select(std::string_view) override {}
+  AudioState state() const override { return AudioState::Running; }
+  uint32_t revision() const override { return 7; }
+  void read(AudioFeatures&) const override {}
+};
+
+static void test_audio_sources() {
+  const char* const path = "/api/audio/source";
+  TEST_ASSERT_EQUAL_STRING(R"({"service":"none","revision":0,"sources":[]})",
+                           bodyOf(send(HttpMethod::Get, "/api/audio/sources")).c_str());
+  expectError(404, "not_found", send(HttpMethod::Put, path, R"({"id":"line"})"));
+
+  OneAudioSource sources;
+  controller->setAudioSources(sources);
+  const std::string line = R"({"id":"line","name":"Line \"in\"","kind":"input"})";
+  TEST_ASSERT_EQUAL_STRING((R"({"service":"running","revision":7,"sources":[)" + line + "]}").c_str(),
+                           bodyOf(send(HttpMethod::Get, "/api/audio/sources")).c_str());
+  send(HttpMethod::Put, path, R"({"id":"line"})");
+  controller->renderFrame(0);
+  TEST_ASSERT_TRUE(bodyOf(send(HttpMethod::Get, "/api/state"))
+                       .find(R"("audio":{"state":"running","sourcesRevision":7,"source":)" + line) !=
+                   std::string::npos);
+
+  for (const char* body : {"{}", R"({"id":""})", R"({"id":1})"}) {
+    expectError(400, "invalid_value", send(HttpMethod::Put, path, body));
+  }
+  expectError(400, "invalid_value",
+              send(HttpMethod::Put, path, R"({"id":")" + std::string(129, 'a') + R"("})"));
+  expectError(400, "unknown_field", send(HttpMethod::Put, path, R"({"id":null,"x":1})"));
+  expectError(404, "not_found", send(HttpMethod::Put, path, R"({"id":"other"})"));
+  expectError(405, "method_not_allowed", send(HttpMethod::Get, path));
+  expectError(405, "method_not_allowed", send(HttpMethod::Post, "/api/audio/sources", "{}"));
+  TEST_ASSERT_TRUE(controller->live().audioSource.id.view() == "line");
+  TEST_ASSERT_TRUE(bodyOf(send(HttpMethod::Put, path, R"({"id":null})")).find("\"source\":null") !=
+                   std::string::npos);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_reads_the_state);
@@ -454,6 +501,7 @@ int main() {
   RUN_TEST(test_largest_list_of_groups_fits);
   RUN_TEST(test_largest_answers_fit);
   RUN_TEST(test_settings_and_simulation);
+  RUN_TEST(test_audio_sources);
   RUN_TEST(test_effects_describe_the_limits);
   RUN_TEST(test_dmx_event_contains_all_channels);
   RUN_TEST(test_frame_contains_all_fixtures);

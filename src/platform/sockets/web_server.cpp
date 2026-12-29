@@ -66,8 +66,8 @@ bool makeNonBlocking(int fd) { return ::fcntl(fd, F_SETFL, O_NONBLOCK) == 0; }
 // Operating the show must not wait for somebody's long upload. The answers to
 // these requests are short.
 bool hasShortAnswer(std::string_view path) {
-  return path == "/api/state" || path == "/api/simulation" || path == "/api/events" ||
-         path == "/api/events/dmx";
+  return path == "/api/state" || path == "/api/simulation" ||
+         path == "/api/audio/source" || path == "/api/events" || path == "/api/events/dmx";
 }
 
 }  // namespace

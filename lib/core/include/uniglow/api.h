@@ -43,6 +43,8 @@ class Api {
   ApiResponse handleState(const HttpRequest& request, std::string_view body);
   ApiResponse handleLayers(const HttpRequest& request, std::string_view body);
   ApiResponse handleSimulation(const HttpRequest& request, std::string_view body);
+  ApiResponse handleAudioSources(const HttpRequest& request);
+  ApiResponse handleAudioSource(const HttpRequest& request, std::string_view body);
   ApiResponse handleSettings(const HttpRequest& request, std::string_view body);
   ApiResponse handleScenes(const HttpRequest& request, std::string_view body);
   ApiResponse handleScene(const HttpRequest& request, std::string_view body, uint32_t id);

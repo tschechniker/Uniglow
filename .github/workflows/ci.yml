@@ -100,6 +100,7 @@ jobs:
       - run: test/embed_web/run.py
       - run: test/hardware/run.py
       - run: test/storage/run.py
+      - run: test/pulse/run.py
       - run: pio test -e native
       - run: pio run -e native
       - run: test/integration/run.py

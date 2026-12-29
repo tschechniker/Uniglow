@@ -17,10 +17,14 @@ import re
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
+
+sys.dont_write_bytecode = True
+from pulse_server import PulseServer  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = os.environ.get("UNIGLOW_BINARY", str(ROOT / ".pio/build/native/uniglow"))
@@ -30,9 +34,11 @@ TIMEOUT = 5
 class Program:
     """A running Uniglow."""
 
-    def __init__(self, data, *arguments):
+    def __init__(self, data, *arguments, audio="/does/not/exist"):
+        # Never listens to the computer that runs the tests.
         self.process = subprocess.Popen(
             [BINARY, "--port", "0", "--data", str(data), *arguments],
+            env={**os.environ, "PULSE_SERVER": f"unix:{audio}"},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.output = ""
         for line in self.process.stdout:
@@ -423,6 +429,105 @@ class EventsTest(ServerTest):
         events.wait_for("frame", lambda data: data["audio"]["silence"])
 
 
+class AudioTest(ServerTest):
+    """Listens to a simulated audio service."""
+
+    LINE = {"id": "line", "name": "Line in", "kind": "input"}
+    SPEAKERS = {"id": "out.monitor", "name": "Speakers", "kind": "playback"}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.root = pathlib.Path(cls.directory.name)
+        cls.socket = cls.root / "native"
+        cls.start_program()
+
+    @classmethod
+    def start_program(cls):
+        cls.program = Program(cls.root / "data", audio=cls.socket)
+        cls.port = cls.program.port
+
+    def setUp(self):
+        self.server = PulseServer(self.socket)
+        self.server.sources = {"line": ("Line in", None, 0.1),
+                               "out.monitor": ("Monitor of Speakers", 3, 1)}
+        self.server.start()
+        self.addCleanup(lambda: self.server.listener and self.server.stop())
+        self.addCleanup(self.api, "PUT", "/api/audio/source", {"id": None})
+        self.wait_for_state(lambda state: self.sources()["service"] == "running")
+
+    def sources(self):
+        result = self.api("GET", "/api/audio/sources")
+        del result["revision"]
+        return result
+
+    def select(self, source, status=200):
+        return self.api("PUT", "/api/audio/source", {"id": source}, status)
+
+    def wait_for_state(self, accept):
+        end = time.monotonic() + 2 * TIMEOUT
+        while time.monotonic() < end:
+            state = self.api("GET", "/api/state")
+            if accept(state):
+                return state
+            time.sleep(0.02)
+        self.fail(f"last state: {state['audio']}")
+
+    def wait_for_audio(self, name):
+        return self.wait_for_state(lambda state: state["audio"]["state"] == name)["audio"]
+
+    def wait_for_level(self, low, high):
+        return self.events().wait_for(
+            "frame", lambda frame: low <= frame["audio"]["level"] <= high)["audio"]
+
+    def test_listens_to_the_chosen_source(self):
+        self.assertEqual({"service": "running", "sources": [self.LINE, self.SPEAKERS]}, self.sources())
+        self.assertIsNone(self.server.recorded)  # nobody has asked for it
+        self.select("line")
+        self.assertEqual(self.LINE, self.wait_for_audio("running")["source"])
+        audio = self.wait_for_level(0.59, 0.61)
+        self.assertEqual((False, 0), (audio["silence"], audio["bpm"]))
+        self.select("out.monitor")
+        self.wait_for_level(0.99, 1)
+        self.select("other", 404)
+        self.assertEqual("out.monitor", self.server.recorded)
+        self.select(None)
+        self.wait_for_audio("simulated")
+        self.wait_for_state(lambda _: self.server.recorded is None)
+
+    def test_source_disappears_and_returns(self):
+        self.select("line")
+        self.wait_for_level(0.59, 0.61)
+        self.server.remove("line")
+        self.assertEqual(self.LINE, self.wait_for_audio("missing")["source"])
+        self.assertTrue(self.wait_for_level(0, 0)["silence"])
+        self.assertEqual([self.SPEAKERS], self.sources()["sources"])
+        self.server.add("line", "Line in", None, 0.1)
+        self.wait_for_level(0.59, 0.61)
+        self.assertEqual("line", self.server.recorded)
+
+    def test_service_restarts(self):
+        self.select("line")
+        self.wait_for_audio("running")
+        self.server.stop()
+        self.wait_for_audio("unavailable")
+        self.assertEqual({"service": "unavailable", "sources": []}, self.sources())
+        self.server.damage = True  # first it only sends nonsense
+        self.server.start()
+        time.sleep(0.5)
+        self.assertEqual("unavailable", self.sources()["service"])
+        self.server.damage = False
+        self.wait_for_audio("running")
+        self.wait_for_level(0.59, 0.61)
+
+    def test_choice_survives_a_restart(self):
+        self.select("out.monitor")
+        self.wait_for_audio("running")
+        self.assertEqual(0, self.program.stop())
+        type(self).start_program()
+        self.assertEqual(self.SPEAKERS, self.wait_for_audio("running")["source"])
+
+
 class StorageTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -528,7 +633,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (6, "newer")):
+        for version, name in ((3, "older"), (7, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 

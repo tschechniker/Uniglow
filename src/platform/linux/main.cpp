@@ -7,6 +7,7 @@
 #include "platform/linux/console_demo.h"
 #include "platform/linux/file_storage.h"
 #include "platform/linux/options.h"
+#include "platform/linux/pulse_sources.h"
 #include "platform/linux/render_thread.h"
 #include "platform/linux/simulated_dmx_output.h"
 #include "platform/linux/static_files.h"
@@ -37,7 +38,10 @@ int serve(const uniglow::Options& options) {
   std::string problem;
   uniglow::FileStorage storage;
   if (!storage.open(data, problem)) return fail(problem);
+  // The controller uses it until the end.
+  uniglow::PulseSources audio;
   const auto controller = std::make_unique<uniglow::Controller>();
+  controller->setAudioSources(audio);
   if (!controller->open(storage)) {
     const uniglow::StorageState state = controller->storageState();
     const char* const reason = state == uniglow::StorageState::Older   ? "an older version has written"
@@ -68,7 +72,7 @@ int serve(const uniglow::Options& options) {
   uniglow::SimulatedDmxOutput output(nullptr, 0, 1);
   const uniglow::RenderThread render(*controller, output);
 
-  std::printf("Uniglow %s with simulated music and DMX output\n", uniglow::version());
+  std::printf("Uniglow %s with simulated DMX output\n", uniglow::version());
   std::printf("Data directory: %s\n", data.c_str());
   if (!isLocal) {
     std::printf("Warning: everyone in the network can control Uniglow without a password\n");

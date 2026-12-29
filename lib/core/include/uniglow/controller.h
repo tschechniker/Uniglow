@@ -38,6 +38,10 @@ struct LiveState {
   float bpm = 120.0F;
   float level = 1.0F;
   bool silence = false;
+  // Where the music comes from. Without an id, it is simulated.
+  AudioSource audioSource;
+  AudioState audioState = AudioState::Simulated;
+  uint32_t audioSourcesRevision = 0;  // of the list of sources
   DmxState dmx = DmxState::Simulated;
 };
 
@@ -75,10 +79,10 @@ enum class EditResult : uint8_t {
 // new members. The document "format" contains {"format": <version>} and is the
 // first one that is written. Uniglow leaves shows in versions that it cannot
 // read alone.
-constexpr uint32_t kStorageFormat = 5;
+constexpr uint32_t kStorageFormat = 6;
 // The oldest version that is valid in the current one without a conversion.
 // Version 5 only added channels with a fixed value, sections of fixtures and
-// effects for whole fixtures.
+// effects for whole fixtures, version 6 the source of the music.
 constexpr uint32_t kOldestStorageFormat = 4;
 
 enum class StorageState : uint8_t {
@@ -124,6 +128,9 @@ class Controller {
   // For a storage that could not even be opened.
   void setStorageUnreadable() { storageState_ = StorageState::Unreadable; }
 
+  // For platforms that can listen to real music. Must be called before open().
+  void setAudioSources(AudioSources& sources) { audioSources_ = &sources; }
+
   // --- Render thread ---
 
   // Computes the frame for this point in time. The result is valid until the
@@ -144,6 +151,12 @@ class Controller {
 
   // Ends all scenes for one part. The brightness is then off, also for colors.
   EditResult clearPart(ScenePart part, uint32_t groupId = 0);
+
+  // Listens to one of the audio sources or, without an id, to the simulation.
+  // The current source can be chosen again, even if it is missing.
+  EditResult selectAudioSource(std::string_view id);
+  // Null if the platform has none.
+  const AudioSources* audioSources() const { return audioSources_; }
 
   LiveState live() const;
   void copyFrame(FrameSnapshot& frame) const;
@@ -178,6 +191,7 @@ class Controller {
   void takeChanges();
   void publish();
 
+  void useAudioSource(const AudioSource& source);
   void useSampleShow();
   bool saveSampleShow();
   bool isUnfinishedSampleShow();
@@ -223,6 +237,8 @@ class Controller {
 
   // API thread only.
   Storage* storage_ = nullptr;
+  // Set before the threads start. Its functions say who may call them.
+  AudioSources* audioSources_ = nullptr;
   uint32_t nextId_ = 1;
   StorageState storageState_ = StorageState::None;
   LiveSavePolicy policy_;
@@ -240,6 +256,7 @@ class Controller {
   // Render thread only.
   Engine engine_;
   SimulatedFeatures music_;
+  bool isSimulated_ = true;
   AudioFeatures features_;
   uint32_t frame_ = 0;
   DmxState dmxState_ = DmxState::Simulated;

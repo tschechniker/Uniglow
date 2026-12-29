@@ -6,7 +6,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 
-> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. Music is still simulated, and so is the DMX output on Linux.
+> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. Uniglow cannot find the tempo of real music yet, so effects follow simulated music only. The DMX output on Linux is simulated as well.
 
 ## Status
 
@@ -22,11 +22,11 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Colors, brightness, movements and fades in time with the beat | works, with simulated music |
 | Reactions: speed follows the tempo, adjustable for each effect | works, with simulated music |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
-| Analysis of a line input | planned |
+| Listening to real music | level only, through PulseAudio or PipeWire on Linux; tempo and the ESP32 are planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
 | Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
-| Linux | works, with simulated music and DMX output |
+| Linux | works, with simulated DMX output |
 | Raspberry Pi and Docker | planned |
 | Art-Net, sACN and USB DMX | planned |
 
@@ -184,7 +184,7 @@ pio run -e native
 .pio/build/native/uniglow
 ```
 
-Then open <http://localhost:8080>. On the first start, Uniglow creates two RGB spots, two moving heads, a group for each and nine scenes. The music is simulated: you set its tempo and level in the audio view.
+Then open <http://localhost:8080>. On the first start, Uniglow creates two RGB spots, two moving heads, a group for each and nine scenes. At first, the music is simulated: you set its tempo and level in the audio view.
 
 Uniglow saves everything you change in `~/.local/share/uniglow`, or in `$XDG_DATA_HOME/uniglow` if that variable is set. Damaged files are kept as `*.broken`.
 
@@ -197,6 +197,20 @@ Uniglow saves everything you change in `~/.local/share/uniglow`, or in `$XDG_DAT
 | `--help` | all options |
 
 > **No password:** by default, only your own computer can reach Uniglow. With `--listen`, everyone in the network can control it. Never make it reachable from the internet.
+
+### Listen to music
+
+Choose the music source in the audio view. Uniglow finds everything that PipeWire or PulseAudio offer:
+
+- **External input:** a line input, a microphone or a USB sound card. Set its recording level, and whether it uses the line input or the microphone, in the sound settings of your system.
+- **Sound of this computer:** everything that goes to one of its outputs, for example from a browser or a music player.
+- **Simulation:** no sound at all, you set the tempo yourself.
+
+So far, Uniglow only measures the level of real music. Until it also finds the tempo, effects run at the base speed.
+
+Uniglow keeps listening to the source you have chosen, also after a restart. If the source is unplugged, the light continues at the base speed until it is back. The sound is only analyzed in memory, never saved or transmitted.
+
+The sound service must run for the same user as Uniglow. If its socket is somewhere else, for example in a container, set `PULSE_SERVER=unix:/path/to/socket`. Services on other computers are not supported.
 
 ### Console demo
 
