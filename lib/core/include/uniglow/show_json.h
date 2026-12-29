@@ -24,6 +24,7 @@ std::string_view capabilityName(Capability capability);
 
 // Name of a part in JSON, for example "color", and the other way round.
 std::string_view scenePartName(ScenePart part);
+std::string_view energyLevelName(EnergyLevel level);
 bool readScenePart(const JsonValue& value, ScenePart& part);
 
 // Name of a spread in JSON, for example "center".

@@ -42,9 +42,17 @@ bool suits(CapabilitySet capabilities, ScenePart part) {
   return false;
 }
 
-float SceneAutomation::distance(float bpm) const {
-  if (bpm <= 0.0F) return 0.0F;
-  return std::max({static_cast<float>(minBpm) - bpm, bpm - static_cast<float>(maxBpm), 0.0F});
+bool SceneAutomation::isValid() const {
+  return std::any_of(energy.begin(), energy.end(), [](bool fits) { return fits; });
+}
+
+uint8_t SceneAutomation::distance(EnergyLevel level) const {
+  const auto wanted = static_cast<size_t>(level);
+  size_t smallest = kEnergyLevelCount;
+  for (size_t i = 0; i < energy.size(); ++i) {
+    if (energy[i]) smallest = std::min(smallest, i > wanted ? i - wanted : wanted - i);
+  }
+  return static_cast<uint8_t>(smallest);
 }
 
 bool Scene::isValid() const {

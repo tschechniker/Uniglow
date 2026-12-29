@@ -137,6 +137,7 @@ void Controller::publish() {
   snapshot_.speed = engine_.speed();
   snapshot_.fading = engine_.isFading();
   snapshot_.audio = features_;
+  snapshot_.energyLevel = jockey_.energyLevel();
   // Shows the tempo that the light follows, also while the music has no clear beat.
   if (engine_.tempo().exists()) snapshot_.audio.bpm = engine_.tempo().bpm;
   snapshot_.states = engine_.states();

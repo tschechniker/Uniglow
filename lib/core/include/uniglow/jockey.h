@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "uniglow/audio.h"
 #include "uniglow/layers.h"
@@ -27,8 +28,6 @@ class SongCues {
   // The latest update found the start or the end of a break: the beat became
   // clear or was lost.
   bool isTurn() const { return isTurn_; }
-  // Since the last silence.
-  uint32_t musicMs() const { return musicMs_; }
 
  private:
   // Return true if there is a sign of a new song.
@@ -40,7 +39,6 @@ class SongCues {
   bool wasSilent_ = false;
   bool wasCertain_ = false;
   bool isSoundNew_ = false;  // and that has been reported
-  uint32_t musicMs_ = 0;
   uint32_t songMs_ = UINT32_MAX;  // since a new song was reported
   uint32_t steadyMs_ = 0;  // since the beat became clear or was lost
   float songBpm_ = 0.0F;   // 0: not known yet
@@ -48,12 +46,34 @@ class SongCues {
   uint32_t otherMs_ = 0;   // how long it has lasted
 };
 
+// Follows the energy of the music in steps, but no short ups and downs.
+class EnergySteps {
+ public:
+  // energy as in AudioFeatures. Returns true if the level has changed.
+  bool update(uint32_t elapsedMs, bool silence, float energy);
+
+  // Takes over the latest energy at once.
+  void settle() { level_ = latest_; }
+
+  // False in silence and shortly after it.
+  bool isKnown() const { return isKnown_; }
+  EnergyLevel level() const { return level_; }
+
+ private:
+  EnergyLevel level_ = EnergyLevel::Normal;
+  EnergyLevel latest_ = EnergyLevel::Normal;
+  bool isKnown_ = false;
+  uint32_t musicMs_ = 0;   // since the last silence
+  uint32_t latestMs_ = 0;  // how long the latest level has lasted
+};
+
 // Changes scenes on its own. Beats never trigger a change.
 //
-// A look is a set of scenes that fit the tempo, for all fixtures and parts. It
-// changes with a new song. Because new songs are not always recognizable, it
-// also changes after a maximum time, then if possible at a turn of the music.
-// In between, only the movement or the brightness changes from time to time.
+// A look is a set of scenes that fit the energy of the music, for all fixtures
+// and parts. It changes with a new song. Because new songs are not always
+// recognizable, it also changes after a maximum time, then if possible at a turn
+// of the music. In between, only the movement or the brightness changes from
+// time to time, and both if they no longer fit the energy.
 class LightJockey {
  public:
   // Returns true if it has changed the layers. Never changes held parts, nor
@@ -68,6 +88,13 @@ class LightJockey {
   // Somebody has chosen scenes, which stay for at least the minimum time.
   void keepLook();
 
+  // What scenes are chosen by, also without the automation. Not known in
+  // silence and shortly after it.
+  std::optional<EnergyLevel> energyLevel() const {
+    if (!energy_.isKnown()) return std::nullopt;
+    return energy_.level();
+  }
+
   // Changes the look with the next update, also in silence.
   void requestNextLook() { isRequested_ = true; }
 
@@ -79,19 +106,25 @@ class LightJockey {
 
   void startLook();
   bool isLookDue(const AutomationConfig& config) const;
-  bool changeLook(const Tempo& tempo, const Show& show, const PartSet& held, LayerTable& layers);
-  bool vary(const Tempo& tempo, const Show& show, const PartSet& held, LayerTable& layers);
+  bool changeLook(const Show& show, const PartSet& held, LayerTable& layers);
+  bool vary(const Show& show, const PartSet& held, LayerTable& layers);
+  // Replaces movement and brightness if other scenes fit the energy better.
+  bool followEnergy(const Show& show, const PartSet& held, LayerTable& layers);
+  // How far the scene is from the energy of the music, 0 if it fits.
+  uint8_t distance(const Scene& scene) const;
   // Chooses scenes that only control these parts.
-  bool choose(const PartSet& parts, float bpm, const Show& show, LayerTable& layers);
+  bool choose(const PartSet& parts, const Show& show, LayerTable& layers);
   void rememberShown(const LayerTable& layers);
   uint32_t lastShown(uint32_t scene) const;
 
   SongCues cues_;
+  EnergySteps energy_;
   std::array<Shown, kMaxScenes> shown_{};
   uint32_t changes_ = 0;
   bool automatic_ = false;
   bool isRequested_ = false;
   bool isNewSong_ = false;  // and the look does not match it yet
+  bool isEnergyNew_ = false;  // and nobody has checked whether the look fits
   bool isKept_ = false;     // the look comes from a user
   bool started_ = false;
   uint32_t lastMs_ = 0;

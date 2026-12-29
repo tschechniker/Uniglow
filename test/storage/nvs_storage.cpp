@@ -119,7 +119,7 @@ void testPowerFailureWithController() {
       flash.restorePower();
       NvsStorage storage;
       const auto controller = load(storage);
-      CHECK(controller->show().sceneCount == 9 && controller->show().groupCount == 2 &&
+      CHECK(controller->show().sceneCount == 18 && controller->show().groupCount == 2 &&
             controller->show().patch.size() == 4);
       if (!wasCut) break;
       ++failures;
@@ -146,7 +146,7 @@ void testPowerFailureWithController() {
     const Show& show = controller->show();
     const bool isDeleted = show.findFixture(2) == Show::kNotFound;
     CHECK(isDeleted || !sawDeleted);
-    CHECK(show.sceneCount == 10 || (show.sceneCount == 9 && !sawCopied));
+    CHECK(show.sceneCount == 19 || (show.sceneCount == 18 && !sawCopied));
     if (!wasCut) {
       CHECK(sawDeleted && sawCopied);
       break;

@@ -24,7 +24,7 @@ class PulseTest(unittest.TestCase):
             sources = [ROOT / "test/pulse/protocol.cpp",
                        ROOT / "src/platform/linux/pulse_protocol.cpp",
                        *(ROOT / f"lib/core/src/{name}.cpp"
-                         for name in ("audio", "beat_tracker", "fft", "name", "sound_profile"))]
+                         for name in ("audio", "beat_tracker", "energy", "fft", "name", "sound_profile"))]
             for command in ([CXX, *FLAGS, f"-I{ROOT}/src", f"-I{ROOT}/lib/core/include",
                              *map(str, sources), "-o", str(program)], [str(program)]):
                 result = subprocess.run(command, capture_output=True, text=True)

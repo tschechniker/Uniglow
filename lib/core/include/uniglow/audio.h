@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "uniglow/beat_tracker.h"
+#include "uniglow/energy.h"
 #include "uniglow/fft.h"
 #include "uniglow/sound_profile.h"
 
@@ -31,6 +32,9 @@ struct AudioFeatures {
   // 0..1, how much the sound differs from the minutes before. High while a new
   // song is blended in.
   float soundChange = 0.0F;
+  // 0..1, how powerful the music feels, averaged over about 10 seconds and
+  // compared to the last minutes. Does not depend on the volume.
+  float energy = 0.0F;
   bool silence = true;
 };
 
@@ -49,7 +53,7 @@ class SimulatedFeatures : public FeatureSource {
   // 0 stops the beat. The position within the beat is kept.
   void setBpm(float bpm);
   void setConfidence(float confidence);
-  // Loudness, 0..1. 0 is the same as silence.
+  // Loudness and energy, 0..1. 0 is the same as silence.
   void setLevel(float level);
   void setSilence(bool silence) { silence_ = silence; }
 
@@ -86,6 +90,7 @@ class AudioAnalysis {
   void updateBands(bool isQuiet);
   void updateBeat();
   void updateSound(bool isQuiet);
+  void updateEnergy(bool isQuiet);
 
   float hopSeconds_;
   float dcFilter_;
@@ -100,6 +105,7 @@ class AudioAnalysis {
   float reference_;    // in decibels, stands for a full band
   BeatTracker tracker_;
   SoundProfile profile_;
+  EnergyMeter energy_;
   float lastInput_ = 0.0F;
   float lastOutput_ = 0.0F;
   bool started_ = false;

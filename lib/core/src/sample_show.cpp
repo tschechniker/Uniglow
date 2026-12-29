@@ -123,38 +123,64 @@ void fillSampleShow(Show& show) {
   const uint32_t spots = addGroup(show, "Spots", {0, 1});
   const uint32_t heads = addGroup(show, "Heads", {2, 3});
 
-  addGradient(addScene(show, "Sunset", ScenePart::Color, {spots, heads}), color(0xFF1800),
-              color(0xFF8400));
-  addGradient(addScene(show, "Ocean", ScenePart::Color, {spots, heads}), color(0x0020FF),
-              color(0x00D6A4))
+  // For each part, the automation has at least two scenes for each kind of music.
+  const EnergySet calm{true, false, false};
+  const EnergySet normal{false, true, false};
+  const EnergySet strong{false, false, true};
+  const auto addScene = [&](const char* name, ScenePart part, const EnergySet& energy) -> Scene& {
+    const bool isMovement = part == ScenePart::Movement;
+    Scene& scene = isMovement ? uniglow::addScene(show, name, part, {heads})
+                              : uniglow::addScene(show, name, part, {spots, heads});
+    scene.automation.energy = energy;
+    return scene;
+  };
+
+  addGradient(addScene("Sunset", ScenePart::Color, normal), color(0xFF1800), color(0xFF8400));
+  addGradient(addScene("Ocean", ScenePart::Color, normal), color(0x0020FF), color(0x00D6A4))
       .beatsPerColor = 2;
-  Scene& white = addScene(show, "Warm white", ScenePart::Color, {spots, heads});
+  Scene& white = addScene("Warm white", ScenePart::Color, calm);
   addGradient(white, color(0xFFAC4E), {}).colorCount = 1;
   white.gradients[0].beatsPerColor = 0;
 
-  addScene(show, "Full", ScenePart::Brightness, {spots, heads}).fadeMs = 500;
-  addDimmer(addScene(show, "Breathe", ScenePart::Brightness, {spots, heads}), DimmerShape::Sine, 4)
-      .low = kFullValue / 10;
-  addDimmer(addScene(show, "Chase", ScenePart::Brightness, {spots, heads}), DimmerShape::Chase, 1)
-      .fade = kFullValue / 2;
+  addScene("Full", ScenePart::Brightness, normal).fadeMs = 500;
+  addDimmer(addScene("Breathe", ScenePart::Brightness, calm), DimmerShape::Sine, 8).low =
+      kFullValue / 10;
+  addDimmer(addScene("Chase", ScenePart::Brightness, strong), DimmerShape::Chase, 1).fade =
+      kFullValue / 2;
 
-  addMovement(addScene(show, "Circle", ScenePart::Movement, {heads}), MovementShape::Circle, 8000,
-              4000);
-  addMovement(addScene(show, "Eight", ScenePart::Movement, {heads}), MovementShape::Eight, 14000,
-              6000);
-  addMovement(addScene(show, "Sway", ScenePart::Movement, {heads}), MovementShape::Line, 12000, 0)
+  addMovement(addScene("Circle", ScenePart::Movement, normal), MovementShape::Circle, 8000, 4000);
+  addMovement(addScene("Eight", ScenePart::Movement, normal), MovementShape::Eight, 14000, 6000);
+  addMovement(addScene("Sway", ScenePart::Movement, calm), MovementShape::Line, 12000, 0)
       .beatsPerCycle = 0;
 
-  // Calm scenes for slow music, lively ones for fast music.
-  const auto setTempo = [&](size_t scene, uint16_t low, uint16_t high) {
-    show.scenes[scene].automation.minBpm = low;
-    show.scenes[scene].automation.maxBpm = high;
-  };
-  setTempo(2, 80, 110);   // Warm white
-  setTempo(4, 80, 125);   // Breathe
-  setTempo(5, 110, 160);  // Chase
-  setTempo(7, 110, 160);  // Eight
-  setTempo(8, 80, 125);   // Sway
+  addGradient(addScene("Dusk", ScenePart::Color, calm), color(0x2800A0), color(0x90206C))
+      .beatsPerColor = 16;
+  addGradient(addScene("Neon", ScenePart::Color, strong), color(0xFF0090), color(0x00E0FF))
+      .beatsPerColor = 1;
+  ColorGradient& party =
+      addGradient(addScene("Party", ScenePart::Color, strong), color(0xFF0000), color(0x00FF20));
+  party.colors[2] = color(0x0030FF);
+  party.colors[3] = color(0xFFC000);
+  party.colorCount = 4;
+  party.beatsPerColor = 1;
+
+  Scene& glow = addScene("Glow", ScenePart::Brightness, calm);
+  for (size_t i = 0; i < glow.targetCount; ++i) {
+    glow.targets[i].base.set(Capability::Dimmer, kFullValue / 3);
+  }
+  DimmerEffect& wave =
+      addDimmer(addScene("Wave", ScenePart::Brightness, normal), DimmerShape::Sine, 4);
+  wave.low = kFullValue / 4;
+  wave.spread = Spread::Row;
+  addDimmer(addScene("Pulse", ScenePart::Brightness, strong), DimmerShape::RampDown, 1).low =
+      kFullValue / 10;
+
+  addMovement(addScene("Drift", ScenePart::Movement, calm), MovementShape::Circle, 4000, 3000)
+      .beatsPerCycle = 64;
+  addMovement(addScene("Star", ScenePart::Movement, strong), MovementShape::Star, 14000, 9000)
+      .beatsPerCycle = 8;
+  addMovement(addScene("Sweep", ScenePart::Movement, strong), MovementShape::Line, 16000, 0)
+      .beatsPerCycle = 4;
 }
 
 }  // namespace uniglow

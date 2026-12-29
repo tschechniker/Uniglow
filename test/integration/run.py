@@ -231,7 +231,7 @@ class StaticFilesTest(ServerTest):
 class ApiTest(ServerTest):
     def test_changes_the_state(self):
         scenes = self.api("GET", "/api/scenes")
-        self.assertEqual(9, len(scenes))
+        self.assertEqual(18, len(scenes))
         self.api("PATCH", "/api/state", {"master": 0.5, "blackout": False})
         state = self.api("POST", "/api/layers", {"scene": 2, "group": 2})
         self.assertEqual([1, 1, 2, 2], [layer[1] for layer in state["layers"]])
@@ -611,7 +611,7 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(fixture, self.api("GET", f"/api/fixtures/{fixture['id']}"))
         self.assertEqual(scene, self.api("GET", "/api/scenes/8"))
         self.assertEqual(group, self.api("GET", "/api/groups")[2])
-        self.assertEqual(list(range(2, 10)), [entry["id"] for entry in self.api("GET", "/api/scenes")])
+        self.assertEqual(list(range(2, 19)), [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual(settings, self.api("GET", "/api/settings"))
         state = self.api("GET", "/api/state")
         self.assertEqual((layers, 0.25, True), (state["layers"], state["master"], state["blackout"]))
@@ -638,7 +638,7 @@ class StorageTest(unittest.TestCase):
             loaded = self.api("GET", "/api/scenes/1")
             self.assertIn(loaded["revision"], (confirmed, confirmed + 1))
             self.assertEqual([], list(self.data.glob("*.broken")))
-            self.assertEqual(9, len(self.api("GET", "/api/scenes")))
+            self.assertEqual(18, len(self.api("GET", "/api/scenes")))
 
     def test_damaged_files_are_kept(self):
         self.start()
@@ -646,7 +646,7 @@ class StorageTest(unittest.TestCase):
         (self.data / "scene-2.json").write_text('{"name":')
         (self.data / "scene-x.json").write_text("not ours")
         self.start()
-        self.assertEqual([1, *range(3, 10)],
+        self.assertEqual([1, *range(3, 19)],
                          [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual('{"name":', (self.data / "scene-2.json.broken").read_text())
         self.assertEqual("not ours", (self.data / "scene-x.json").read_text())
@@ -655,7 +655,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (9, "newer")):
+        for version, name in ((3, "older"), (10, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 
@@ -667,7 +667,7 @@ class StorageTest(unittest.TestCase):
         self.assertEqual((name, False), (state["storage"], state["savesShow"]))
         self.api("PATCH", "/api/state", {"master": 0.5})
         self.api("DELETE", "/api/scenes/2")
-        self.assertEqual([1, *range(3, 10)],
+        self.assertEqual([1, *range(3, 19)],
                          [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual(0, self.stop())
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.data.iterdir()})
@@ -686,7 +686,7 @@ class StorageTest(unittest.TestCase):
         try:
             with self.assertRaisesRegex(AssertionError, "storage_failed"):
                 self.api("POST", "/api/scenes/1/duplicate", {})
-            self.assertEqual(9, len(self.api("GET", "/api/scenes")))
+            self.assertEqual(18, len(self.api("GET", "/api/scenes")))
         finally:
             self.data.chmod(0o755)
 

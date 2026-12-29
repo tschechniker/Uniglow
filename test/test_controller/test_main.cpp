@@ -18,10 +18,21 @@ static void test_sample_show_is_valid() {
   fillSampleShow(*show);
   TEST_ASSERT_EQUAL_size_t(4, show->patch.size());
   TEST_ASSERT_EQUAL_size_t(2, show->groupCount);
-  TEST_ASSERT_EQUAL_size_t(9, show->sceneCount);
+  TEST_ASSERT_EQUAL_size_t(18, show->sceneCount);
   for (size_t i = 0; i < show->sceneCount; ++i) {
     TEST_ASSERT_TRUE(show->scenes[i].isValid());
     TEST_ASSERT_FALSE(show->scenes[i].name.view().empty());
+  }
+  // For each part, the automation can change between scenes in all music.
+  for (size_t part = 0; part < kScenePartCount; ++part) {
+    for (size_t level = 0; level < kEnergyLevelCount; ++level) {
+      int count = 0;
+      for (size_t i = 0; i < show->sceneCount; ++i) {
+        const Scene& scene = show->scenes[i];
+        if (scene.parts[part] && scene.automation.enabled && scene.automation.energy[level]) ++count;
+      }
+      TEST_ASSERT_EQUAL_INT(2, count);
+    }
   }
 }
 
@@ -105,7 +116,7 @@ static void test_threads_work_together() {
     LiveChange change;
     change.master = static_cast<float>(i % 11) / 10.0F;
     TEST_ASSERT_TRUE(controller->change(change));
-    TEST_ASSERT_TRUE(controller->startScene(1 + i % 9, i % 4 == 0 ? 0 : 1 + i % 2) ==
+    TEST_ASSERT_TRUE(controller->startScene(1 + i % 18, i % 4 == 0 ? 0 : 1 + i % 2) ==
                      EditResult::Ok);
     if (i % 5 == 0) controller->requestNextLook();
     if (i % 7 == 0) controller->clearPart(static_cast<ScenePart>(i % kScenePartCount));
@@ -163,17 +174,18 @@ static void test_automation_changes_the_look() {
   run(80);
   TEST_ASSERT_TRUE(controller->startScene(1) == EditResult::Ok);
   change.bpm = 90.0F;
+  change.level = 0.1F;  // calm
   controller->change(change);
   run(80);  // the choice of the user stays for a while
   TEST_ASSERT_EQUAL_UINT32(1, color());
   const uint32_t revision = controller->live().revisions.any;
   run(15);
-  TEST_ASSERT_EQUAL_UINT32(2, color());
+  TEST_ASSERT_EQUAL_UINT32(3, color());
   TEST_ASSERT_GREATER_THAN_UINT32(revision, controller->live().revisions.any);
   FrameSnapshot frame;
   controller->requestNextLook();
   controller->renderFrame(now += 25);
-  TEST_ASSERT_EQUAL_UINT32(3, color());
+  TEST_ASSERT_EQUAL_UINT32(10, color());
   controller->renderFrame(now += 25);
   controller->copyFrame(frame);
   TEST_ASSERT_TRUE(frame.fading);
@@ -183,7 +195,7 @@ static void test_automation_changes_the_look() {
   controller->change(change);
   controller->requestNextLook();
   run(1);
-  TEST_ASSERT_EQUAL_UINT32(3, color());
+  TEST_ASSERT_EQUAL_UINT32(10, color());
 }
 
 int main() {

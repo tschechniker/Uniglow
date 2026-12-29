@@ -66,6 +66,7 @@ struct FrameSnapshot {
   float speed = 0.0F;  // including the influence of the music
   bool fading = false;
   AudioFeatures audio;
+  std::optional<EnergyLevel> energyLevel;  // see LightJockey
   FixtureStates states{};
   Universe universe;
 };
@@ -85,7 +86,7 @@ enum class EditResult : uint8_t {
 // new members. The document "format" contains {"format": <version>} and is the
 // first one that is written. Uniglow leaves shows in versions that it cannot
 // read alone.
-constexpr uint32_t kStorageFormat = 8;
+constexpr uint32_t kStorageFormat = 9;
 // The oldest version that is valid in the current one without a conversion.
 // Version 5 only added channels with a fixed value, sections of fixtures and
 // effects for whole fixtures, version 6 the source of the
