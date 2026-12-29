@@ -5,14 +5,16 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "uniglow/engine.h"
 #include "uniglow/fixtures.h"
+#include "uniglow/groups.h"
 #include "uniglow/name.h"
+#include "uniglow/reactions.h"
 #include "uniglow/scenes.h"
 
 namespace uniglow {
 
-constexpr size_t kMaxScenes = 24;
+constexpr size_t kMaxScenes = 64;
+constexpr size_t kMaxGroups = 16;
 
 struct FixtureInfo {
   uint32_t id = 0;  // never reused
@@ -25,22 +27,31 @@ struct SceneInfo {
   uint32_t revision = 0;
 };
 
+struct GroupInfo {
+  uint32_t id = 0;  // never reused
+  uint32_t revision = 0;
+};
+
 // Everything a user can edit. FixtureInfo has the same index as the fixture in
-// the patch, SceneInfo the same as the scene.
+// the patch, SceneInfo the same as the scene and GroupInfo the same as the group.
 struct Show {
   Patch patch;
   std::array<FixtureInfo, kMaxFixtures> fixtures{};
   std::array<Scene, kMaxScenes> scenes{};
   std::array<SceneInfo, kMaxScenes> sceneInfo{};
   size_t sceneCount = 0;
+  std::array<FixtureGroup, kMaxGroups> groups{};
+  std::array<GroupInfo, kMaxGroups> groupInfo{};
+  size_t groupCount = 0;
   EngineConfig config{};
 
   // Return the index, or kNotFound.
   static constexpr size_t kNotFound = static_cast<size_t>(-1);
   size_t findFixture(uint32_t id) const;
   size_t findScene(uint32_t id) const;
+  size_t findGroup(uint32_t id) const;
 
-  // Removes all fixtures and scenes.
+  // Removes all fixtures, scenes and groups.
   void clear();
 };
 
@@ -51,7 +62,8 @@ struct FixtureDraft {
   FixtureProfile profile{};
 };
 
-// Two RGB spots, two moving heads and three scenes. The show must be empty.
+// Two RGB spots and two moving heads in two groups, with three scenes each for
+// color, brightness and movement. The show must be empty.
 void fillSampleShow(Show& show);
 
 }  // namespace uniglow

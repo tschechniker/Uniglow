@@ -30,6 +30,8 @@ std::string_view prefixOf(StorageKind kind) {
       return "settings";
     case StorageKind::Live:
       return "live";
+    case StorageKind::Group:
+      return "group-";
     case StorageKind::Format:
       break;
   }
@@ -38,7 +40,8 @@ std::string_view prefixOf(StorageKind kind) {
 
 std::string nameOf(StorageKey key) {
   std::string name(prefixOf(key.kind));
-  if (key.kind == StorageKind::Fixture || key.kind == StorageKind::Scene) {
+  if (key.kind == StorageKind::Fixture || key.kind == StorageKind::Scene ||
+      key.kind == StorageKind::Group) {
     name += std::to_string(key.id);
   }
   return name.append(kExtension);

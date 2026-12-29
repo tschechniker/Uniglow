@@ -1,6 +1,6 @@
 # Uniglow
 
-Uniglow is an open-source controller for DMX lighting, including moving heads. It computes light and movement effects, crossfades between scenes and reacts to music. The idea is inspired by [WLED](https://kno.wled.ge/); Uniglow is an independent project and not affiliated with it.
+Uniglow is an open-source controller for DMX lighting, including moving heads. It computes light and movement effects, combines scenes for color, brightness and movement, and reacts to music. The idea is inspired by [WLED](https://kno.wled.ge/); Uniglow is an independent project and not affiliated with it.
 
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 
@@ -12,18 +12,31 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 |---|---|
 | One DMX universe with 512 channels | works |
 | Fixtures: dimmer, RGB, white/amber/UV, 8/16-bit pan/tilt, color wheel, gobo, shutter | works |
+| Groups of fixtures, in an order of your choice | works |
 | Effects: color gradient; brightness as sine, triangle, ramp, pulse or chase; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
-| Scenes with crossfade | works |
+| Scenes that control color, brightness, movement or several of them, for one or more groups. Several scenes run at the same time, see [Combine scenes](#combine-scenes). | works |
 | Colors, brightness, movements and fades in time with the beat | works, with simulated music |
-| Reactions: speed follows the tempo, scene changes after a number of beats | works, with simulated music |
+| Reactions: speed follows the tempo, adjustable for each effect | works, with simulated music |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
 | Analysis of a line input | planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
-| Saving scenes, fixtures and settings | works on Linux and the ESP32 |
+| Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
 | Linux | works, with simulated music and DMX output |
 | Raspberry Pi and Docker | planned |
 | Art-Net, sACN and USB DMX | planned |
+
+## Combine scenes
+
+A scene says which properties it controls and for which groups or single fixtures. When you start it, it takes over exactly these. Everything else keeps running, so you can change the movement and keep the color.
+
+- **The last one wins,** for each fixture and property. Only what changes is faded.
+- **Partly active:** a scene that has lost some of its fixtures or properties to another one has a dashed button. Tap it to take everything back.
+- **Choose a group** in the live view, and all buttons only act on that group.
+- **Off** makes the light dark until you start a scene for the brightness. Without a color scene the light is white, without a movement the head stays in the center.
+- **Music only changes the speed.** For each effect, choose whether it runs on the beats, follows the tempo or ignores the music.
+
+Uniglow can store 64 scenes, 64 fixtures and 16 groups.
 
 ## Install a release
 
@@ -121,8 +134,8 @@ GPIO4 to GPIO7 are reserved for an audio converter on all boards.
 
 | What | When |
 |---|---|
-| Scenes, fixtures and settings | at once, before the browser shows "Saved" |
-| Active scene, master dimmer, speed and blackout | 10 seconds after somebody last changed one of them. Scenes that the music has chosen are not saved. |
+| Scenes, fixtures, groups and settings | at once, before the browser shows "Saved" |
+| Running scenes, master dimmer, speed and blackout | 10 seconds after somebody last changed one of them. |
 
 If the power fails while Uniglow saves, you find either the old or the new version of a scene after the restart, never a damaged one.
 
@@ -136,10 +149,10 @@ The show has its own area in the flash. It depends on how you install a new vers
 | `esptool erase-flash`, or writing with the option `--erase-all` | **lost** |
 | `pio run -t erase` | **lost** |
 
-If the show cannot be read, or if a newer version of Uniglow has saved it, the sample show runs. The web interface then says that nothing is saved, and the saved show stays as it is. Version 0.2.0 and older cannot read scenes that a later version has saved. To start again with an empty storage, erase only the show:
+If the show cannot be read, or if an older or newer version of Uniglow has saved it in another format, the sample show runs. The web interface then says that nothing is saved, and the saved show stays as it is. This is the case for shows from version 0.2.0 and older. To start again with an empty storage, erase only the show:
 
 ```sh
-esptool --chip esp32s3 erase-region 0x610000 0x100000
+esptool --chip esp32s3 erase-region 0x610000 0x200000
 ```
 
 ## Build it yourself
@@ -151,7 +164,7 @@ pio run -e native
 .pio/build/native/uniglow
 ```
 
-Then open <http://localhost:8080>. On the first start, Uniglow creates two RGB spots, two moving heads and three scenes. The music is simulated: you set its tempo and level in the audio view.
+Then open <http://localhost:8080>. On the first start, Uniglow creates two RGB spots, two moving heads, a group for each and nine scenes. The music is simulated: you set its tempo and level in the audio view.
 
 Uniglow saves everything you change in `~/.local/share/uniglow`, or in `$XDG_DATA_HOME/uniglow` if that variable is set. Damaged files are kept as `*.broken`.
 
@@ -171,10 +184,10 @@ Uniglow saves everything you change in `~/.local/share/uniglow`, or in `$XDG_DAT
 .pio/build/native/uniglow --demo
 ```
 
-Within 40 seconds, the demo shows four scene changes, a tempo change and a pause in the music:
+Within 40 seconds, the demo changes the color, the brightness and the movement in turn, with a tempo change and a pause in the music:
 
 ```text
-   8.0 s  Ocean      (fade)   120 BPM  beat  16  speed 1.00x
+   8.0 s  Ocean  Full    Circle         120 BPM  beat  16  speed 1.00x
   DMX 135  62 116 219 255 255 ...
 ```
 
@@ -216,11 +229,11 @@ audio input -> analysis -> features -> reaction rules
 - Effects work with capabilities such as "RGB" or "pan/tilt" instead of channel numbers.
 - Effects run on a continuous phase. The speed can change at any time without a jump in light or movement.
 - Effects can also follow the beat: each color, brightness wave, step of a chase, round of a movement or fade takes a chosen number of beats and ends on one. With your own points, the head reaches each point on a beat.
-- Each fixture can be shifted within the cycle of an effect. The scene editor can spread these shifts across all fixtures, for example in a row or from the center. A chase uses the order of the fixture list instead.
+- An effect can be spread across the fixtures, for example in a row or from the center. Spreads and chases use the order of the groups and of the fixtures in them.
 
 ### Safety
 
-Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit. Fixture strobe channels are not supported until the same limit covers them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
+Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Fixture strobe channels are not supported until the same limit covers them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
 
 ## Development
 

@@ -6,6 +6,7 @@ import { savePreference } from './storage.js';
 import { createAudioView } from './views/audio.js';
 import { createDmxView } from './views/dmx.js';
 import { createFixtureEditor, createFixtureList } from './views/fixtures.js';
+import { createGroupEditor } from './views/groups.js';
 import { createLiveView } from './views/live.js';
 import { createSceneEditor, createSceneList } from './views/scenes.js';
 
@@ -20,6 +21,8 @@ const views = {
   live: createLiveView,
   scenes: (context, id) => (id ? createSceneEditor(context, id) : createSceneList(context)),
   fixtures: (context, id) => (id ? createFixtureEditor(context, id) : createFixtureList(context)),
+  // The list of groups is part of the fixture list.
+  groups: (context, id) => (id ? createGroupEditor(context, id) : createFixtureList(context)),
   audio: createAudioView,
   dmx: createDmxView,
 };
@@ -32,13 +35,20 @@ let opening = 0; // counts attempts, so that only the latest one is shown
 let loadedRevisions = '';
 let saving = 0; // own edits in progress
 let messageTimer = 0;
+let layerChanges = Promise.resolve(); // one after the other, because the last one wins
 
 // What the views may use.
 const app = {
   state: null,
   scenes: [],
   fixtures: [],
+  groups: [],
   change: createSender((change) => request('PATCH', 'api/state', change).then(showState), showError),
+  // Starts a scene or clears a part.
+  changeLayers(change) {
+    layerChanges = layerChanges
+      .then(() => request('POST', 'api/layers', change)).then(showState).catch(showError);
+  },
   showState,
   showError,
   navigate(hash) {
@@ -120,10 +130,11 @@ function showState(state) {
 }
 
 async function loadShow() {
-  const [scenes, fixtures, state] = await Promise.all(
-    ['api/scenes', 'api/fixtures', 'api/state'].map((path) => request('GET', path)));
+  const [scenes, fixtures, groups, state] = await Promise.all(
+    ['api/scenes', 'api/fixtures', 'api/groups', 'api/state'].map((path) => request('GET', path)));
   app.scenes = scenes;
   app.fixtures = fixtures;
+  app.groups = groups;
   loadedRevisions = JSON.stringify(state.revisions);
   showState(state);
 }
@@ -183,7 +194,7 @@ async function openView(isRefresh = false) {
   page.view.replaceChildren(view.element);
   if (app.state) view.showState?.(app.state);
   for (const link of page.navigation.querySelectorAll('a')) {
-    if (link.hash === `#/${name}`) link.setAttribute('aria-current', 'page');
+    if (link.hash === `#/${name === 'groups' ? 'fixtures' : name}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   document.title = `${t(`nav.${name}`)} · Uniglow`;

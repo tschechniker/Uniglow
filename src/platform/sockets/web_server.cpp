@@ -22,7 +22,7 @@ namespace uniglow {
 namespace {
 
 constexpr size_t kLargeBufferBytes = std::max(kMaxJsonBytes, Api::kMaxResponseBytes);
-constexpr size_t kEventBufferBytes = 8 * 1024;  // state, frame and channels of a full universe
+constexpr size_t kEventBufferBytes = 16 * 1024;  // state, frame and channels of a full show
 constexpr size_t kMaxResponseHeadBytes = 1024;
 
 constexpr uint32_t kIdleTimeoutMs = 15000;

@@ -25,6 +25,22 @@ class Phase {
   uint32_t value_ = 0;
 };
 
+// How an effect is distributed among its fixtures. The values are not stored,
+// only the names are.
+enum class Spread : uint8_t {
+  Same,       // all together
+  Row,        // one after the other
+  Center,     // from the center to both ends
+  Alternate,  // every second one is half a cycle behind
+  Random,     // irregular, but always the same for the same position
+};
+
+constexpr size_t kSpreadCount = 5;
+
+// The shift within the cycle for one of count fixtures. Whoever follows later
+// is behind.
+uint32_t spreadOffset(Spread spread, uint32_t position, uint32_t count);
+
 struct Rgb {
   uint16_t red = 0;
   uint16_t green = 0;
@@ -41,6 +57,10 @@ struct ColorGradient {
   // Not 0: follows the music. Every color is reached on a beat, and only the
   // sign of cyclesPerSecond matters.
   uint8_t beatsPerColor = 0;
+
+  // Without beats, the speed may still follow the tempo of the music.
+  bool followsTempo = true;
+  Spread spread = Spread::Same;
 
   bool isValid() const;
   Rgb sample(Phase phase) const;
@@ -93,6 +113,10 @@ struct Movement {
   uint16_t hold = 0;  // share of the time to rest at each point, 65536 is all of it
   std::array<PanTilt, kMaxMovementPoints> points{};
 
+  // Without beats, the speed may still follow the tempo of the music.
+  bool followsTempo = true;
+  Spread spread = Spread::Same;
+
   bool isValid() const;
   PanTilt sample(Phase phase) const;
 
@@ -142,6 +166,10 @@ struct DimmerEffect {
   // Only for Chase.
   ChasePattern pattern = ChasePattern::Forward;
   uint8_t width = 1;  // how many fixtures are lit together, with Center on each side
+
+  // Without beats, the speed may still follow the tempo of the music.
+  bool followsTempo = true;
+  Spread spread = Spread::Same;
 
   bool isValid() const;
 

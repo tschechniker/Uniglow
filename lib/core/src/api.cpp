@@ -75,6 +75,8 @@ std::string_view storageName(StorageState state) {
       return "ok";
     case StorageState::Unreadable:
       return "unreadable";
+    case StorageState::Older:
+      return "older";
     case StorageState::Newer:
       break;
   }
@@ -162,10 +164,12 @@ bool Api::parseBody(const HttpRequest& request, std::string_view body, ApiRespon
 ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   const std::string_view path = request.path;
   if (path == "/api/state") return handleState(request, body);
+  if (path == "/api/layers") return handleLayers(request, body);
   if (path == "/api/simulation") return handleSimulation(request, body);
   if (path == "/api/settings") return handleSettings(request, body);
   if (path == "/api/scenes") return handleScenes(request, body);
   if (path == "/api/fixtures") return handleFixtures(request, body);
+  if (path == "/api/groups") return handleGroups(request, body);
   if (path == "/api/effects") {
     return request.method == HttpMethod::Get ? showEffects() : error(405, "method_not_allowed");
   }
@@ -174,6 +178,9 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   std::string_view rest;
   if (readId(path, "/api/fixtures/", id, rest) && rest.empty()) {
     return handleFixture(request, body, id);
+  }
+  if (readId(path, "/api/groups/", id, rest) && rest.empty()) {
+    return handleGroup(request, body, id);
   }
   if (readId(path, "/api/scenes/", id, rest)) {
     if (rest.empty()) return handleScene(request, body, id);
@@ -203,23 +210,46 @@ ApiResponse Api::handleState(const HttpRequest& request, std::string_view body) 
   if (!parseBody(request, body, problem)) return problem;
 
   const JsonValue root = document_.root();
-  if (!hasOnlyMembers(root, {"scene", "master", "speed", "blackout"})) {
+  if (!hasOnlyMembers(root, {"master", "speed", "blackout"})) {
     return error(400, "unknown_field");
   }
   LiveChange change;
-  if (const JsonValue value = root["scene"]; value.exists()) {
-    uint32_t id = 0;
-    if (!value.get(id)) return error(400, "invalid_value", "scene");
-    const size_t index = controller_.show().findScene(id);
-    if (index == Show::kNotFound) return error(404, "not_found", "scene");
-    change.scene = index;
-  }
   if (!readOptional(root["master"], change.master)) return error(400, "invalid_value", "master");
   if (!readOptional(root["speed"], change.speed)) return error(400, "invalid_value", "speed");
   if (!readOptional(root["blackout"], change.blackout)) {
     return error(400, "invalid_value", "blackout");
   }
   if (!controller_.change(change)) return error(400, "invalid_value");
+  return showState();
+}
+
+// Starts a scene or ends all scenes for one part, everywhere or in one group.
+ApiResponse Api::handleLayers(const HttpRequest& request, std::string_view body) {
+  if (request.method != HttpMethod::Post) return error(405, "method_not_allowed");
+  ApiResponse problem;
+  if (!parseBody(request, body, problem)) return problem;
+
+  const JsonValue root = document_.root();
+  if (!hasOnlyMembers(root, {"scene", "clear", "group"})) return error(400, "unknown_field");
+  const JsonValue scene = root["scene"];
+  const JsonValue clear = root["clear"];
+  uint32_t group = 0;
+  if (root["group"].exists()) {
+    if (!root["group"].get(group)) return error(400, "invalid_value", "group");
+    if (controller_.show().findGroup(group) == Show::kNotFound) {
+      return error(404, "not_found", "group");
+    }
+  }
+  if (scene.exists() == clear.exists()) return error(400, "invalid_value", "scene");
+  if (scene.exists()) {
+    uint32_t id = 0;
+    if (!scene.get(id)) return error(400, "invalid_value", "scene");
+    if (controller_.startScene(id, group) != EditResult::Ok) return error(404, "not_found", "scene");
+  } else {
+    ScenePart part = ScenePart::Color;
+    if (!readScenePart(clear, part)) return error(400, "invalid_value", "clear");
+    controller_.clearPart(part, group);
+  }
   return showState();
 }
 
@@ -300,7 +330,7 @@ ApiResponse Api::showScene(uint32_t id, uint16_t status) {
   const size_t index = show.findScene(id);
   if (index == Show::kNotFound) return error(404, "not_found");
   JsonWriter json = writer();
-  writeScene(json, show, show.sceneInfo[index], show.scenes[index]);
+  writeScene(json, show.sceneInfo[index], show.scenes[index]);
   return finish(json, status);
 }
 
@@ -312,15 +342,17 @@ ApiResponse Api::listScenes() {
     const Scene& scene = show.scenes[i];
     json.beginObject()
         .member("id", show.sceneInfo[i].id)
-        .member("name", scene.name.view())
-        .member("fadeMs", scene.fadeMs)
-        .member("fadeBeats", uint32_t{scene.fadeBeats})
-        .key("fixtures")
-        .beginArray();
-    for (size_t k = 0; k < scene.assignmentCount; ++k) {
-      json.value(show.fixtures[scene.assignments[k].fixture].id);
+        .member("name", scene.name.view());
+    writeParts(json, scene);
+    json.member("fadeMs", scene.fadeMs).member("fadeBeats", uint32_t{scene.fadeBeats});
+    for (const bool isGroup : {true, false}) {
+      json.key(isGroup ? "groups" : "fixtures").beginArray();
+      for (size_t k = 0; k < scene.targetCount; ++k) {
+        if (scene.targets[k].isGroup == isGroup) json.value(scene.targets[k].id);
+      }
+      json.endArray();
     }
-    json.endArray().endObject();
+    json.endObject();
   }
   json.endArray();
   return finish(json);
@@ -331,6 +363,11 @@ ApiResponse Api::showEffects() {
   const auto range = [](JsonWriter& json, std::string_view name, float low, float high) {
     json.key(name).beginArray().value(low).value(high).endArray();
   };
+  const auto spreads = [](JsonWriter& json) {
+    json.key("spreads").beginArray();
+    for (size_t i = 0; i < kSpreadCount; ++i) json.value(spreadName(static_cast<Spread>(i)));
+    json.endArray();
+  };
   JsonWriter json = writer();
   json.beginArray();
   json.beginObject()
@@ -339,6 +376,7 @@ ApiResponse Api::showEffects() {
       .member("maxPerScene", static_cast<uint32_t>(kMaxSceneEffects))
       .member("maxColors", static_cast<uint32_t>(kMaxGradientColors));
   range(json, "cyclesPerSecond", -5.0F, 5.0F);
+  spreads(json);
   json.endObject();
   json.beginObject()
       .member("type", "movement")
@@ -355,6 +393,7 @@ ApiResponse Api::showEffects() {
   range(json, "center", 0.0F, 1.0F);
   range(json, "radius", 0.0F, 1.0F);
   range(json, "cyclesPerSecond", -5.0F, 5.0F);
+  spreads(json);
   json.endObject();
   json.beginObject()
       .member("type", "dimmer")
@@ -371,6 +410,7 @@ ApiResponse Api::showEffects() {
   json.endArray().member("maxWidth", static_cast<uint32_t>(kMaxFixtures));
   range(json, "hold", 0.0F, 0.9F);
   range(json, "cyclesPerSecond", -5.0F, 5.0F);
+  spreads(json);
   json.endObject().endArray();
   return finish(json);
 }
@@ -438,8 +478,67 @@ ApiResponse Api::listFixtures() {
   return finish(json);
 }
 
+// --- Groups ---
+
+ApiResponse Api::handleGroups(const HttpRequest& request, std::string_view body) {
+  if (request.method == HttpMethod::Get) return listGroups();
+  if (request.method == HttpMethod::Post) return saveGroup(request, body, 0);
+  return error(405, "method_not_allowed");
+}
+
+ApiResponse Api::handleGroup(const HttpRequest& request, std::string_view body, uint32_t id) {
+  if (request.method == HttpMethod::Get) return showGroup(id);
+  if (request.method == HttpMethod::Put) return saveGroup(request, body, id);
+  if (request.method != HttpMethod::Delete) return error(405, "method_not_allowed");
+  const EditResult result = controller_.deleteGroup(id);
+  return result == EditResult::Ok ? done() : editError(result);
+}
+
+ApiResponse Api::saveGroup(const HttpRequest& request, std::string_view body, uint32_t id) {
+  ApiResponse failed;
+  if (!parseBody(request, body, failed)) return failed;
+  const JsonValue root = document_.root();
+  JsonProblem problem;
+  if (id != 0 && controller_.show().findGroup(id) == Show::kNotFound) {
+    return error(404, "not_found");
+  }
+  FixtureGroup group;
+  if (!readGroup(root, controller_.show(), false, group, problem)) {
+    return error(400, problem.code, problem.field);
+  }
+  uint32_t revision = 0;
+  const bool isNew = id == 0;
+  if (!isNew && !root["revision"].get(revision)) return error(400, "invalid_value", "revision");
+  const EditResult result = controller_.saveGroup(id, revision, group);
+  if (result != EditResult::Ok) return editError(result);
+  return showGroup(id, isNew ? kCreated : kOk);
+}
+
+ApiResponse Api::showGroup(uint32_t id, uint16_t status) {
+  const Show& show = controller_.show();
+  const size_t index = show.findGroup(id);
+  if (index == Show::kNotFound) return error(404, "not_found");
+  JsonWriter json = writer();
+  writeGroup(json, show, show.groupInfo[index], show.groups[index]);
+  return finish(json, status);
+}
+
+// Groups are small, so the list is complete.
+ApiResponse Api::listGroups() {
+  const Show& show = controller_.show();
+  JsonWriter json = writer();
+  json.beginArray();
+  for (size_t i = 0; i < show.groupCount; ++i) {
+    writeGroup(json, show, show.groupInfo[i], show.groups[i]);
+  }
+  json.endArray();
+  return finish(json);
+}
+
 // --- Live events ---
 
+// Layers have one array for each fixture: the id, then the scenes for color,
+// brightness and movement as in writeLayers().
 void Api::writeState(JsonWriter& json) const {
   const LiveState live = controller_.live();
   json.beginObject()
@@ -452,14 +551,19 @@ void Api::writeState(JsonWriter& json) const {
       .beginObject()
       .member("scenes", live.revisions.scenes)
       .member("fixtures", live.revisions.fixtures)
+      .member("groups", live.revisions.groups)
       .member("settings", live.revisions.settings)
       .endObject()
-      .key("scene");
-  if (live.scene < controller_.show().sceneCount) {
-    json.value(controller_.show().sceneInfo[live.scene].id);
-  } else {
-    json.null();
+      .key("layers")
+      .beginArray();
+  const Show& show = controller_.show();
+  for (size_t i = 0; i < show.patch.size(); ++i) {
+    if (!show.patch.has(i)) continue;
+    json.beginArray().value(show.fixtures[i].id);
+    writeLayers(json, live.layers.fixtures[i]);
+    json.endArray();
   }
+  json.endArray();
   json.member("master", live.master)
       .member("speed", live.speed)
       .member("blackout", live.blackout)

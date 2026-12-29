@@ -8,7 +8,7 @@
 
 namespace uniglow {
 
-constexpr size_t kMaxJsonBytes = 24 * 1024;
+constexpr size_t kMaxJsonBytes = 32 * 1024;
 constexpr size_t kMaxJsonDepth = 8;
 constexpr size_t kMaxJsonTokens = 4096;
 constexpr size_t kMaxJsonMembers = 64;  // per object

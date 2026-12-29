@@ -12,6 +12,7 @@
 #include "uniglow/dmx.h"
 #include "uniglow/engine.h"
 #include "uniglow/json.h"
+#include "uniglow/layers.h"
 #include "uniglow/show.h"
 #include "uniglow/storage.h"
 
@@ -22,13 +23,14 @@ struct Revisions {
   uint32_t any = 1;  // everything, including the live state
   uint32_t scenes = 1;
   uint32_t fixtures = 1;
+  uint32_t groups = 1;
   uint32_t settings = 1;
 };
 
 // What a user operates during a show.
 struct LiveState {
   Revisions revisions;
-  size_t scene = Engine::kNoScene;
+  LayerTable layers;  // which scenes are visible where
   float master = 1.0F;
   float speed = 1.0F;
   bool blackout = false;
@@ -40,7 +42,6 @@ struct LiveState {
 };
 
 struct LiveChange {
-  std::optional<size_t> scene;
   std::optional<float> master;
   std::optional<float> speed;
   std::optional<bool> blackout;
@@ -70,26 +71,25 @@ enum class EditResult : uint8_t {
   StorageFailed,
 };
 
-// The version of the stored documents. Must grow with every change that older
-// versions of Uniglow cannot read, which includes new members: they treat these
-// as damage. The document "format" contains {"format": <version>}. Without it,
-// the version is 1. It is written before the first scene in the new format.
-// 2: movements have a shape.
-// 3: scenes have brightness effects.
-constexpr uint32_t kStorageFormat = 3;
+// The version of the stored documents. Must grow with every change, including
+// new members. The document "format" contains {"format": <version>} and is the
+// first one that is written. Uniglow only reads this version and leaves shows
+// in any other one alone.
+constexpr uint32_t kStorageFormat = 4;
 
 enum class StorageState : uint8_t {
   None,  // there is no storage
   Ok,
   Unreadable,
-  Newer,  // written by a newer version of Uniglow
+  Older,  // written by an older version of Uniglow
+  Newer,  // written by a newer one
 };
 
 // When the live state is saved. Shows are always saved at once.
 struct LiveSavePolicy {
   uint32_t intervalMs = 2000;  // at least this long between two saves
   // For storage that wears out: wait until nobody has operated Uniglow for
-  // this long. Scene changes by the music are then not saved. 0 turns it off.
+  // this long. 0 turns it off.
   uint32_t quietMs = 0;
 };
 
@@ -99,7 +99,7 @@ struct LiveSavePolicy {
 // that changes the show. It holds the lock just to copy memory, never while it
 // uses the storage.
 //
-// The object takes more than 100 KB and does not belong on a stack.
+// The object takes more than 600 KB and does not belong on a stack.
 class Controller {
  public:
   static constexpr float kMinBpm = 40.0F;
@@ -112,7 +112,7 @@ class Controller {
 
   // Loads the show or, if the storage is empty, saves the sample show. Damaged
   // documents are set aside. Returns false if the storage does not work or
-  // belongs to a newer version. The sample show then runs without being saved,
+  // belongs to another version. The sample show then runs without being saved,
   // and nothing in the storage is overwritten. Must be called before the
   // threads start.
   bool open(Storage& storage, const LiveSavePolicy& policy = {});
@@ -133,6 +133,14 @@ class Controller {
 
   // Applies everything or, if a value is invalid, nothing.
   bool change(const LiveChange& change);
+
+  // Shows a scene on all its fixtures or, with the id of a group, only on those
+  // in the group. All other scenes continue where they do not overlap.
+  EditResult startScene(uint32_t id, uint32_t groupId = 0);
+
+  // Ends all scenes for one part. The brightness is then off, also for colors.
+  EditResult clearPart(ScenePart part, uint32_t groupId = 0);
+
   LiveState live() const;
   void copyFrame(FrameSnapshot& frame) const;
   const Show& show() const { return show_; }
@@ -142,20 +150,23 @@ class Controller {
 
   // Working memory for texts, shared with the Api to save memory. Everything
   // that saves something overwrites the content.
-  static constexpr size_t kTextBytes = 32 * 1024;
+  static constexpr size_t kTextBytes = 64 * 1024;
   char* textBuffer() { return text_.data(); }
 
   // Changes are saved first and only then become active. An id of 0 creates a
   // new entry, otherwise the revision must match. The id of the result is
-  // returned in id.
+  // returned in id. Scenes that are running show the changes at once.
   EditResult saveFixture(uint32_t& id, uint32_t revision, const FixtureDraft& draft);
-  EditResult deleteFixture(uint32_t id);  // also removes it from all scenes
+  EditResult deleteFixture(uint32_t id);  // also from scenes and groups
   EditResult saveScene(uint32_t& id, uint32_t revision, const Scene& scene);
   EditResult duplicateScene(uint32_t& id);
   EditResult deleteScene(uint32_t id);
+  EditResult saveGroup(uint32_t& id, uint32_t revision, const FixtureGroup& group);
+  EditResult deleteGroup(uint32_t id);  // also from scenes
   EditResult saveSettings(uint32_t revision, const EngineConfig& config);
 
-  // Saves the live state if it has changed and the policy allows it. Call regularly, and with force before the program ends.
+  // Saves the live state if it has changed and the policy allows it. Call
+  // regularly, and with force before the program ends.
   bool saveLiveState(uint32_t nowMs, bool force = false);
 
  private:
@@ -168,6 +179,7 @@ class Controller {
   bool isStored(StorageKey key, const JsonWriter& expected);
   StorageState checkFormat();
   bool storeFormat();
+  bool isEmpty();
   bool loadStorage();
   bool loadShow();
   bool loadLiveState(JsonDocument& document);
@@ -176,8 +188,14 @@ class Controller {
   bool store(StorageKey key, const JsonWriter& json);
   JsonWriter writer() { return JsonWriter(text_.data(), kMaxJsonBytes); }
   bool storeScene(const SceneInfo& info, const Scene& scene);
-  bool storeLiveState(const LiveState& live, uint32_t sceneId);
-  uint32_t playingSceneId(const LiveState& live) const;
+  bool storeGroup(const GroupInfo& info, const FixtureGroup& group);
+  bool storeScenesWithout(bool isGroup, uint32_t id);
+  bool storeSettings(const EngineConfig& config, uint32_t revision);
+  bool storeLiveState(const LiveState& live);
+  bool readLayers(const JsonValue& value, LayerTable& layers) const;
+  // Only with the lock.
+  void removeTargets(bool isGroup, uint32_t id);
+  void useLayers(const LayerTable& layers);
 
   // Written by the API thread, with the lock.
   Show show_;
@@ -185,33 +203,28 @@ class Controller {
   // Shared, only with the lock.
   mutable std::mutex mutex_;
   LiveState live_;
-  bool sceneRequested_ = false;
-  bool scenesChanged_ = false;
-  bool activeSceneEdited_ = false;
-  bool patchChanged_ = false;
+  bool layersChanged_ = false;
+  bool showChanged_ = false;
   bool configChanged_ = false;
-  size_t playingScene_ = Engine::kNoScene;  // what the engine shows, index in show_
   FrameSnapshot snapshot_;
 
   // API thread only.
   Storage* storage_ = nullptr;
   uint32_t nextId_ = 1;
-  uint32_t storedFormat_ = 1;
   StorageState storageState_ = StorageState::None;
   LiveSavePolicy policy_;
   uint32_t savedRevision_ = 0;
   uint32_t savedAtMs_ = 0;
-  // Counts what a user does, unlike the revisions, which also count the music.
+  // Counts what a user does, unlike the revisions, which also count the state of
+  // the DMX output.
   uint32_t operations_ = 0;
   uint32_t seenOperations_ = 0;
   uint32_t savedOperations_ = 0;
   uint32_t operatedAtMs_ = 0;
-  uint32_t chosenSceneId_ = 0;  // by a user, 0 for none
   Scene draft_;
   std::array<char, kTextBytes> text_{};
 
   // Render thread only.
-  Patch patch_;
   Engine engine_;
   SimulatedFeatures music_;
   AudioFeatures features_;

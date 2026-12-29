@@ -19,8 +19,10 @@ constexpr uint32_t kPrintEveryNthFrame = 20;  // twice per second
 void printStatus(uint32_t showMs, const DemoShow& show) {
   const uniglow::Engine& engine = show.engine();
   const uniglow::AudioFeatures& features = show.features();
-  std::printf("%6.1f s  %-10s %-7s  ", showMs / 1000.0, engine.scene()->name.c_str(),
-              engine.isFading() ? "(fade)" : "");
+  std::printf("%6.1f s  %-6s %-7s %-6s %-6s  ", showMs / 1000.0,
+              show.sceneName(uniglow::ScenePart::Color),
+              show.sceneName(uniglow::ScenePart::Brightness),
+              show.sceneName(uniglow::ScenePart::Movement), engine.isFading() ? "(fade)" : "");
   if (features.silence) {
     std::printf("silence           ");
   } else {

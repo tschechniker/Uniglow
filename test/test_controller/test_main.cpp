@@ -17,9 +17,10 @@ static void test_sample_show_is_valid() {
   auto show = std::make_unique<Show>();
   fillSampleShow(*show);
   TEST_ASSERT_EQUAL_size_t(4, show->patch.size());
-  TEST_ASSERT_EQUAL_size_t(3, show->sceneCount);
+  TEST_ASSERT_EQUAL_size_t(2, show->groupCount);
+  TEST_ASSERT_EQUAL_size_t(9, show->sceneCount);
   for (size_t i = 0; i < show->sceneCount; ++i) {
-    TEST_ASSERT_TRUE(show->scenes[i].isValid(show->patch.size()));
+    TEST_ASSERT_TRUE(show->scenes[i].isValid());
     TEST_ASSERT_FALSE(show->scenes[i].name.view().empty());
   }
 }
@@ -41,23 +42,22 @@ static void test_changes_reach_the_next_frame() {
   TEST_ASSERT_EQUAL_FLOAT(0.5F, controller->live().master);
 
   change = {};
-  change.scene = 1;
   change.blackout = false;
   TEST_ASSERT_TRUE(controller->change(change));
-  TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
+  TEST_ASSERT_TRUE(controller->startScene(2) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT32(2, controller->live().layers.get(0, ScenePart::Color));
   controller->renderFrame(3100);
   FrameSnapshot frame;
   controller->copyFrame(frame);
   TEST_ASSERT_TRUE(frame.fading);
   TEST_ASSERT_EQUAL_UINT32(6, frame.frame);
-  TEST_ASSERT_EQUAL_size_t(1, controller->live().scene);
 }
 
 static void test_invalid_changes_have_no_effect() {
   auto controller = std::make_unique<Controller>();
   const uint32_t revision = controller->live().revisions.any;
   LiveChange invalid[9];
-  invalid[0].scene = 3;
+  invalid[0].master = -0.01F;
   invalid[1].master = 1.01F;
   invalid[2].master = NAN;
   invalid[3].speed = -0.1F;
@@ -103,14 +103,17 @@ static void test_threads_work_together() {
   FrameSnapshot frame;
   for (uint32_t i = 0; i < 5000; ++i) {
     LiveChange change;
-    change.scene = i % 3;
     change.master = static_cast<float>(i % 11) / 10.0F;
     TEST_ASSERT_TRUE(controller->change(change));
-    TEST_ASSERT_EQUAL_size_t(i % 3, controller->live().scene);
+    TEST_ASSERT_TRUE(controller->startScene(1 + i % 9, i % 4 == 0 ? 0 : 1 + i % 2) ==
+                     EditResult::Ok);
+    if (i % 7 == 0) controller->clearPart(static_cast<ScenePart>(i % kScenePartCount));
+    TEST_ASSERT_TRUE(controller->live().master == *change.master);
     controller->copyFrame(frame);
     if (i % 50 == 0) {
       uint32_t scene = 1;
       TEST_ASSERT_TRUE(controller->duplicateScene(scene) == EditResult::Ok);
+      TEST_ASSERT_TRUE(controller->startScene(scene) == EditResult::Ok);
       TEST_ASSERT_TRUE(controller->deleteScene(scene) == EditResult::Ok);
       FixtureDraft draft;
       draft.name.set("New");
@@ -118,6 +121,11 @@ static void test_threads_work_together() {
       draft.profile = controller->show().patch.profile(0);
       uint32_t fixture = 0;
       TEST_ASSERT_TRUE(controller->saveFixture(fixture, 0, draft) == EditResult::Ok);
+      FixtureGroup group = controller->show().groups[0];
+      TEST_ASSERT_TRUE(group.add(controller->show().findFixture(fixture)));
+      uint32_t groupId = 1;
+      TEST_ASSERT_TRUE(controller->saveGroup(groupId, controller->show().groupInfo[0].revision,
+                                             group) == EditResult::Ok);
       TEST_ASSERT_TRUE(controller->deleteFixture(fixture) == EditResult::Ok);
     }
   }

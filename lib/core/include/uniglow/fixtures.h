@@ -61,6 +61,7 @@ class FixtureState {
     values_[static_cast<size_t>(capability)] = value;
     return *this;
   }
+  bool operator==(const FixtureState& other) const { return values_ == other.values_; }
 
  private:
   std::array<uint16_t, kCapabilityCount> values_{};

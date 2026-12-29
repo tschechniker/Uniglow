@@ -17,9 +17,17 @@ size_t Show::findScene(uint32_t id) const {
   return kNotFound;
 }
 
+size_t Show::findGroup(uint32_t id) const {
+  for (size_t i = 0; i < groupCount; ++i) {
+    if (groupInfo[i].id == id) return i;
+  }
+  return kNotFound;
+}
+
 void Show::clear() {
   while (patch.size() > 0) patch.remove(patch.size() - 1);
   sceneCount = 0;
+  groupCount = 0;
 }
 
 }  // namespace uniglow
