@@ -508,7 +508,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (5, "newer")):
+        for version, name in ((3, "older"), (6, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 

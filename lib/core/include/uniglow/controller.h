@@ -73,9 +73,12 @@ enum class EditResult : uint8_t {
 
 // The version of the stored documents. Must grow with every change, including
 // new members. The document "format" contains {"format": <version>} and is the
-// first one that is written. Uniglow only reads this version and leaves shows
-// in any other one alone.
-constexpr uint32_t kStorageFormat = 4;
+// first one that is written. Uniglow leaves shows in versions that it cannot
+// read alone.
+constexpr uint32_t kStorageFormat = 5;
+// The oldest version that is valid in the current one without a conversion.
+// Version 5 only added channels with a fixed value.
+constexpr uint32_t kOldestStorageFormat = 4;
 
 enum class StorageState : uint8_t {
   None,  // there is no storage

@@ -808,13 +808,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":5}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":6}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":4,\"later\":true}";
+  format = "{\"format\":5,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -834,6 +834,22 @@ static void test_older_format_is_not_touched() {
     if (kind == StorageKind::Settings) storage.documents = {{{kind, 0}, "{}"}};
     check_nothing_is_saved(StorageState::Older);
   }
+}
+
+static void test_format_4_is_still_read() {
+  uint32_t id = 4;
+  TEST_ASSERT_TRUE(controller->duplicateScene(id) == EditResult::Ok);
+  const std::string before = show();
+  auto& format = storage.documents[{StorageKind::Format, 0}];
+  format = "{\"format\":4}";
+  storage.writesUntilFailure = 0;
+  check_nothing_is_saved(StorageState::Unreadable);
+  TEST_ASSERT_EQUAL_STRING("{\"format\":4}", format.c_str());
+  storage.writesUntilFailure = 100;
+  restart();
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":5}", format.c_str());
+  TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
 // The power can fail after every document.
@@ -1150,6 +1166,7 @@ int main() {
   RUN_TEST(test_unreadable_storage_is_not_touched);
   RUN_TEST(test_newer_format_is_not_touched);
   RUN_TEST(test_older_format_is_not_touched);
+  RUN_TEST(test_format_4_is_still_read);
   RUN_TEST(test_interrupted_first_start_is_completed);
   RUN_TEST(test_show_without_settings_is_not_replaced);
   RUN_TEST(test_live_state_waits_until_nobody_operates);

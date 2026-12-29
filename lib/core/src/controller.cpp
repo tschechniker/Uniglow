@@ -514,7 +514,10 @@ StorageState Controller::checkFormat() {
                      document->root()["format"].get(format) && format > 0 &&
                      format <= kStorageFormat;
   if (!known) return StorageState::Newer;
-  return format < kStorageFormat ? StorageState::Older : StorageState::Ok;
+  if (format < kOldestStorageFormat) return StorageState::Older;
+  // From now on, older versions of Uniglow must leave the show alone.
+  if (format < kStorageFormat && !storeFormat()) return StorageState::Unreadable;
+  return StorageState::Ok;
 }
 
 // True if there are no fixtures, groups, scenes and settings.
