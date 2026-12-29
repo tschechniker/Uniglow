@@ -22,7 +22,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Colors, brightness, movements and fades in time with the beat | works; with real music only on Linux |
 | Reactions: speed follows the tempo, adjustable for each effect | works; with real music only on Linux |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
-| Listening to real music: level, bands, beats and tempo | works on Linux through PulseAudio or PipeWire; the ESP32 is planned |
+| Listening to real music: level, bands, beats and tempo | works on Linux through PulseAudio, PipeWire or directly with the sound card; the ESP32 is planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
 | Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
@@ -213,6 +213,15 @@ Uniglow needs about four to eight seconds to find the tempo, also when a new son
 Uniglow keeps listening to the source you have chosen, also after a restart. If the source is unplugged, the light continues at the base speed until it is back. The sound is only analyzed in memory, never saved or transmitted.
 
 The sound service must run for the same user as Uniglow. If its socket is somewhere else, for example in a container, set `PULSE_SERVER=unix:/path/to/socket`. Services on other computers are not supported.
+
+#### Without a sound service
+
+On a computer without PipeWire and PulseAudio, for example a Raspberry Pi without a desktop, Uniglow listens to the sound cards directly. No other software is needed.
+
+- **Only inputs:** the sound of the computer itself needs a sound service.
+- **Access:** your user must be allowed to use the sound cards. On most systems, this command and a new login are enough: `sudo usermod -aG audio $USER`
+- **One program at a time:** if another program records from the device, Uniglow waits until it is free. As soon as a sound service starts, Uniglow lets go of the device and offers the sources of the service instead. Choose yours again then.
+- **Recording level:** Uniglow does not change it, or which input of the card is used. Set both with `alsamixer`, for example.
 
 ### Console demo
 
