@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { LiveEvents } from '../api.js';
 import { el } from '../dom.js';
-import { lastChannel, UNIVERSE } from '../fixture-model.js';
+import { lastChannel, sectionName, SHARED, UNIVERSE } from '../fixture-model.js';
 import { t } from '../i18n.js';
 import { functionName } from './fixtures.js';
+
+function describe(fixture, channel) {
+  const number = fixture.channelSections?.[channel] ?? SHARED;
+  const section = number === SHARED ? '' : ` · ${sectionName(fixture.sections, number)}`;
+  return `${fixture.name}${section}: ${functionName(fixture.channels[channel])}`;
+}
 
 export function createDmxView(app) {
   const values = new Uint8Array(UNIVERSE);
   const owners = new Array(UNIVERSE).fill(null);
-  for (const fixture of app.fixtures) {
+  for (const fixture of app.devices) {
     for (let number = fixture.address; number <= lastChannel(fixture); ++number) {
       owners[number - 1] = fixture;
     }
@@ -39,9 +45,7 @@ export function createDmxView(app) {
     cells[selected].setAttribute('aria-current', 'true');
     title.textContent = t('dmx.channel', { number: selected + 1 });
     const fixture = owners[selected];
-    owner.textContent = fixture
-      ? `${fixture.name}: ${functionName(fixture.channels[selected + 1 - fixture.address])}`
-      : t('dmx.free');
+    owner.textContent = fixture ? describe(fixture, selected + 1 - fixture.address) : t('dmx.free');
     showValue();
   }
 

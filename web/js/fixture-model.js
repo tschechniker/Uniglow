@@ -2,7 +2,10 @@
 // What the interface knows about fixtures and DMX addresses.
 
 export const UNIVERSE = 512;
-export const MAX_FUNCTIONS = 32;
+export const MAX_FUNCTIONS = 128;
+export const MAX_SECTIONS = 16;
+export const SHARED = 0; // instead of the number of a section
+export const SHAREABLE = ['dimmer', 'shutter'];
 
 // Order of the values in a frame, after the fixture id.
 export const CAPABILITIES = ['dimmer', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'pan', 'tilt',
@@ -27,6 +30,20 @@ export const TEMPLATES = {
   head16: ['pan', 'pan.fine', 'tilt', 'tilt.fine', 'dimmer', 'shutter', 'red', 'green', 'blue', 'white'],
   spot16: ['pan', 'pan.fine', 'tilt', 'tilt.fine', 'dimmer', 'shutter', 'colorWheel', 'gobo'],
 };
+
+// How a section is called, without the name of its fixture.
+export const sectionName = (sections, number) => sections[number - 1].name || String(number);
+
+// Groups, scenes and effects treat each section like a fixture.
+export function splitIntoSections(devices) {
+  return devices.flatMap((device) => (device.sections ?? [null]).map((section, i) => (section ? {
+    id: section.id,
+    name: `${device.name} · ${sectionName(device.sections, i + 1)}`,
+    channels: section.capabilities,
+  } : device)));
+}
+
+export const sectionIds = (device) => device.sections?.map(({ id }) => id) ?? [device.id];
 
 export function capabilitiesOf(fixture) {
   return CAPABILITIES.filter((name) => fixture.channels.includes(name));
@@ -75,11 +92,29 @@ export function toFixedValues(fixture) {
   return values;
 }
 
-export function fromFunctions(functions, fixedValues) {
+// The number of the section for each channel.
+export function toSectionNumbers(fixture) {
+  const numbers = new Array(fixture.footprint).fill(1);
+  if (!fixture.sections) return numbers;
+  for (const { channel, fine, section = SHARED } of fixture.channels) {
+    numbers[channel - 1] = section;
+    if (fine) numbers[fine - 1] = section;
+  }
+  return numbers;
+}
+
+export function fromFunctions({ functions, fixedValues, sections, sectionNames }) {
+  const hasSections = sectionNames.length > 1;
   return functions.flatMap((name, i) => {
     if (!name || name.endsWith('.fine')) return [];
     if (name === FIXED) return [{ type: name, channel: i + 1, value: fixedValues[i] }];
-    const fine = functions.indexOf(`${name}.fine`) + 1;
-    return [{ type: name, channel: i + 1, ...(fine > 0 && { fine }) }];
+    const fine = functions.findIndex(
+      (other, k) => other === `${name}.fine` && sections[k] === sections[i]) + 1;
+    return [{
+      type: name,
+      channel: i + 1,
+      ...(fine > 0 && { fine }),
+      ...(hasSections && sections[i] !== SHARED && { section: sections[i] }),
+    }];
   });
 }

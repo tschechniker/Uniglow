@@ -32,17 +32,14 @@ function mixLight(capabilities, values) {
   };
 }
 
-function createTile(fixture) {
-  const capabilities = capabilitiesOf(fixture);
+// The light of a fixture or of one of its sections.
+function createField(capabilities) {
   const moves = capabilities.includes('pan') || capabilities.includes('tilt');
   const lamp = el('div', { className: 'lamp' });
   const field = el('div', { className: moves ? 'field moving' : 'field', ariaHidden: 'true' }, lamp);
-  const level = el('span', { className: 'level' });
-  const range = t('fixtures.channels', { first: fixture.address, last: lastChannel(fixture) });
-  const tile = el('li', { title: range }, field, el('span', { className: 'name' }, fixture.name), level);
-
   return {
-    tile,
+    field,
+    // Returns the brightness.
     update(values) {
       const { color, level: brightness } = mixLight(capabilities, values);
       lamp.style.setProperty('--light', `rgb(${color.join(' ')})`);
@@ -52,8 +49,29 @@ function createTile(fixture) {
         lamp.style.left = `${values.pan / 65535 * 100}%`;
         lamp.style.top = `${100 - values.tilt / 65535 * 100}%`;
       }
-      let text = `${formatNumber(brightness * 100)} %`;
-      if (capabilities.includes('colorWheel')) {
+      return brightness;
+    },
+  };
+}
+
+function createTile(device) {
+  const sections = device.sections ?? [{ id: device.id, capabilities: capabilitiesOf(device) }];
+  const fields = new Map(sections.map(({ id, capabilities }) => [id, createField(capabilities)]));
+  const level = el('span', { className: 'level' });
+  const range = t('fixtures.channels', { first: device.address, last: lastChannel(device) });
+  const elements = [...fields.values()].map(({ field }) => field);
+  const tile = el('li', { title: range },
+    device.sections ? el('div', { className: 'sections' }, ...elements) : elements[0],
+    el('span', { className: 'name' }, device.name), level);
+  const levels = new Map();
+
+  return {
+    tile,
+    ids: [...fields.keys()],
+    update(id, values) {
+      levels.set(id, fields.get(id).update(values));
+      let text = `${formatNumber(Math.max(...levels.values()) * 100)} %`;
+      if (!device.sections && device.channels.includes('colorWheel')) {
         text += ` · ${t('live.colorWheel', { value: values.colorWheel })}`;
       }
       if (level.textContent !== text) level.textContent = text;
@@ -61,16 +79,17 @@ function createTile(fixture) {
   };
 }
 
-export function createStage(fixtures) {
-  const tiles = new Map(fixtures.map((fixture) => [fixture.id, createTile(fixture)]));
+export function createStage(devices) {
+  const all = devices.map(createTile);
+  const tiles = new Map(all.flatMap((entry) => entry.ids.map((id) => [id, entry])));
   const element = el('ul', { className: 'stage', ariaLabel: t('live.stage') },
-    ...[...tiles.values()].map(({ tile }) => tile));
+    ...all.map(({ tile }) => tile));
   return {
     element,
     update(frame) {
       for (const [id, ...numbers] of frame.fixtures) {
         const values = Object.fromEntries(CAPABILITIES.map((name, i) => [name, numbers[i]]));
-        tiles.get(id)?.update(values);
+        tiles.get(id)?.update(id, values);
       }
     },
   };
