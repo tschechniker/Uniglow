@@ -180,6 +180,33 @@ static void test_follows_a_new_song() {
   TEST_ASSERT_GREATER_THAN_FLOAT(0.9F, result.lowestConfidence);
 }
 
+static void test_finds_a_new_song_within_seconds() {
+  constexpr double kSongs[][2] = {{100, 135}, {135, 100}, {85, 150}, {150, 85}, {120, 128}};
+  for (const auto& [before, after] : kSongs) {
+    for (const bool isSyncopated : {false, true}) {
+      const auto listener = std::make_unique<Listener>(48000);
+      listener->listen(makeSong(before, 20.3, isSyncopated, 48000));
+      const auto expected = static_cast<float>(after);
+      const Result result = listener->listen(makeSong(after, 6, isSyncopated, 48000));
+      TEST_ASSERT_FLOAT_WITHIN(0.02F * expected, expected, result.bpm);
+      TEST_ASSERT_GREATER_THAN_FLOAT(0.6F, listener->tracker().confidence());
+    }
+  }
+}
+
+static void test_keeps_the_tempo_when_the_rhythm_changes() {
+  for (const double bpm : {90.0, 120.0, 150.0}) {
+    const auto listener = std::make_unique<Listener>(48000);
+    listener->listen(makeSong(bpm, 12, false, 48000));
+    const auto expected = static_cast<float>(bpm);
+    for (int part = 0; part < 12; ++part) {
+      const double fourBeats = 4 * 60.0 / bpm;
+      const Result result = listener->listen(makeSong(bpm, fourBeats, part % 2 == 0, 48000));
+      TEST_ASSERT_FLOAT_WITHIN(0.03F * expected, expected, result.bpm);
+    }
+  }
+}
+
 static void test_sounds_without_a_beat_are_uncertain() {
   constexpr double kRate = 48000;
   for (const uint32_t seed : {1U, 2U, 3U}) {
@@ -233,6 +260,8 @@ int main() {
   RUN_TEST(test_beats_match_the_music);
   RUN_TEST(test_other_tempos_are_doubled_or_halved);
   RUN_TEST(test_follows_a_new_song);
+  RUN_TEST(test_finds_a_new_song_within_seconds);
+  RUN_TEST(test_keeps_the_tempo_when_the_rhythm_changes);
   RUN_TEST(test_sounds_without_a_beat_are_uncertain);
   RUN_TEST(test_silence_and_reset);
   RUN_TEST(test_survives_extreme_input);

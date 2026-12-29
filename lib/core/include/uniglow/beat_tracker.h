@@ -5,7 +5,8 @@
 //
 // Changed for Uniglow in December 2026: single precision, no memory allocation,
 // the FFT of Uniglow instead of other libraries, any sample rate, a tempo that
-// is measured from the beats, a beat phase and a confidence. See DEPENDENCIES.md.
+// is measured from the beats, a beat phase, a confidence and a quick start after a
+// change of the song. See DEPENDENCIES.md.
 #pragma once
 
 #include <array>
@@ -55,12 +56,19 @@ class BeatTracker {
   };
 
   float measureOnset(const Fft::Spectrum& spectrum);
+  void addScore(float onset);
   void addToHistory(float onset);
   void setPeriod(size_t period);
   float bestPastScore(const float* score) const;
   void predictBeat();
   void estimateTempo(Fft& fft);
   void correlate(Fft& fft);
+  void prepareLast(size_t hops);
+  bool similarity(float hops, float& result) const;
+  float strength() const;
+  float rate(float bpm) const;
+  void findNewSong();
+  void startAt(float bpm);
   void measureConfidence();
   void rememberBeat();
 
@@ -84,6 +92,14 @@ class BeatTracker {
   uint32_t hops_ = 0;  // since the last reset
   std::array<uint32_t, kBeats> beats_;  // when they were, the latest one first
   size_t beatCount_ = 0;  // number of beats above
+  uint32_t songHops_ = 0;  // since the last change of the song, at most kHistory
+  uint32_t recentHops_ = 0;
+  uint32_t leastHops_ = 0;
+  uint32_t checkHops_ = 0;
+  size_t recentStart_ = 0;  // of the prepared onsets
+  float variance_ = 0.0F;
+  float candidate_ = 0.0F;  // the tempo of a possible new song, in BPM
+  float evidence_ = 0.0F;   // for it
   float loudness_ = 0.0F;  // average sum of all magnitudes
   float confidence_ = 0.0F;
 

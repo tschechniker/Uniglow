@@ -30,14 +30,20 @@ constexpr float kMomentum = 0.9F;   // of the score, compared to a new onset
 constexpr float kTempoDeviation = 5.0F;  // in steps, from one beat to the next
 
 // Our own additions.
-constexpr float kConfidenceSeconds = 2.5F;  // of music before the first result
-constexpr float kUnrelated = 0.3F;          // similarity of noise after one beat
-constexpr float kRegular = 0.6F;            // similarity of music with a clear beat
+constexpr float kRecentSeconds = 4.0F;
+constexpr float kLeastSeconds = 2.5F;  // of music before the first result
+constexpr float kCheckSeconds = 0.4F;  // between two looks at the recent onsets
+constexpr float kSameTempo = 0.04F;    // largest difference
+constexpr float kClear = 0.25F;        // similarity that a new song needs
+constexpr float kMargin = 0.1F;        // by which it has to beat the current tempo
+constexpr float kEvidence = 0.8F;      // the sum of what goes beyond, to believe it
+constexpr float kUnrelated = 0.3F;     // similarity of noise after one beat
+constexpr float kRegular = 0.6F;       // similarity of music with a clear beat
 constexpr float kWeak = 0.005F;  // deviation of the onsets, compared to the loudness
 constexpr float kStrong = 0.015F;
 constexpr float kLoudnessSeconds = 2.0F;
-constexpr float kConfidenceShare = 0.35F;   // of a new result
-constexpr float kMaxDeviation = 0.2F;       // of a beat that belongs to the same tempo
+constexpr float kConfidenceShare = 0.35F;  // of a new result
+constexpr float kMaxDeviation = 0.2F;      // of a beat that belongs to the same tempo
 
 // Keeps only what stands out from the values around it.
 template <size_t N>
@@ -74,6 +80,12 @@ BeatTracker::BeatTracker(float hopSeconds)
     const float distance = static_cast<float>(i) / kTempoDeviation;
     transitions_[i] = std::exp(-distance * distance / 2.0F);
   }
+  const auto hopsIn = [this](float seconds) {
+    return static_cast<uint32_t>(std::lround(seconds / hopSeconds_));
+  };
+  recentHops_ = std::min<uint32_t>(hopsIn(kRecentSeconds), kHistory);
+  leastHops_ = hopsIn(kLeastSeconds);
+  checkHops_ = hopsIn(kCheckSeconds);
   reset();
 }
 
@@ -88,7 +100,9 @@ void BeatTracker::reset() {
   toBeat_ = -1;
   isBeat_ = false;
   hops_ = 0;
+  songHops_ = 0;
   beatCount_ = 0;
+  evidence_ = 0.0F;
   loudness_ = 0.0F;
   confidence_ = 0.0F;
 }
@@ -97,14 +111,20 @@ void BeatTracker::process(const Fft::Spectrum& spectrum, Fft& fft) {
   // The tiny constant avoids a score of zero.
   addToHistory(measureOnset(spectrum) + 0.0001F);
   ++hops_;
+  songHops_ = std::min<uint32_t>(songHops_ + 1, kHistory);
   --toPrediction_;
   --toBeat_;
+  if (hops_ >= leastHops_ && hops_ % checkHops_ == 0) {
+    prepareLast(std::min(songHops_, recentHops_));
+    findNewSong();
+    prepareLast(songHops_);
+    measureConfidence();
+  }
   if (toPrediction_ == 0) predictBeat();  // halfway between two beats
   isBeat_ = toBeat_ == 0;
   if (!isBeat_) return;
   rememberBeat();
   estimateTempo(fft);
-  measureConfidence();
 }
 
 // The complex spectral difference: how much the sound differs from what its
@@ -138,12 +158,16 @@ float BeatTracker::measureOnset(const Fft::Spectrum& spectrum) {
 
 // The score of a hop is high if it has an onset and if the score was high one
 // beat before.
-void BeatTracker::addToHistory(float onset) {
+void BeatTracker::addScore(float onset) {
   const float score = (1.0F - kMomentum) * onset + kMomentum * bestPastScore(scores_.data());
-  std::copy(onsets_.begin() + 1, onsets_.end(), onsets_.begin());
-  onsets_.back() = onset;
   std::copy(scores_.begin() + 1, scores_.end(), scores_.begin());
   scores_.back() = score;
+}
+
+void BeatTracker::addToHistory(float onset) {
+  addScore(onset);
+  std::copy(onsets_.begin() + 1, onsets_.end(), onsets_.begin());
+  onsets_.back() = onset;
 }
 
 void BeatTracker::setPeriod(size_t period) {
@@ -279,51 +303,118 @@ float BeatTracker::phase() const {
   return std::min(beats, 0.999F);
 }
 
-// Music with a beat repeats its onsets after one, two or four beats. Noise has
-// onsets as well, but they are unrelated. Tones that swell or beat against each
-// other repeat, but their onsets are weak compared to the sound.
-void BeatTracker::measureConfidence() {
-  const size_t count = std::min<size_t>(hops_, kHistory);
-  if (static_cast<float>(count) * hopSeconds_ < kConfidenceSeconds) return;
-  const size_t start = kHistory - count;
-
-  std::fill(work_.begin(), work_.begin() + static_cast<std::ptrdiff_t>(start), 0.0F);
-  std::copy(onsets_.begin() + static_cast<std::ptrdiff_t>(start), onsets_.end(),
-            work_.begin() + static_cast<std::ptrdiff_t>(start));
+// Prepares the last onsets for similarity().
+void BeatTracker::prepareLast(size_t hops) {
+  recentStart_ = kHistory - hops;
+  const auto start = static_cast<std::ptrdiff_t>(recentStart_);
+  std::fill(work_.begin(), work_.begin() + start, 0.0F);
+  std::copy(onsets_.begin() + start, onsets_.end(), work_.begin() + start);
   removeAverage(work_, future_.data());
   // Blurred, because a beat rarely lasts for a whole number of hops.
   float mean = 0.0F;
   float before = 0.0F;
-  for (size_t i = start; i < kHistory; ++i) {
+  for (size_t i = recentStart_; i < kHistory; ++i) {
     const float after = i + 1 < kHistory ? work_[i + 1] : 0.0F;
     const float blurred = (before + 2.0F * work_[i] + after) / 4.0F;
     before = work_[i];
     work_[i] = blurred;
     mean += blurred;
   }
-  mean /= static_cast<float>(count);
-  float variance = 0.0F;
-  for (size_t i = start; i < kHistory; ++i) {
+  const auto count = static_cast<float>(kHistory - recentStart_);
+  mean /= count;
+  variance_ = 0.0F;
+  for (size_t i = recentStart_; i < kHistory; ++i) {
     work_[i] -= mean;
-    variance += work_[i] * work_[i];
+    variance_ += work_[i] * work_[i];
   }
-  variance /= static_cast<float>(count);
+  variance_ /= count;
+}
 
-  float similarity = 0.0F;
-  const float period = lagAtOneBpm_ / bpm();
-  for (const float beats : {1.0F, 2.0F, 4.0F}) {
-    const auto lag = static_cast<size_t>(std::lround(beats * period));
-    if (lag > count / 2) break;
-    float sum = 0.0F;
-    for (size_t i = start; i + lag < kHistory; ++i) sum += work_[i] * work_[i + lag];
-    similarity = std::max(similarity, sum / static_cast<float>(count - lag));
+// How much the recent onsets repeat after some hops: 1 completely, 0 not at all.
+// Returns false if the time is too short to tell.
+bool BeatTracker::similarity(float hops, float& result) const {
+  const auto lag = static_cast<size_t>(std::lround(hops));
+  const size_t count = kHistory - recentStart_;
+  if (lag > count / 2) return false;
+  float sum = 0.0F;
+  for (size_t i = recentStart_; i + lag < kHistory; ++i) sum += work_[i] * work_[i + lag];
+  result = variance_ > 0.0F ? sum / static_cast<float>(count - lag) / variance_ : 0.0F;
+  return true;
+}
+
+// How clearly the recent onsets stand out from the sound, from 0 to 1.
+float BeatTracker::strength() const {
+  if (!(loudness_ > 0.0F)) return 0.0F;
+  const float share = std::sqrt(variance_) / loudness_;
+  return std::clamp((share - kWeak) / (kStrong - kWeak), 0.0F, 1.0F);
+}
+
+// How well a tempo explains the recent onsets.
+float BeatTracker::rate(float bpm) const {
+  float sum = 0.0F;
+  float count = 0.0F;
+  for (const float beats : {1.0F, 2.0F, 3.0F, 4.0F}) {
+    float value = 0.0F;
+    if (!similarity(beats * lagAtOneBpm_ / bpm, value)) break;
+    sum += value;
+    count += 1.0F;
   }
-  const float share = variance > 0.0F ? similarity / variance : 0.0F;
-  const float regularity = std::clamp((share - kUnrelated) / (kRegular - kUnrelated), 0.0F, 1.0F);
-  const float strength = loudness_ > 0.0F ? std::sqrt(variance) / loudness_ : 0.0F;
-  const float result =
-      regularity * std::clamp((strength - kWeak) / (kStrong - kWeak), 0.0F, 1.0F);
-  confidence_ += (result - confidence_) * kConfidenceShare;
+  return count > 0.0F ? sum / count : 0.0F;
+}
+
+// BTrack changes its tempo in small steps, which makes it reliable within a song
+// but slow after a change. This looks only at the last seconds, without any
+// memory. If another tempo fits much better, BTrack starts there soon. If it fits
+// only a little better, this needs several looks with the same result.
+void BeatTracker::findNewSong() {
+  float best = 0.0F;
+  float bestBpm = 0.0F;
+  for (size_t i = 0; i <= 2 * (kTempos - 1); ++i) {
+    const float bpm = kSlowestBpm + kBpmStep / 2.0F * static_cast<float>(i);
+    const float value = rate(bpm);
+    if (value <= best) continue;
+    best = value;
+    bestBpm = bpm;
+  }
+  const float current = this->bpm();
+  const bool isOther = std::abs(bestBpm - current) > kSameTempo * current;
+  const float better = best - std::max(rate(current), 0.0F) - kMargin;
+  if (!isOther || best < kClear || better <= 0.0F) {
+    evidence_ = 0.0F;
+    return;
+  }
+  if (std::abs(bestBpm - candidate_) > kSameTempo * bestBpm) evidence_ = 0.0F;
+  candidate_ = bestBpm;
+  evidence_ += better * strength();
+  if (evidence_ >= kEvidence) startAt(bestBpm);
+}
+
+void BeatTracker::startAt(float bpm) {
+  evidence_ = 0.0F;
+  songHops_ = static_cast<uint32_t>(kHistory - recentStart_);
+  beatCount_ = 0;
+  for (size_t i = 0; i < kTempos; ++i) {
+    const float steps = (kSlowestBpm + kBpmStep * static_cast<float>(i) - bpm) / kBpmStep;
+    tempos_[i] = std::exp(-steps * steps / 2.0F);
+  }
+  setPeriod(static_cast<size_t>(std::lround(lagAtOneBpm_ / bpm)));
+  // Finds the beats again, as if the tempo had been known all the time.
+  scores_.fill(0.0F);
+  for (size_t i = recentStart_; i < kHistory; ++i) addScore(onsets_[i]);
+  predictBeat();
+}
+
+// Music with a beat repeats its onsets after one, two or four beats. Noise has
+// onsets as well, but they are unrelated. Tones that beat against each other
+// repeat, but their onsets are weak compared to the sound.
+void BeatTracker::measureConfidence() {
+  float best = 0.0F;
+  for (const float beats : {1.0F, 2.0F, 4.0F}) {
+    float value = 0.0F;
+    if (similarity(beats * lagAtOneBpm_ / bpm(), value)) best = std::max(best, value);
+  }
+  const float regularity = std::clamp((best - kUnrelated) / (kRegular - kUnrelated), 0.0F, 1.0F);
+  confidence_ += (regularity * strength() - confidence_) * kConfidenceShare;
 }
 
 }  // namespace uniglow
