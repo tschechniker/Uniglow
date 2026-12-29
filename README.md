@@ -21,6 +21,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Scenes that control color, brightness, movement or several of them, for one or more groups. Several scenes run at the same time, see [Combine scenes](#combine-scenes). | works |
 | Colors, brightness, movements and fades in time with the beat | works; with real music only on Linux |
 | Reactions: speed follows the tempo, adjustable for each effect | works; with real music only on Linux |
+| Automatic scene changes that fit the tempo, see [Automatic scene changes](#automatic-scene-changes) | works; tested with simulated music only |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
 | Listening to real music: level, bands, beats and tempo | works on Linux through PulseAudio, PipeWire or directly with the sound card; the ESP32 is planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
@@ -38,7 +39,34 @@ A scene says which properties it controls and for which groups or single fixture
 - **Partly active:** a scene that has lost some of its fixtures or properties to another one has a dashed button. Tap it to take everything back.
 - **Choose a group** in the live view, and all buttons only act on that group.
 - **Off** makes the light dark until you start a scene for the brightness. Without a color scene the light is white, without a movement the head stays in the center.
-- **Music only changes the speed.** For each effect, choose whether it runs on the beats, follows the tempo or ignores the music.
+- **Music changes the speed** of effects, and scenes only in the [automatic mode](#automatic-scene-changes). For each effect, choose whether it runs on the beats, follows the tempo or ignores the music.
+
+### Automatic scene changes
+
+In the live view, choose who changes the scenes:
+
+- **Manual**, the default: only you do.
+- **Automatic:** Uniglow does as well, for color, brightness and movement.
+
+Allow it for each scene with **Use automatically**, and enter the range of tempos that it fits. Among the scenes that fit, Uniglow takes the one that has not been visible for the longest time. If none fits, it takes the closest one.
+
+| Time since the last look | What changes |
+|---|---|
+| less than 1:30 minutes | no new look |
+| 1:30 to 5 minutes | a new look as soon as Uniglow notices a new song |
+| 5 minutes | a new look when the beat stops or returns, at the latest after 30 seconds |
+| every minute in between | either the movement or the brightness, the color stays |
+
+You can change these times in the audio view.
+
+- **A new song** is music after silence, or another tempo that lasts for a while. When a DJ blends two songs with the same tempo, Uniglow does not notice it. The longest time then takes care of the change.
+- **Single beats** never change a scene.
+- **Silence:** the look stays, for example during an announcement.
+- **Next look** changes everything at once, for example with a new song.
+- **Keep a part:** the automation leaves the color, brightness or movement alone if you say so. It then also ignores scenes that control this part together with others.
+- **Your own choice** stays for at least the shortest time. The automation never turns on a light whose brightness is **Off**, and never ends a blackout.
+
+Scenes that you made before this feature existed are not used automatically until you allow it.
 
 Uniglow can store 64 scenes, 64 fixtures and 16 groups. Each [section](#fixtures-with-sections) counts as a fixture.
 
@@ -155,7 +183,7 @@ GPIO4 to GPIO7 are reserved for an audio converter on all boards.
 | What | When |
 |---|---|
 | Scenes, fixtures, groups and settings | at once, before the browser shows "Saved" |
-| Running scenes, master dimmer, speed and blackout | 10 seconds after somebody last changed one of them. |
+| Running scenes, master dimmer, speed, blackout and the automatic mode | 10 seconds after somebody last changed one of them. Scenes that the automation has chosen do not count. |
 
 If the power fails while Uniglow saves, you find either the old or the new version of a scene after the restart, never a damaged one.
 
