@@ -18,7 +18,7 @@ FLAGS = ["-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Wshadow", "-Werror", "
 SOURCES = [ROOT / "test/alsa/sound_cards.cpp",
            *(ROOT / f"src/platform/linux/{name}.cpp" for name in ("alsa_device", "alsa_sources", "linux_audio_sources",
                                                                "pulse_protocol", "pulse_sources")),
-           *(ROOT / f"lib/core/src/{name}.cpp" for name in ("audio", "beat_tracker", "fft", "name"))]
+           *(ROOT / f"lib/core/src/{name}.cpp" for name in ("audio", "beat_tracker", "fft", "name", "sound_profile"))]
 
 
 class AlsaTest(unittest.TestCase):

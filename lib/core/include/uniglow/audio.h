@@ -9,6 +9,7 @@
 
 #include "uniglow/beat_tracker.h"
 #include "uniglow/fft.h"
+#include "uniglow/sound_profile.h"
 
 namespace uniglow {
 
@@ -27,6 +28,9 @@ struct AudioFeatures {
   float beatPhase = 0.0F;  // 0 on a beat, just below 1 right before the next
   float bpm = 0.0F;
   float bpmConfidence = 0.0F;  // 0..1
+  // 0..1, how much the sound differs from the minutes before. High while a new
+  // song is blended in.
+  float soundChange = 0.0F;
   bool silence = true;
 };
 
@@ -63,7 +67,7 @@ class SimulatedFeatures : public FeatureSource {
 };
 
 // Turns samples into features. Measures time in samples and never allocates
-// memory. The object takes about 60 KB.
+// memory. The object takes about 65 KB.
 class AudioAnalysis {
  public:
   explicit AudioAnalysis(uint32_t sampleRate);
@@ -81,6 +85,7 @@ class AudioAnalysis {
   void finishHop();
   void updateBands(bool isQuiet);
   void updateBeat();
+  void updateSound(bool isQuiet);
 
   float hopSeconds_;
   float dcFilter_;
@@ -94,6 +99,7 @@ class AudioAnalysis {
   size_t filled_ = 0;  // samples in the current hop
   float reference_;    // in decibels, stands for a full band
   BeatTracker tracker_;
+  SoundProfile profile_;
   float lastInput_ = 0.0F;
   float lastOutput_ = 0.0F;
   bool started_ = false;

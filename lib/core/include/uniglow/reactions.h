@@ -45,6 +45,9 @@ struct AutomationConfig {
   uint32_t minLookMs = 90000;    // a new song changes nothing before that
   uint32_t maxLookMs = 300000;   // after that, the look changes without a new song
   uint32_t variationMs = 60000;  // between small changes within a look, 0 for none
+  // A new song is assumed when AudioFeatures::soundChange reaches this value.
+  // 0 turns it off.
+  float minSoundChange = 0.5F;
 };
 
 struct EngineConfig {

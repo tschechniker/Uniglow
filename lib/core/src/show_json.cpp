@@ -839,6 +839,7 @@ void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revisi
       .member("minLookMs", config.automation.minLookMs)
       .member("maxLookMs", config.automation.maxLookMs)
       .member("variationMs", config.automation.variationMs)
+      .member("minSoundChange", config.automation.minSoundChange)
       .endObject();
   json.endObject();
 }
@@ -880,7 +881,7 @@ bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& pro
   if (!automation.exists()) return true;
   constexpr uint32_t kShortest = AutomationConfig::kShortestMs;
   constexpr uint32_t kLongest = AutomationConfig::kLongestMs;
-  if (!hasOnlyMembers(automation, {"minLookMs", "maxLookMs", "variationMs"})) {
+  if (!hasOnlyMembers(automation, {"minLookMs", "maxLookMs", "variationMs", "minSoundChange"})) {
     return fail(problem, "automation");
   }
   if (!readWhole(automation["minLookMs"], kShortest, kLongest, times.minLookMs)) {
@@ -892,6 +893,11 @@ bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& pro
   if (!readWhole(automation["variationMs"], 0, kLongest, times.variationMs) ||
       (times.variationMs > 0 && times.variationMs < kShortest)) {
     return fail(problem, "variationMs");
+  }
+  // Settings from the first version of the automation do not have it.
+  if (automation["minSoundChange"].exists() &&
+      !readFloat(automation["minSoundChange"], 0.0F, 1.0F, times.minSoundChange)) {
+    return fail(problem, "minSoundChange");
   }
   return true;
 }

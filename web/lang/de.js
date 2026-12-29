@@ -76,6 +76,8 @@ export default {
   'auto.minLook': 'Ein Look bleibt mindestens (Minuten)',
   'auto.maxLook': 'Ein Look bleibt höchstens etwa (Minuten)',
   'auto.variation': 'Kleine Änderung alle (Minuten, 0 = nie)',
+  'auto.minSound': 'Neues Lied ab Klangwechsel (%, 0 = nie)',
+  'auto.minSoundHint': 'Der Klangwechsel oben zeigt, wie stark sich die letzten 40 Sekunden von den Minuten davor unterscheiden. So erkennt Uniglow auch überblendete Lieder. Wechselt es zu oft mitten im Lied, erhöhe den Wert, verpasst es neue Lieder, verringere ihn.',
   'auto.wrongOrder': 'Die längste Zeit darf nicht kürzer als die kürzeste sein.',
 
   'scenes.none': 'Es gibt noch keine Szenen.',
@@ -308,6 +310,7 @@ export default {
   'audio.bass': 'Bass',
   'audio.mid': 'Mitten',
   'audio.treble': 'Höhen',
+  'audio.soundChange': 'Klangwechsel',
   'audio.isSilent': 'Stille',
   'audio.details': 'Verlässlichkeit {confidence} % · Geschwindigkeit {speed}×',
   'audio.rules': 'Reaktionsregeln',

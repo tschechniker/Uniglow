@@ -671,11 +671,17 @@ static void test_rejects_invalid_settings() {
       {"\"maxLookMs\":300000", "\"maxLookMs\":3600001"},
       {"\"variationMs\":60000", "\"variationMs\":1"},
       {"\"variationMs\":60000", "\"variationMs\":60000,\"x\":1"},
-      {"\"variationMs\":60000", "\"y\":0"}};
+      {"\"variationMs\":60000", "\"y\":0"},
+      {"\"minSoundChange\":0.5", "\"minSoundChange\":1.1"},
+      {"\"minSoundChange\":0.5", "\"minSoundChange\":-0.1"},
+      {"\"minSoundChange\":0.5", "\"minSoundChange\":null"}};
   for (const auto& [from, to] : changes) {
     TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
   }
   TEST_ASSERT_TRUE(reads(replaced(good, "\"variationMs\":60000", "\"variationMs\":0")));
+  TEST_ASSERT_TRUE(reads(replaced(good, "\"minSoundChange\":0.5", "\"minSoundChange\":0")));
+  // As in version 7.
+  TEST_ASSERT_TRUE(reads(replaced(good, ",\"minSoundChange\":0.5", "")));
   // As in version 6.
   const size_t automation = good.find(",\"automation\":");
   TEST_ASSERT_TRUE(automation != std::string::npos);
@@ -828,7 +834,7 @@ static void test_edited_scene_takes_its_new_layers() {
 static void test_settings_are_saved() {
   EngineConfig config = controller->show().config;
   config.tempoSpeed.smoothingMs = 700;
-  config.automation = {10000, 20000, 0};
+  config.automation = {10000, 20000, 0, 0.25F};
   TEST_ASSERT_TRUE(controller->saveSettings(5, config) == EditResult::Conflict);
   TEST_ASSERT_TRUE(controller->saveSettings(1, config) == EditResult::Ok);
   restart();
@@ -836,6 +842,7 @@ static void test_settings_are_saved() {
   TEST_ASSERT_EQUAL_UINT32(10000, controller->show().config.automation.minLookMs);
   TEST_ASSERT_EQUAL_UINT32(20000, controller->show().config.automation.maxLookMs);
   TEST_ASSERT_EQUAL_UINT32(0, controller->show().config.automation.variationMs);
+  TEST_ASSERT_EQUAL_FLOAT(0.25F, controller->show().config.automation.minSoundChange);
   TEST_ASSERT_EQUAL_UINT32(2, controller->live().revisions.settings);
 }
 
@@ -979,13 +986,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":8}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":9}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":7,\"later\":true}";
+  format = "{\"format\":8,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1019,7 +1026,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":7}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":8}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 

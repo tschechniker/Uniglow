@@ -51,7 +51,7 @@ export async function createAudioView(app) {
 
   // --- Display ---
 
-  const meters = Object.fromEntries(['level', 'bass', 'mid', 'treble'].map((name) => [name, createMeter(name)]));
+  const meters = Object.fromEntries(['level', 'bass', 'mid', 'treble', 'soundChange'].map((name) => [name, createMeter(name)]));
   const details = el('span', { className: 'muted' });
   const tempo = createTempo(details);
   const realHint = el('p', { className: 'muted' }, t('audio.realHint'));
@@ -90,6 +90,7 @@ export async function createAudioView(app) {
   const minutes = (text, key, min) => number(text, automation, key, { min, max: 60, step: 0.25 }, 60000);
   const minLook = minutes('auto.minLook', 'minLookMs', 0.25);
   const maxLook = minutes('auto.maxLook', 'maxLookMs', 0.25);
+  const minSound = number('auto.minSound', automation, 'minSoundChange', { min: 0, max: 100 }, 0.01);
   // The order of the two times matters, whichever of them was changed.
   function checkTimes() {
     const isWrong = automation.minLookMs > automation.maxLookMs;
@@ -122,7 +123,8 @@ export async function createAudioView(app) {
         el('legend', {}, t('auto.title')),
         el('small', {}, t('auto.timesHint')),
         el('div', { className: 'columns' }, minLook, maxLook,
-          minutes('auto.variation', 'variationMs', 0)),
+          minutes('auto.variation', 'variationMs', 0), minSound),
+        el('small', {}, t('auto.minSoundHint')),
         wrongOrder),
       el('fieldset', { className: 'card' },
         el('legend', {}, t('audio.safety')),
