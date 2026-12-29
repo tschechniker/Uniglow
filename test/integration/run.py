@@ -35,9 +35,9 @@ class Program:
     """A running Uniglow."""
 
     def __init__(self, data, *arguments, audio="/does/not/exist"):
-        # Never listens to the computer that runs the tests.
+        # Never listens to the computer that runs the tests or sends to its lights.
         self.process = subprocess.Popen(
-            [BINARY, "--port", "0", "--data", str(data), *arguments],
+            [BINARY, "--port", "0", "--data", str(data), "--dmx", "simulated", *arguments],
             env={**os.environ, "PULSE_SERVER": f"unix:{audio}",
                  "UNIGLOW_SOUND_DEVICES": "/does/not/exist"},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -738,7 +738,7 @@ class CommandLineTest(unittest.TestCase):
         return subprocess.run([BINARY, *arguments], capture_output=True, text=True, timeout=TIMEOUT)
 
     def test_invalid_options(self):
-        for arguments in (["--port"], ["--port", "x"], ["--port", "65536"], ["--port", "-1"],
+        for arguments in (["--dmx"], ["--dmx", "x"], ["--port"], ["--port", "x"], ["--port", "65536"], ["--port", "-1"],
                           ["--listen", "example"], ["--listen", "::"], ["--allow-host", "a:1"],
                           ["--web", ""], ["--data", ""], ["--other"], ["extra"]):
             result = self.run_program(*arguments)

@@ -1,6 +1,6 @@
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 >
-> **Not tested with real lights yet:** the ESP32 sends DMX over an RS485 module, but the signal has only been checked briefly on one board (ESP32-S3 N16R8). Music is simulated, and so is the DMX output on Linux.
+> **Not tested with real lights yet:** the ESP32 sends DMX over an RS485 module, but the signal has only been checked briefly on one board (ESP32-S3 N16R8). On Linux, a uDMX USB adapter has only been checked briefly as well. Music is simulated on the ESP32.
 >
 > **ESP32:** connect to the Wi-Fi network `Uniglow-XXXX` with the password `uniglow-light` and open <http://192.168.4.1>. The password is public, so everyone within range can control the light.
 

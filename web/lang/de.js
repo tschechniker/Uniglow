@@ -341,7 +341,7 @@ export default {
   'dmx.simulatedHint': 'Diese Werte werden nur berechnet. Dieses Gerät sendet nichts an echte Lampen.',
   'dmx.failed': 'Gestört',
   'dmx.failedHint': 'Diese Werte werden berechnet, kommen aber nicht bei den Lampen an.',
-  'dmx.fault': 'Die DMX-Ausgabe ist gestört, die Lampen bekommen keine neuen Werte. Starte das Gerät neu.',
+  'dmx.fault': 'Die DMX-Ausgabe ist gestört, die Lampen bekommen keine neuen Werte. Prüfe den Adapter und sein Kabel oder starte das Gerät neu.',
   'dmx.free': 'von keiner Fixture belegt',
 
   'error.network': 'Uniglow hat nicht geantwortet.',

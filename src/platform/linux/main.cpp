@@ -13,6 +13,7 @@
 #include "platform/linux/simulated_dmx_output.h"
 #include "platform/linux/static_files.h"
 #include "platform/linux/steady_clock.h"
+#include "platform/linux/udmx_output.h"
 #include "platform/sockets/web_server.h"
 #include "uniglow/version.h"
 
@@ -25,6 +26,26 @@ void requestStop(int) { stopRequested = 1; }
 int fail(const std::string& problem) {
   std::fprintf(stderr, "uniglow: %s\n", problem.c_str());
   return 1;
+}
+
+std::unique_ptr<uniglow::DmxOutput> openDmx(uniglow::DmxChoice choice, uniglow::Kernel& kernel) {
+  if (choice == uniglow::DmxChoice::Simulated) {
+    return std::make_unique<uniglow::SimulatedDmxOutput>(nullptr, 0, 1);
+  }
+  return std::make_unique<uniglow::UdmxOutput>(kernel, uniglow::udmx::UsbPaths(),
+                                               choice == uniglow::DmxChoice::Udmx);
+}
+
+const char* describe(uniglow::DmxChoice choice) {
+  switch (choice) {
+    case uniglow::DmxChoice::Auto:
+      return "uDMX adapter, simulated until one is connected";
+    case uniglow::DmxChoice::Udmx:
+      return "uDMX adapter";
+    case uniglow::DmxChoice::Simulated:
+      break;
+  }
+  return "simulated";
 }
 
 int serve(const uniglow::Options& options) {
@@ -71,10 +92,11 @@ int serve(const uniglow::Options& options) {
   ::sigaction(SIGINT, &action, nullptr);
   ::sigaction(SIGTERM, &action, nullptr);
 
-  uniglow::SimulatedDmxOutput output(nullptr, 0, 1);
-  const uniglow::RenderThread render(*controller, output);
+  const auto output = openDmx(options.dmx, kernel);
+  const uniglow::RenderThread render(*controller, *output);
 
-  std::printf("Uniglow %s with simulated DMX output\n", uniglow::version());
+  std::printf("Uniglow %s\n", uniglow::version());
+  std::printf("DMX output: %s\n", describe(options.dmx));
   std::printf("Data directory: %s\n", data.c_str());
   if (!isLocal) {
     std::printf("Warning: everyone in the network can control Uniglow without a password\n");
