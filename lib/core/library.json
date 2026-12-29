@@ -1,6 +1,6 @@
 {
   "name": "uniglow-core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Portable lighting core of Uniglow",
   "license": "GPL-3.0-or-later",
   "build": {
