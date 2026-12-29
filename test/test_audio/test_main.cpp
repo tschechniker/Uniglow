@@ -180,13 +180,147 @@ static void test_short_pauses_are_not_silence() {
   TEST_ASSERT_TRUE(listen(analysis, 1.0, nothing).silence);
 }
 
-static void test_tempo_is_unknown() {
+static void test_finds_the_tempo_of_clicks() {
+  const auto clicks = [](double time) {
+    return std::fmod(time, 0.5) < 0.02 ? 0.5 * std::sin(kTau * 1000 * time) : 0.0;  // 120 BPM
+  };
+  for (const uint32_t rate : {44100U, 48000U}) {
+    AudioAnalysis analysis(rate);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, listen(analysis, 1.0, clicks, rate).bpm);
+    AudioFeatures features = listen(analysis, 10.0, clicks, rate);
+    TEST_ASSERT_FLOAT_WITHIN(1.0F, 120.0F, features.bpm);
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.9F, features.bpmConfidence);
+    const uint32_t beats = features.beatCount;
+    features = listen(analysis, 10.0, clicks, rate);
+    TEST_ASSERT_UINT32_WITHIN(1, 20, features.beatCount - beats);
+
+    // Silence has no tempo, but the beats are not counted again.
+    const AudioFeatures silent = listen(analysis, 3.0, [](double) { return 0.0; }, rate);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, silent.bpm);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, silent.bpmConfidence);
+    TEST_ASSERT_TRUE(silent.beatCount >= features.beatCount);
+    analysis.reset();
+    TEST_ASSERT_EQUAL_UINT32(silent.beatCount, analysis.features().beatCount);
+  }
+}
+
+// --- Bands ---
+
+static void test_tones_appear_in_their_band() {
+  for (const uint32_t rate : {44100U, 48000U}) {
+    struct Tone {
+      double hertz;
+      float AudioFeatures::*band;
+    };
+    for (const Tone& tone : {Tone{40, &AudioFeatures::bass}, Tone{100, &AudioFeatures::bass},
+                             Tone{400, &AudioFeatures::mid}, Tone{1500, &AudioFeatures::mid},
+                             Tone{3000, &AudioFeatures::treble},
+                             Tone{15000, &AudioFeatures::treble}}) {
+      AudioAnalysis analysis(rate);
+      const AudioFeatures features = listen(analysis, 3.0, sine(tone.hertz, 0.3), rate);
+      for (const auto band : {&AudioFeatures::bass, &AudioFeatures::mid, &AudioFeatures::treble}) {
+        if (band == tone.band) {
+          TEST_ASSERT_FLOAT_WITHIN(0.05F, 1.0F, features.*band);
+        } else {
+          TEST_ASSERT_LESS_THAN_FLOAT(0.1F, features.*band);
+        }
+      }
+    }
+  }
+}
+
+static void test_no_gap_between_the_bands() {
+  for (const double hertz : {190.0, 200.0, 210.0, 1980.0, 2000.0, 2020.0}) {
+    AudioAnalysis analysis(kRate);
+    const AudioFeatures features = listen(analysis, 3.0, sine(hertz, 0.3));
+    TEST_ASSERT_GREATER_THAN_FLOAT(
+        0.9F, std::fmax(features.bass, std::fmax(features.mid, features.treble)));
+  }
+}
+
+static void test_sensitivity_follows_the_loudness() {
   AudioAnalysis analysis(kRate);
-  const AudioFeatures features = listen(analysis, 5.0, [](double time) {
-    return std::fmod(time, 0.5) < 0.02 ? std::sin(kTau * 100 * time) : 0.0;  // 120 BPM
-  });
-  TEST_ASSERT_FALSE(features.silence);
-  TEST_ASSERT_EQUAL_FLOAT(0.0F, features.bpmConfidence);
+  const auto music = [](double loudness) {
+    return [=](double time) {
+      return loudness * (0.6 * std::sin(kTau * 80 * time) + 0.1 * std::sin(kTau * 700 * time) +
+                         0.03 * std::sin(kTau * 5000 * time));
+    };
+  };
+  const AudioFeatures loud = listen(analysis, 3.0, music(1.0));
+  TEST_ASSERT_GREATER_THAN_FLOAT(0.95F, loud.bass);
+  TEST_ASSERT_GREATER_THAN_FLOAT(0.4F, loud.mid);
+  TEST_ASSERT_GREATER_THAN_FLOAT(0.4F, loud.treble);
+  // A quieter passage looks quieter at first.
+  TEST_ASSERT_LESS_THAN_FLOAT(0.6F, listen(analysis, 1.0, music(0.05)).bass);
+  const AudioFeatures quiet = listen(analysis, 12.0, music(0.05));
+  TEST_ASSERT_FLOAT_WITHIN(0.05F, loud.bass, quiet.bass);
+  TEST_ASSERT_FLOAT_WITHIN(0.05F, loud.mid, quiet.mid);
+  TEST_ASSERT_FLOAT_WITHIN(0.05F, loud.treble, quiet.treble);
+  // The level still tells how loud the source is.
+  TEST_ASSERT_GREATER_THAN_FLOAT(quiet.level + 0.4F, loud.level);
+}
+
+static void test_bands_ignore_noise_in_silence() {
+  AudioAnalysis analysis(kRate);
+  listen(analysis, 1.0, sine(100, 0.003));  // the highest sensitivity
+  uint32_t random = 1;
+  const auto noise = [&](double) {
+    random = random * 1664525U + 1013904223U;
+    return (static_cast<double>(random >> 16) / 65536.0 - 0.5) * 0.002;
+  };
+  // Not even before the silence is certain, after the bands have fallen.
+  for (const double seconds : {0.5, 60.0}) {
+    const AudioFeatures features = listen(analysis, seconds, noise);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, features.bass);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, features.mid);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, features.treble);
+  }
+}
+
+static void test_bands_stay_in_range_when_overdriven() {
+  AudioAnalysis analysis(kRate);
+  const AudioFeatures features = listen(analysis, 1.0, sine(100, 50.0));
+  for (const float band : {features.bass, features.mid, features.treble}) {
+    TEST_ASSERT_TRUE(band >= 0.0F && band <= 1.0F);
+  }
+  TEST_ASSERT_EQUAL_FLOAT(1.0F, features.bass);
+}
+
+static void test_bass_shows_single_beats() {
+  AudioAnalysis analysis(kRate);
+  const auto beats = [](double time) {
+    return std::fmod(time, 0.5) < 0.1 ? 0.5 * std::sin(kTau * 60 * time) : 0.0;
+  };
+  listen(analysis, 3.0, beats);
+  float low = 1.0F;
+  float high = 0.0F;
+  int16_t block[kBlock];
+  for (size_t i = 0; i < kRate / kBlock; ++i) {
+    for (size_t k = 0; k < kBlock; ++k) {
+      block[k] = static_cast<int16_t>(beats(static_cast<double>(i * kBlock + k) / kRate) * 32767);
+    }
+    const float bass = analysis.process(block, kBlock).bass;
+    low = std::fmin(low, bass);
+    high = std::fmax(high, bass);
+  }
+  TEST_ASSERT_LESS_THAN_FLOAT(0.05F, low);
+  TEST_ASSERT_GREATER_THAN_FLOAT(0.9F, high);
+}
+
+static void test_block_size_does_not_matter() {
+  AudioAnalysis whole(kRate);
+  AudioAnalysis pieces(kRate);
+  int16_t samples[4096];
+  for (size_t i = 0; i < 4096; ++i) {
+    samples[i] = static_cast<int16_t>(9000 * std::sin(kTau * 300 * static_cast<double>(i) / kRate));
+  }
+  whole.process(samples, 4096);
+  for (size_t i = 0; i < 4096; i += 7) {
+    pieces.process(samples + i, i + 7 <= 4096 ? 7 : 4096 - i);
+  }
+  TEST_ASSERT_EQUAL_FLOAT(whole.features().mid, pieces.features().mid);
+  TEST_ASSERT_EQUAL_FLOAT(whole.features().level, pieces.features().level);
+  TEST_ASSERT_GREATER_THAN_FLOAT(0.5F, whole.features().mid);
 }
 
 static void test_reset_forgets_the_sound() {
@@ -235,7 +369,14 @@ int main() {
   RUN_TEST(test_level_stays_in_range_when_overdriven);
   RUN_TEST(test_noise_and_offset_are_silence);
   RUN_TEST(test_short_pauses_are_not_silence);
-  RUN_TEST(test_tempo_is_unknown);
+  RUN_TEST(test_finds_the_tempo_of_clicks);
+  RUN_TEST(test_tones_appear_in_their_band);
+  RUN_TEST(test_no_gap_between_the_bands);
+  RUN_TEST(test_sensitivity_follows_the_loudness);
+  RUN_TEST(test_bands_ignore_noise_in_silence);
+  RUN_TEST(test_bands_stay_in_range_when_overdriven);
+  RUN_TEST(test_bass_shows_single_beats);
+  RUN_TEST(test_block_size_does_not_matter);
   RUN_TEST(test_reset_forgets_the_sound);
   RUN_TEST(test_latch_hands_over_the_latest_features);
   RUN_TEST(test_text_is_checked);

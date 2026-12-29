@@ -6,7 +6,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 
-> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. Uniglow cannot find the tempo of real music yet, so effects follow simulated music only. The DMX output on Linux is simulated as well.
+> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. The ESP32 cannot listen to real music yet, and the DMX output on Linux is simulated.
 
 ## Status
 
@@ -19,10 +19,10 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Groups of fixtures, in an order of your choice | works |
 | Effects: color gradient; brightness as sine, triangle, ramp, pulse or chase; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
 | Scenes that control color, brightness, movement or several of them, for one or more groups. Several scenes run at the same time, see [Combine scenes](#combine-scenes). | works |
-| Colors, brightness, movements and fades in time with the beat | works, with simulated music |
-| Reactions: speed follows the tempo, adjustable for each effect | works, with simulated music |
+| Colors, brightness, movements and fades in time with the beat | works; with real music only on Linux |
+| Reactions: speed follows the tempo, adjustable for each effect | works; with real music only on Linux |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
-| Listening to real music | level only, through PulseAudio or PipeWire on Linux; tempo and the ESP32 are planned |
+| Listening to real music: level, bands, beats and tempo | works on Linux through PulseAudio or PipeWire; the ESP32 is planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
 | Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
@@ -206,7 +206,9 @@ Choose the music source in the audio view. Uniglow finds everything that PipeWir
 - **Sound of this computer:** everything that goes to one of its outputs, for example from a browser or a music player.
 - **Simulation:** no sound at all, you set the tempo yourself.
 
-So far, Uniglow only measures the level of real music. Until it also finds the tempo, effects run at the base speed.
+The level shows how loud the source really is. Bass, mids and treble adapt to it, so quiet and loud sources look alike.
+
+Uniglow needs about four to eight seconds to find the tempo, also when a new song starts. Music with quiet drums can take longer. It then predicts the beats, so that the light changes on them and not after them. While the music has no clear beat, for example in a break, the last certain tempo stays; you can set how certain a tempo must be. After about two seconds of silence, and until a tempo is found, effects run at the base speed. The tempo is always between 80 and 160 BPM: slower music counts twice, and faster music half.
 
 Uniglow keeps listening to the source you have chosen, also after a restart. If the source is unplugged, the light continues at the base speed until it is back. The sound is only analyzed in memory, never saved or transmitted.
 
@@ -325,3 +327,5 @@ If a CVE does not affect Uniglow, add an [OpenVEX](https://github.com/openvex/sp
 ## License
 
 [GPL-3.0-or-later](LICENSE)
+
+The beat detection is based on [BTrack](https://github.com/adamstark/BTrack) by Adam Stark, Matthew Davies and Mark Plumbley, see [DEPENDENCIES.md](DEPENDENCIES.md).

@@ -1344,6 +1344,29 @@ static void test_audio_source_replaces_the_simulation() {
   TEST_ASSERT_EQUAL_FLOAT(120.0F, frame.audio.bpm);
 }
 
+static void test_frame_shows_the_tempo_of_the_light() {
+  FakeAudioSources sources;
+  sources.heard.silence = false;
+  sources.heard.bpm = 128.0F;
+  sources.heard.bpmConfidence = 1.0F;
+  controller = std::make_unique<Controller>();
+  controller->setAudioSources(sources);
+  TEST_ASSERT_TRUE(controller->selectAudioSource("line") == EditResult::Ok);
+  uint32_t now = 0;
+  const auto shownBpm = [&] {
+    FrameSnapshot frame;
+    controller->renderFrame(now += 25);
+    controller->copyFrame(frame);
+    return frame.audio.bpm;
+  };
+  TEST_ASSERT_EQUAL_FLOAT(128.0F, shownBpm());
+  sources.heard.bpm = sources.heard.bpmConfidence = 0.0F;  // a break without a beat
+  TEST_ASSERT_EQUAL_FLOAT(128.0F, shownBpm());
+  // Another source has another tempo, even if it is never silent.
+  TEST_ASSERT_TRUE(controller->selectAudioSource("player") == EditResult::Ok);
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, shownBpm());
+}
+
 static void test_audio_source_is_saved() {
   FakeAudioSources sources;
   {
@@ -1434,6 +1457,7 @@ int main() {
   RUN_TEST(test_new_member_joins_the_running_scenes);
   RUN_TEST(test_largest_group_fits);
   RUN_TEST(test_audio_source_replaces_the_simulation);
+  RUN_TEST(test_frame_shows_the_tempo_of_the_light);
   RUN_TEST(test_audio_source_is_saved);
   RUN_TEST(test_live_state_without_audio_source_is_valid);
   return UNITY_END();

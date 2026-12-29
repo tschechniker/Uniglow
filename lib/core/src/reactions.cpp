@@ -6,20 +6,17 @@
 
 namespace uniglow {
 
-float TempoSpeedRule::target(const AudioFeatures& features) const {
+float TempoSpeedRule::target(const Tempo& tempo) const {
   constexpr float kBaseSpeed = 1.0F;
-  if (!config_.enabled || features.silence) return kBaseSpeed;
-  // Written so that NaN also counts as uncertain.
-  if (!(features.bpmConfidence >= config_.minConfidence)) return kBaseSpeed;
-  if (!(features.bpm > 0.0F) || !(config_.referenceBpm > 0.0F)) return kBaseSpeed;
-  const float factor = features.bpm / config_.referenceBpm;
+  if (!config_.enabled || !tempo.exists() || !(config_.referenceBpm > 0.0F)) return kBaseSpeed;
+  const float factor = tempo.bpm / config_.referenceBpm;
   return std::isfinite(factor)
              ? std::max(config_.minFactor, std::min(factor, config_.maxFactor))
              : kBaseSpeed;
 }
 
-float TempoSpeedRule::update(const AudioFeatures& features, uint32_t elapsedMs) {
-  const float goal = target(features);
+float TempoSpeedRule::update(const Tempo& tempo, uint32_t elapsedMs) {
+  const float goal = target(tempo);
   if (config_.smoothingMs == 0) {
     factor_ = goal;
   } else {
