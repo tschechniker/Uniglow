@@ -76,6 +76,8 @@ export default {
   'auto.minLook': 'A look stays for at least (minutes)',
   'auto.maxLook': 'A look stays for at most about (minutes)',
   'auto.variation': 'Small change every (minutes, 0 = never)',
+  'auto.minSound': 'New song from a sound change of (%, 0 = never)',
+  'auto.minSoundHint': 'The sound change above shows how much the last 40 seconds differ from the minutes before. This way, Uniglow also notices songs that are blended. Raise the value if it often changes within a song, lower it if it misses new songs.',
   'auto.wrongOrder': 'The longest time must not be shorter than the shortest one.',
 
   'scenes.none': 'There are no scenes yet.',
@@ -308,6 +310,7 @@ export default {
   'audio.bass': 'Bass',
   'audio.mid': 'Mids',
   'audio.treble': 'Treble',
+  'audio.soundChange': 'Sound change',
   'audio.isSilent': 'Silence',
   'audio.details': 'confidence {confidence} % · speed {speed}×',
   'audio.rules': 'Reaction rules',

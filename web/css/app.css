@@ -358,7 +358,7 @@ dialog p { margin: .75rem 0 1.25rem; }
 .beat { width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--accent); scale: .5; }
 .beat.hit { animation: beat .25s ease-out; }
 @keyframes beat { from { scale: 1; } }
-.meter-row { display: grid; grid-template-columns: 4.5rem 1fr 4rem; align-items: center; gap: .75rem; }
+.meter-row { display: grid; grid-template-columns: 6.5rem 1fr 4rem; align-items: center; gap: .75rem; }
 .meter { height: 1rem; border-radius: .5rem; background: var(--raised); overflow: hidden; }
 .meter::before { content: ''; display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(var(--fill, 0)); }
 .value { text-align: right; font-variant-numeric: tabular-nums; }
