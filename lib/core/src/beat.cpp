@@ -25,21 +25,18 @@ uint32_t findStretch(float bpm, uint32_t beatsPerStep, float maxStepsPerSecond) 
 
 }  // namespace
 
-void BeatClock::update(const AudioFeatures& features, uint32_t elapsedMs, float minConfidence,
-                       float idleBpm) {
-  // Written so that NaN also counts as uncertain.
-  followsMusic_ = !features.silence && features.bpmConfidence >= minConfidence &&
-                  features.bpm > 0.0F && std::isfinite(features.bpm);
-  time_.bpm = followsMusic_ ? std::min(features.bpm, kMaxBpm) : idleBpm;
+void BeatClock::update(const Tempo& tempo, uint32_t elapsedMs, float idleBpm) {
+  followsMusic_ = tempo.exists();
+  time_.bpm = followsMusic_ ? std::min(tempo.bpm, kMaxBpm) : idleBpm;
   if (!std::isfinite(time_.bpm) || time_.bpm < 0.0F) time_.bpm = 0.0F;
 
   double beats = static_cast<double>(elapsedMs) * static_cast<double>(time_.bpm) / 60000.0;
-  if (followsMusic_ && std::isfinite(features.beatPhase)) {
+  if (followsMusic_ && tempo.isCertain) {
     const uint64_t next = time_.position +
                           static_cast<uint64_t>(beats * static_cast<double>(BeatTime::kBeat));
     const float phase = static_cast<float>(next % BeatTime::kBeat) /
                         static_cast<float>(BeatTime::kBeat);
-    float error = features.beatPhase - phase;
+    float error = tempo.phase - phase;
     error -= std::round(error);  // the shorter way, -0.5..0.5
     const float share = 1.0F - std::exp(-static_cast<float>(elapsedMs) / kCorrectionMs);
     const double limit = beats * static_cast<double>(kMaxCorrection);

@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "uniglow/audio.h"
+#include "uniglow/tempo.h"
 
 namespace uniglow {
 
@@ -23,9 +23,8 @@ class BeatClock {
   static constexpr float kMaxBpm = 300.0F;
   static constexpr float kMaxCorrection = 0.125F;  // share of the speed
 
-  // Runs with idleBpm in silence or with an uncertain tempo.
-  void update(const AudioFeatures& features, uint32_t elapsedMs, float minConfidence,
-              float idleBpm);
+  // Runs with idleBpm without a tempo.
+  void update(const Tempo& tempo, uint32_t elapsedMs, float idleBpm);
 
   const BeatTime& time() const { return time_; }
   bool followsMusic() const { return followsMusic_; }

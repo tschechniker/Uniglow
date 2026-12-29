@@ -347,9 +347,9 @@ void Engine::update(uint32_t nowMs, const AudioFeatures& features) {
   started_ = true;
   lastMs_ = nowMs;
 
-  tempoRule_.update(features, elapsedMs);
-  beatClock_.update(features, elapsedMs, config_.tempoSpeed.minConfidence,
-                    config_.tempoSpeed.referenceBpm * baseSpeed_);
+  const Tempo& tempo = tempoMemory_.update(features, config_.tempoSpeed.minConfidence);
+  tempoRule_.update(tempo, elapsedMs);
+  beatClock_.update(tempo, elapsedMs, config_.tempoSpeed.referenceBpm * baseSpeed_);
   advance(elapsedMs);
 
   const bool dark = blackout_ || master_ <= 0.0F;

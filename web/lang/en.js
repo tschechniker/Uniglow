@@ -291,7 +291,7 @@ export default {
   'audio.rules': 'Reaction rules',
   'audio.enabled': 'Enabled',
   'audio.tempoRule': 'Tempo controls effects that follow it',
-  'audio.tempoRuleHint': 'Effects on beats always follow the beats. In silence or with an uncertain tempo, they run with the reference tempo below, and the speed you have set applies to everything.',
+  'audio.tempoRuleHint': 'Effects on beats always follow the beats. While the tempo is uncertain, the last certain one stays. In silence, and until a tempo is found, they run with the reference tempo below, and the speed you have set applies to everything.',
   'audio.referenceBpm': 'Reference tempo for normal speed (BPM)',
   'audio.smoothing': 'Smoothing (seconds)',
   'audio.minFactor': 'Slowest factor',

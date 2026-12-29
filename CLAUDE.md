@@ -41,7 +41,7 @@ Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln �
 - Reaktionsregeln sind konfigurierbar und je Effekt abschaltbar. Sie ändern nur die Geschwindigkeit. Szenen wechselt die Musik vorerst nicht.
 - Die Empfindlichkeit passt sich automatisch an den Pegel an. Rauschen bei Stille darf keine Reaktion auslösen.
 - Geschwindigkeiten ändern sich geglättet und innerhalb fester Grenzen. Szenen werden überblendet, damit das Licht nicht hektisch wird.
-- Ohne Signal oder bei unsicherem Tempo läuft Uniglow mit der eingestellten Grundgeschwindigkeit weiter.
+- Bei unsicherem Tempo behält Uniglow das letzte verlässliche Tempo. Bei Stille, ohne Signal oder solange noch kein Tempo erkannt wurde, läuft es mit der eingestellten Grundgeschwindigkeit.
 - Die Blitzfrequenz ist auch bei Audiosteuerung durch eine einstellbare Obergrenze beschränkt.
 - Die Audioanalyse darf die DMX-Ausgabe nie blockieren. Bei Überlast fallen Audioblöcke weg, keine DMX-Bilder.
 - Die FFT ist eigener Code. ESP-DSP und ALSA-Bibliothek (`libasound`) sind externe Abhängigkeiten und brauchen eine Genehmigung.

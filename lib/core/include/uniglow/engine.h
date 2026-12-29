@@ -57,6 +57,9 @@ class Engine {
   // Turns all light off at once. Movement and effects continue.
   void setBlackout(bool blackout) { blackout_ = blackout; }
 
+  // After a change of the audio source.
+  void forgetTempo() { tempoMemory_.forget(); }
+
   // Computes the next frame.
   void update(uint32_t nowMs, const AudioFeatures& features);
 
@@ -66,6 +69,8 @@ class Engine {
   const FixtureStates& states() const { return output_; }
   // Of effects that follow the tempo.
   float speed() const { return baseSpeed_ * tempoRule_.factor(); }
+  // Of the music, also while it has no clear beat.
+  const Tempo& tempo() const { return tempoMemory_.tempo(); }
 
  private:
   static constexpr uint8_t kNoPlayer = 0xFF;
@@ -108,6 +113,7 @@ class Engine {
   void renderDefault(size_t fixture, ScenePart part, FixtureState& state) const;
 
   EngineConfig config_;
+  TempoMemory tempoMemory_;
   BeatClock beatClock_;
   TempoSpeedRule tempoRule_;
   Patch patch_;

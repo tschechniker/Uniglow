@@ -291,7 +291,7 @@ export default {
   'audio.rules': 'Reaktionsregeln',
   'audio.enabled': 'Aktiv',
   'audio.tempoRule': 'Tempo steuert Effekte, die ihm folgen',
-  'audio.tempoRuleHint': 'Effekte im Takt folgen immer den Beats. Bei Stille oder unsicherem Tempo laufen sie mit dem Bezugstempo unten, und überall gilt die eingestellte Geschwindigkeit.',
+  'audio.tempoRuleHint': 'Effekte im Takt folgen immer den Beats. Ist das Tempo gerade unsicher, bleibt das letzte verlässliche. Bei Stille, und bis ein Tempo erkannt ist, laufen sie mit dem Bezugstempo unten, und überall gilt die eingestellte Geschwindigkeit.',
   'audio.referenceBpm': 'Bezugstempo für normale Geschwindigkeit (BPM)',
   'audio.smoothing': 'Glättung (Sekunden)',
   'audio.minFactor': 'Langsamster Faktor',

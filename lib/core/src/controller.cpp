@@ -88,7 +88,11 @@ const Universe& Controller::renderFrame(uint32_t nowMs) {
 void Controller::takeChanges() {
   if (configChanged_) engine_.setConfig(show_.config);
   if (showChanged_ || layersChanged_) engine_.sync(show_, live_.layers, showChanged_);
-  showChanged_ = layersChanged_ = configChanged_ = false;
+  if (audioSourceChanged_) {
+    features_ = {};
+    engine_.forgetTempo();
+  }
+  showChanged_ = layersChanged_ = configChanged_ = audioSourceChanged_ = false;
 
   engine_.setMaster(live_.master);
   engine_.setBaseSpeed(live_.speed);
@@ -117,6 +121,8 @@ void Controller::publish() {
   snapshot_.speed = engine_.speed();
   snapshot_.fading = engine_.isFading();
   snapshot_.audio = features_;
+  // Shows the tempo that the light follows, also while the music has no clear beat.
+  if (engine_.tempo().exists()) snapshot_.audio.bpm = engine_.tempo().bpm;
   snapshot_.states = engine_.states();
   snapshot_.universe = engine_.universe();
 }
@@ -190,6 +196,7 @@ EditResult Controller::selectAudioSource(std::string_view id) {
 
 void Controller::useAudioSource(const AudioSource& source) {
   live_.audioSource = source;
+  audioSourceChanged_ = true;
   if (audioSources_) audioSources_->select(source.id.view());
 }
 

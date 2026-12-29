@@ -100,6 +100,7 @@ struct TestEngine {
   void setBaseSpeed(float speed) { engine->setBaseSpeed(speed); }
   void setMaster(float master) { engine->setMaster(master); }
   void setBlackout(bool blackout) { engine->setBlackout(blackout); }
+  const Tempo& tempo() const { return engine->tempo(); }
   const Universe& universe() const { return engine->universe(); }
   const FixtureStates& states() const { return engine->states(); }
   bool isFading() const { return engine->isFading(); }
@@ -524,6 +525,31 @@ static void test_effects_on_beats_continue_in_silence() {
   engine.selectScene(0);
   f.run(engine, 505);
   TEST_ASSERT_INT_WITHIN(200, 32768 - 8192, pan(engine));
+}
+
+static void test_uncertain_music_keeps_the_last_tempo() {
+  BeatFixture f;
+  TestEngine engine(f);
+  engine.selectScene(0);
+  AudioFeatures features;
+  features.silence = false;
+  features.bpm = 180.0F;
+  features.bpmConfidence = 1.0F;
+  const auto run = [&] {
+    for (int i = 0; i < 1000; ++i) engine.update(f.now += 25, features);
+  };
+  run();
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 1.5F, engine.speed());
+  features.bpm = features.bpmConfidence = 0.0F;  // a break without a beat
+  run();
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 1.5F, engine.speed());
+  TEST_ASSERT_EQUAL_FLOAT(180.0F, engine.tempo().bpm);
+  features.silence = true;
+  run();
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 1.0F, engine.speed());
+  features.silence = false;  // other music, whose tempo is not known yet
+  run();
+  TEST_ASSERT_FLOAT_WITHIN(0.01F, 1.0F, engine.speed());
 }
 
 static void test_effects_on_beats_do_not_jump() {
@@ -1141,6 +1167,7 @@ int main() {
   RUN_TEST(test_colors_are_reached_on_the_beat_at_any_tempo);
   RUN_TEST(test_movement_takes_the_chosen_number_of_beats);
   RUN_TEST(test_effects_on_beats_continue_in_silence);
+  RUN_TEST(test_uncertain_music_keeps_the_last_tempo);
   RUN_TEST(test_effects_on_beats_do_not_jump);
   RUN_TEST(test_flash_limit_applies_to_beats);
   RUN_TEST(test_fade_in_beats_ends_on_a_beat);

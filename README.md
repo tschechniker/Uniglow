@@ -208,7 +208,7 @@ Choose the music source in the audio view. Uniglow finds everything that PipeWir
 
 The level shows how loud the source really is. Bass, mids and treble adapt to it, so quiet and loud sources look alike.
 
-Uniglow needs about four to eight seconds to find the tempo, also when a new song starts. Music with quiet drums can take longer. It then predicts the beats, so that the light changes on them and not after them. Without a clear beat, effects run at the base speed; you can set how certain the tempo must be. The tempo is always between 80 and 160 BPM: slower music counts twice, and faster music half.
+Uniglow needs about four to eight seconds to find the tempo, also when a new song starts. Music with quiet drums can take longer. It then predicts the beats, so that the light changes on them and not after them. While the music has no clear beat, for example in a break, the last certain tempo stays; you can set how certain a tempo must be. After about two seconds of silence, and until a tempo is found, effects run at the base speed. The tempo is always between 80 and 160 BPM: slower music counts twice, and faster music half.
 
 Uniglow keeps listening to the source you have chosen, also after a restart. If the source is unplugged, the light continues at the base speed until it is back. The sound is only analyzed in memory, never saved or transmitted.
 

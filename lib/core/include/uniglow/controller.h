@@ -233,6 +233,7 @@ class Controller {
   bool layersChanged_ = false;
   bool showChanged_ = false;
   bool configChanged_ = false;
+  bool audioSourceChanged_ = false;
   FrameSnapshot snapshot_;
 
   // API thread only.

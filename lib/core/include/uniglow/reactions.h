@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "uniglow/audio.h"
+#include "uniglow/tempo.h"
 
 namespace uniglow {
 
@@ -24,14 +24,14 @@ class TempoSpeedRule {
   // Keeps the current factor, so that the speed does not jump.
   void setConfig(const TempoSpeedConfig& config) { config_ = config; }
 
-  // Returns the speed factor. It returns to 1, the base speed, in silence or
-  // with an uncertain tempo. Effects decide on their own whether they use it.
-  float update(const AudioFeatures& features, uint32_t elapsedMs);
+  // Returns the speed factor. It returns to 1, the base speed, without a tempo.
+  // Effects decide on their own whether they use it.
+  float update(const Tempo& tempo, uint32_t elapsedMs);
 
   float factor() const { return factor_; }
 
  private:
-  float target(const AudioFeatures& features) const;
+  float target(const Tempo& tempo) const;
 
   TempoSpeedConfig config_;
   float factor_ = 1.0F;
