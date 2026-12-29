@@ -306,7 +306,7 @@ export default {
   'audio.state.failed': 'Uniglow kann diese Musikquelle nicht nutzen und versucht es weiter. Vielleicht nutzt sie gerade ein anderes Programm, oder dein Benutzer darf nicht auf Audiogeräte zugreifen (Gruppe „audio“). Bis dahin läuft das Licht mit der Grundgeschwindigkeit.',
   'audio.service.none': 'Dieses Gerät kann noch keine echte Musik hören. Die Musik ist simuliert.',
   'audio.service.unavailable': 'Uniglow findet weder einen Audiodienst (PipeWire oder PulseAudio) noch einen Audioeingang. Ohne Audiodienst braucht dein Benutzer Zugriff auf Audiogeräte, meist über die Gruppe „audio“.',
-  'audio.realHint': 'Der Pegel zeigt, wie laut die Quelle wirklich ist. Bass, Mitten und Höhen passen sich an ihre Lautstärke an. Die Energie zeigt, wie kräftig die Musik wirkt: bis 33 % ruhig, ab 67 % kräftig. Das Tempo braucht einige Sekunden und liegt immer zwischen 80 und 160 BPM: Langsamere Musik zählt doppelt, schnellere halb.',
+  'audio.realHint': 'Der Pegel zeigt, wie laut die Quelle wirklich ist. Bass, Mitten und Höhen passen sich an ihre Lautstärke an. Die Energie zeigt, wie kräftig die Musik im Vergleich zu den letzten Minuten wirkt, unabhängig vom Pegel: bis 33 % ruhig, ab 67 % kräftig. Das Tempo braucht einige Sekunden und liegt immer zwischen 80 und 160 BPM: Langsamere Musik zählt doppelt, schnellere halb.',
   'audio.noTempo': 'Kein Tempo',
   'audio.tempo': 'Tempo',
   'audio.silence': 'Stille',

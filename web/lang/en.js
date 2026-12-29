@@ -306,7 +306,7 @@ export default {
   'audio.state.failed': 'Uniglow cannot use this music source and keeps trying. Another program may be using it, or your user is not allowed to use audio devices (group “audio”). Until then, the light runs at the base speed.',
   'audio.service.none': 'This device cannot listen to real music yet. The music is simulated.',
   'audio.service.unavailable': 'Uniglow finds neither an audio service (PipeWire or PulseAudio) nor an audio input. Without an audio service, your user needs access to audio devices, usually through the group “audio”.',
-  'audio.realHint': 'The level shows how loud the source really is. Bass, mids and treble adapt to its loudness. The energy shows how powerful the music feels: calm up to 33 %, strong from 67 %. The tempo needs a few seconds and is always between 80 and 160 BPM: slower music counts twice, faster music half.',
+  'audio.realHint': 'The level shows how loud the source really is. Bass, mids and treble adapt to its loudness. The energy shows how powerful the music feels compared to the last minutes, whatever the level: calm up to 33 %, strong from 67 %. The tempo needs a few seconds and is always between 80 and 160 BPM: slower music counts twice, faster music half.',
   'audio.noTempo': 'No tempo',
   'audio.tempo': 'Tempo',
   'audio.silence': 'Silence',

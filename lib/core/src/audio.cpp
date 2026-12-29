@@ -228,7 +228,7 @@ void AudioAnalysis::updateSound(bool isQuiet) {
 
 void AudioAnalysis::updateEnergy(bool isQuiet) {
   if (features_.silence) {
-    energy_.reset();
+    energy_.pause();
   } else if (!isQuiet) {
     energy_.process(spectrum_);
   }

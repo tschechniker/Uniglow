@@ -8,6 +8,7 @@
 
 #include "uniglow/audio.h"
 #include "uniglow/energy.h"
+#include "uniglow/jockey.h"
 
 using namespace uniglow;
 
@@ -87,7 +88,8 @@ static void test_calm_and_powerful_music_differ() {
     const float groove = Player(rate).play(kGroove, 20);
     TEST_ASSERT_GREATER_THAN_FLOAT(kNormal, groove);
     TEST_ASSERT_LESS_THAN_FLOAT(kStrong, groove);
-    TEST_ASSERT_GREATER_THAN_FLOAT(kStrong, Player(rate).play(kDrop, 20));
+    // Without other music to compare, it is not extreme.
+    TEST_ASSERT_GREATER_THAN_FLOAT(groove + 0.1F, Player(rate).play(kDrop, 20));
   }
 }
 
@@ -110,13 +112,46 @@ static void test_break_and_drop_show_within_seconds() {
   TEST_ASSERT_GREATER_THAN_FLOAT(kStrong, player.play(kDrop, 10));
 }
 
-// The same music is calmer when it is quieter, until that is normal.
-static void test_loudness_counts_compared_to_the_last_minutes() {
+// Sources and inputs often keep the volume level, so it must not matter at all.
+static void test_changes_of_the_volume_do_not_matter() {
   Player player;
-  const float usual = player.play(kGroove, 30);
-  const float quiet = player.play(kGroove, 10, 0.3);
-  TEST_ASSERT_LESS_THAN_FLOAT(usual - 0.2F, quiet);
-  TEST_ASSERT_GREATER_THAN_FLOAT(usual - 0.05F, player.play(kGroove, 240, 0.3));
+  const float usual = player.play(kGroove, 60);
+  for (const double volume : {0.2, 1.0, 0.1}) {
+    TEST_ASSERT_FLOAT_WITHIN(0.12F, usual, player.play(kGroove, 20, volume));
+  }
+}
+
+// The absolute difference between the parts is small, as in many pop songs.
+static void test_small_differences_show_in_music_that_changes_little() {
+  constexpr Music kVerse = {0.15, 0.22, 0.06};
+  constexpr Music kChorus = {0.15, 0.4, 0.07};
+  Player player;
+  for (int i = 0; i < 4; ++i) {
+    player.play(kVerse, 30);
+    player.play(kChorus, 30);
+  }
+  const float verse = player.play(kVerse, 25);
+  TEST_ASSERT_GREATER_THAN_FLOAT(verse + 0.25F, player.play(kChorus, 25));
+}
+
+static void test_music_that_never_changes_stays_in_the_middle() {
+  Player player;
+  player.play(kGroove, 60);
+  for (int i = 0; i < 30; ++i) {
+    const float value = player.play(kGroove, 10);
+    TEST_ASSERT_TRUE(value > kNormal && value < kStrong);
+  }
+}
+
+// Otherwise every song would start in the middle after a short pause.
+static void test_pause_keeps_what_is_usual() {
+  Player player;
+  for (int i = 0; i < 3; ++i) {
+    player.play(kBallad, 20);
+    player.play(kDrop, 40);
+  }
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, player.play({0, 0, 0}, 5));
+  TEST_ASSERT_LESS_THAN_FLOAT(kNormal, player.play(kBallad, 8));
 }
 
 static void test_single_beats_do_not_matter() {
@@ -126,10 +161,24 @@ static void test_single_beats_do_not_matter() {
   const float before = player.play(kDrop, 0.1);
   for (int i = 0; i < 48; ++i) TEST_ASSERT_FLOAT_WITHIN(0.1F, before, player.play(kDrop, 0.1));
   TEST_ASSERT_LESS_THAN_FLOAT(0.05F, player.takeSteepest());
-  // Nor does a loud bang in calm music.
+}
+
+static void test_a_loud_bang_changes_no_scene() {
+  Player player;
+  player.play(kDrop, 20);
   player.play(kBallad, 60);
-  player.play({0.3, 0.9, 0.5}, 0.2);
-  TEST_ASSERT_LESS_THAN_FLOAT(kNormal, player.play(kBallad, 1));
+  EnergySteps steps;
+  const auto follow = [&](const Music& music, double seconds) {
+    bool hasChanged = false;
+    for (double time = 0; time < seconds; time += 0.1) {
+      hasChanged = steps.update(100, false, player.play(music, 0.1)) || hasChanged;
+    }
+    return hasChanged;
+  };
+  follow(kBallad, 10);
+  TEST_ASSERT_TRUE(steps.level() == EnergyLevel::Calm);
+  TEST_ASSERT_FALSE(follow({0.3, 0.9, 0.5}, 0.2));
+  TEST_ASSERT_FALSE(follow(kBallad, 30));
 }
 
 static void test_silence_and_reset_start_again() {
@@ -198,8 +247,12 @@ int main() {
   RUN_TEST(test_volume_does_not_matter);
   RUN_TEST(test_ballads_never_become_powerful);
   RUN_TEST(test_break_and_drop_show_within_seconds);
-  RUN_TEST(test_loudness_counts_compared_to_the_last_minutes);
+  RUN_TEST(test_changes_of_the_volume_do_not_matter);
+  RUN_TEST(test_small_differences_show_in_music_that_changes_little);
+  RUN_TEST(test_music_that_never_changes_stays_in_the_middle);
+  RUN_TEST(test_pause_keeps_what_is_usual);
   RUN_TEST(test_single_beats_do_not_matter);
+  RUN_TEST(test_a_loud_bang_changes_no_scene);
   RUN_TEST(test_silence_and_reset_start_again);
   RUN_TEST(test_overdriven_input_stays_in_range);
   RUN_TEST(test_ignores_what_is_not_a_number);

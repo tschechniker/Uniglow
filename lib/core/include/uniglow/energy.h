@@ -10,10 +10,12 @@
 namespace uniglow {
 
 // Estimates how powerful music feels, from a ballad to a drop. Dense onsets and
-// a strong bass count on a fixed scale that the volume does not change, so calm
-// music stays calm all evening. The loudness only counts compared to the last
-// minutes, which shows breaks. Single beats do not matter. The object takes
-// less than 1 KB, and a spectrum about 30 logarithms.
+// a strong bass count, but never the volume, because most sources and inputs
+// keep it level. The kind of music in the last minutes sets the middle, so calm
+// music hardly becomes powerful. Around it, the value shows how the music differs
+// from these minutes, so breaks and drops are visible in all kinds of music.
+// Single beats do not matter. The object takes less than 1 KB, and a spectrum
+// about 30 logarithms.
 class EnergyMeter {
  public:
   // The time between two spectra.
@@ -21,17 +23,19 @@ class EnergyMeter {
 
   // Forgets the music.
   void reset();
+  // Call it in silence. Only keeps what is usual for the music.
+  void pause();
 
   // Takes the spectrum of the latest Fft::kSize samples, with a Hann window.
   void process(const Fft::Spectrum& spectrum);
 
-  // 0..1, an average of about the last 10 seconds. 0 without music.
+  // 0..1, an average of about the last 10 seconds. 0 in silence.
   float value() const { return value_; }
 
  private:
   static constexpr size_t kBands = 30;
 
-  float share(float seconds) const;
+  void compare(float elapsedSeconds);
 
   float hopSeconds_;
   std::array<uint16_t, kBands + 1> edges_{};  // of the bands, in frequencies
@@ -39,13 +43,17 @@ class EnergyMeter {
   size_t bassEnd_ = 0;  // the first frequency above the bass
 
   std::array<float, kBands> last_{};  // decibels
-  float seconds_ = 0.0F;    // of music, up to the longest time that matters
-  float loudness_ = 0.0F;   // power, average of a short time
-  float onsets_ = 0.0F;     // decibels per hop and band
+  float seconds_ = 0.0F;   // of music since the last pause, as far as it matters
+  float loudness_ = 0.0F;  // power, average of a short time
+  float onsets_ = 0.0F;    // decibels per hop and band
   float power_ = 0.0F;
-  float bass_ = 0.0F;       // power
-  float reference_ = 0.0F;  // decibels, the loudest music of the last minutes
-  bool hasReference_ = false;
+  float bass_ = 0.0F;  // power
+
+  // What is usual, over some minutes.
+  float usualSeconds_ = 0.0F;  // of music, as far as it matters
+  float usualKind_ = 0.0F;     // 0 for calm music, 1 for powerful music
+  float usualDrive_ = 0.0F;
+  float variance_ = 0.0F;  // of the drive
   float value_ = 0.0F;
 };
 

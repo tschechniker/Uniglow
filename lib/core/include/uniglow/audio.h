@@ -32,8 +32,8 @@ struct AudioFeatures {
   // 0..1, how much the sound differs from the minutes before. High while a new
   // song is blended in.
   float soundChange = 0.0F;
-  // 0..1, how powerful the music feels, averaged over about 10 seconds. Does not
-  // depend on the volume. Needs a few seconds of music.
+  // 0..1, how powerful the music feels, averaged over about 10 seconds and
+  // compared to the last minutes. Does not depend on the volume.
   float energy = 0.0F;
   bool silence = true;
 };
