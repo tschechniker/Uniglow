@@ -1,0 +1,71 @@
+name: Feature request
+description: Suggest a new feature or an improvement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The finished issue is used as a prompt. Whoever picks it up knows the repository, but not your thoughts.
+        Describe one feature per issue, and prefer concrete values over words like "faster" or "better".
+        Leave out passwords and other private data.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What do you want to do, and what is in the way today? Who is affected, and when?
+      placeholder: |
+        During a show I want to dim a group while its moving heads keep moving.
+        Today I have to prepare a separate scene for each brightness.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Desired behavior
+      description: What should Uniglow do? Describe it from the user's point of view, not the code.
+      placeholder: Each group has its own brightness slider. It changes only the brightness, not color or movement.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How can someone check that the feature is done? Give inputs and expected results, including edge cases.
+      placeholder: |
+        - [ ] At 50 %, all fixtures of the group are half as bright, and movement continues without a jump
+        - [ ] A fixture without a dimmer channel is dimmed through its colors
+        - [ ] Shows saved with the previous version still load
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Out of scope and constraints
+      description: What does not belong to this feature, and what must stay as it is? Which questions are still open?
+      placeholder: |
+        - No control through audio
+        - Open question: should the slider value be saved with the show?
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Alternatives you considered, sketches, related issues or files, and boards or fixtures it depends on.
+
+  - type: textarea
+    id: instructions
+    attributes:
+      label: Working instructions
+      description: Fixed part of the prompt. Usually you can leave it unchanged.
+      value: |
+        - Read `CLAUDE.md` first. Its rules take precedence over this issue. If they conflict, ask.
+        - Read the affected code and tests before proposing a solution, and reuse what is already there.
+        - Ask if an open question changes the result. Before larger changes, show a short plan and wait for approval.
+        - Build only what the acceptance criteria require, and cover them with tests.
+        - Update the documentation if behavior visible to users changes.
+        - Finish by going through each acceptance criterion and stating how it was checked. Say clearly what could not be checked, especially on real hardware.
+    validations:
+      required: true
