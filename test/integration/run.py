@@ -498,6 +498,22 @@ class AudioTest(ServerTest):
         self.wait_for_audio("simulated")
         self.wait_for_state(lambda _: self.server.recorded is None)
 
+    def test_real_music_controls_the_speed(self):
+        self.server.add("player", "Player", 4, 0.5, 150)
+        self.wait_for_state(lambda _: len(self.sources()["sources"]) == 3)
+        self.select("player")
+        events = self.events()
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            frame = events.wait_for("frame")
+            if frame["audio"]["confidence"] > 0.9 and frame["speed"] > 1.2:
+                break
+        self.assertAlmostEqual(150, frame["audio"]["bpm"], delta=2)
+        self.assertAlmostEqual(150 / 120, frame["speed"], delta=0.06)
+        self.assertGreater(frame["audio"]["beats"], 3)
+        self.server.remove("player")  # back to the base speed
+        events.wait_for("frame", lambda data: data["speed"] == 1)
+
     def test_source_disappears_and_returns(self):
         self.select("line")
         self.wait_for_level(0.59, 0.61)

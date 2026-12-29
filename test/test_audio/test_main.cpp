@@ -180,13 +180,28 @@ static void test_short_pauses_are_not_silence() {
   TEST_ASSERT_TRUE(listen(analysis, 1.0, nothing).silence);
 }
 
-static void test_tempo_is_unknown() {
-  AudioAnalysis analysis(kRate);
-  const AudioFeatures features = listen(analysis, 5.0, [](double time) {
-    return std::fmod(time, 0.5) < 0.02 ? std::sin(kTau * 100 * time) : 0.0;  // 120 BPM
-  });
-  TEST_ASSERT_FALSE(features.silence);
-  TEST_ASSERT_EQUAL_FLOAT(0.0F, features.bpmConfidence);
+static void test_finds_the_tempo_of_clicks() {
+  const auto clicks = [](double time) {
+    return std::fmod(time, 0.5) < 0.02 ? 0.5 * std::sin(kTau * 1000 * time) : 0.0;  // 120 BPM
+  };
+  for (const uint32_t rate : {44100U, 48000U}) {
+    AudioAnalysis analysis(rate);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, listen(analysis, 1.0, clicks, rate).bpm);
+    AudioFeatures features = listen(analysis, 10.0, clicks, rate);
+    TEST_ASSERT_FLOAT_WITHIN(1.0F, 120.0F, features.bpm);
+    TEST_ASSERT_GREATER_THAN_FLOAT(0.9F, features.bpmConfidence);
+    const uint32_t beats = features.beatCount;
+    features = listen(analysis, 10.0, clicks, rate);
+    TEST_ASSERT_UINT32_WITHIN(1, 20, features.beatCount - beats);
+
+    // Silence has no tempo, but the beats are not counted again.
+    const AudioFeatures silent = listen(analysis, 3.0, [](double) { return 0.0; }, rate);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, silent.bpm);
+    TEST_ASSERT_EQUAL_FLOAT(0.0F, silent.bpmConfidence);
+    TEST_ASSERT_TRUE(silent.beatCount >= features.beatCount);
+    analysis.reset();
+    TEST_ASSERT_EQUAL_UINT32(silent.beatCount, analysis.features().beatCount);
+  }
 }
 
 // --- Bands ---
@@ -354,7 +369,7 @@ int main() {
   RUN_TEST(test_level_stays_in_range_when_overdriven);
   RUN_TEST(test_noise_and_offset_are_silence);
   RUN_TEST(test_short_pauses_are_not_silence);
-  RUN_TEST(test_tempo_is_unknown);
+  RUN_TEST(test_finds_the_tempo_of_clicks);
   RUN_TEST(test_tones_appear_in_their_band);
   RUN_TEST(test_no_gap_between_the_bands);
   RUN_TEST(test_sensitivity_follows_the_loudness);

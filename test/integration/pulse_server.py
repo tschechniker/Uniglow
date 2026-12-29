@@ -29,7 +29,8 @@ class PulseServer:
 
     def __init__(self, path):
         self.path = pathlib.Path(path)
-        # id: (name, index of the monitored output, amplitude from 0 to 1)
+        # id: (name, index of the monitored output, amplitude from 0 to 1 and,
+        # for a tone that is only audible on beats, the tempo)
         self.sources = {}
         self.recorded = None  # the source that somebody listens to
         self.damage = False  # answers with a truncated list
@@ -121,7 +122,7 @@ class PulseServer:
 
     @staticmethod
     def describe(name, properties):
-        label, monitor, _ = properties
+        label, monitor, *_ = properties
         return (number(1) + text(name) + text(label) + FORMAT + number(NONE)
                 + b"v\x01" + bytes(4) + b"0" + number(NONE if monitor is None else monitor)
                 + (b"N" if monitor is None else text("output")) + TIME + text("test") + number(0)
@@ -132,8 +133,10 @@ class PulseServer:
         while self.listener is listener:
             with self.lock:
                 if self.recorded:
-                    amplitude = self.sources[self.recorded][2]
+                    _, _, amplitude, *tempo = self.sources[self.recorded]
+                    beat = RATE * 60 // tempo[0] if tempo else 1
                     samples = [int(32767 * amplitude * math.sin(math.tau * 1000 * i / RATE))
+                               if i % beat < RATE // 50 else 0
                                for i in range(position, position + RATE // 50)]
                     # An odd split, because the protocol does not promise whole samples.
                     data = struct.pack(f"<{len(samples)}h", *samples)

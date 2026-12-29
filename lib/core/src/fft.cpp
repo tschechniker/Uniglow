@@ -24,7 +24,7 @@ Fft::Fft() {
 
 // Real samples need only half the work: even ones become the real parts and odd
 // ones the imaginary parts of a transform of half the size.
-void Fft::transform(const Input& input, Powers& powers) {
+void Fft::transform(const Input& input, Spectrum& spectrum) {
   for (size_t i = 0; i < kHalf; ++i) {
     data_[reversed_[i]] = {input[2 * i], input[2 * i + 1]};
   }
@@ -34,23 +34,20 @@ void Fft::transform(const Input& input, Powers& powers) {
       for (size_t i = 0; i < length; ++i) {
         Complex& a = data_[start + i];
         Complex& b = data_[start + i + length];
-        const Complex root = roots_[i * step];
-        const Complex turned = {b.re * root.re - b.im * root.im, b.re * root.im + b.im * root.re};
+        const Complex turned = b * roots_[i * step];
         b = {a.re - turned.re, a.im - turned.im};
         a = {a.re + turned.re, a.im + turned.im};
       }
     }
   }
   // Separates the transforms of the even and odd samples and combines them.
-  for (size_t k = 0; k < kBins; ++k) {
-    const Complex a = data_[k];
+  for (size_t k = 0; k <= kBins; ++k) {
+    const Complex a = data_[k % kHalf];
     const Complex b = data_[(kHalf - k) % kHalf];
     const Complex even = {(a.re + b.re) / 2.0F, (a.im - b.im) / 2.0F};
     const Complex odd = {(a.im + b.im) / 2.0F, (b.re - a.re) / 2.0F};
-    const Complex root = roots_[k];
-    const float re = even.re + odd.re * root.re - odd.im * root.im;
-    const float im = even.im + odd.re * root.im + odd.im * root.re;
-    powers[k] = re * re + im * im;
+    const Complex turned = odd * (k < kHalf ? roots_[k] : Complex{-1.0F, 0.0F});
+    spectrum[k] = {even.re + turned.re, even.im + turned.im};
   }
 }
 

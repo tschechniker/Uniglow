@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string_view>
 
+#include "uniglow/beat_tracker.h"
 #include "uniglow/fft.h"
 
 namespace uniglow {
@@ -61,8 +62,8 @@ class SimulatedFeatures : public FeatureSource {
   uint32_t beatCount_ = 0;
 };
 
-// Turns samples into features. The tempo stays unknown so far. Measures time in
-// samples and never allocates memory. The object takes about 25 KB.
+// Turns samples into features. Measures time in samples and never allocates
+// memory. The object takes about 60 KB.
 class AudioAnalysis {
  public:
   explicit AudioAnalysis(uint32_t sampleRate);
@@ -79,6 +80,7 @@ class AudioAnalysis {
  private:
   void finishHop();
   void updateBands(bool isQuiet);
+  void updateBeat();
 
   float hopSeconds_;
   float dcFilter_;
@@ -88,9 +90,10 @@ class AudioAnalysis {
   Fft::Input window_;
   Fft::Input history_{};  // the previous hop and then the current one
   Fft::Input windowed_{};
-  Fft::Powers powers_{};
+  Fft::Spectrum spectrum_{};
   size_t filled_ = 0;  // samples in the current hop
   float reference_;    // in decibels, stands for a full band
+  BeatTracker tracker_;
   float lastInput_ = 0.0F;
   float lastOutput_ = 0.0F;
   bool started_ = false;

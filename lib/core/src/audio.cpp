@@ -33,6 +33,8 @@ constexpr float kReferenceRiseDb = 100.0F;  // per second
 constexpr float kReferenceFallDb = 3.0F;
 constexpr float kLowestReferenceDb = -36.0F;  // limits the amplification
 
+constexpr float kLowestConfidence = 0.1F;
+
 constexpr float kTau = 6.28318531F;
 
 float toDecibels(float power) { return power > 1e-10F ? 10.0F * std::log10(power) : -100.0F; }
@@ -83,9 +85,12 @@ AudioFeatures SimulatedFeatures::update(uint32_t nowMs) {
 
 // --- Analysis ---
 
-AudioAnalysis::AudioAnalysis(uint32_t sampleRate) : reference_(kLowestReferenceDb) {
-  const auto rate = static_cast<float>(std::max<uint32_t>(sampleRate, 1000));
-  hopSeconds_ = static_cast<float>(kHop) / rate;
+AudioAnalysis::AudioAnalysis(uint32_t sampleRate)
+    : hopSeconds_(static_cast<float>(kHop) /
+                  static_cast<float>(std::max<uint32_t>(sampleRate, 1000))),
+      reference_(kLowestReferenceDb),
+      tracker_(hopSeconds_) {
+  const float rate = static_cast<float>(kHop) / hopSeconds_;
   dcFilter_ = 1.0F - kTau * kDcFilterHz / rate;
   const auto findBin = [rate](float hertz) {
     const float bin = std::ceil(hertz * static_cast<float>(Fft::kSize) / rate);
@@ -106,7 +111,10 @@ void AudioAnalysis::reset() {
   history_.fill(0.0F);
   filled_ = 0;
   reference_ = kLowestReferenceDb;
+  tracker_.reset();
+  const uint32_t beatCount = features_.beatCount;
   features_ = AudioFeatures();
+  features_.beatCount = beatCount;
 }
 
 const AudioFeatures& AudioAnalysis::process(const int16_t* samples, size_t count) {
@@ -141,7 +149,12 @@ void AudioAnalysis::finishHop() {
   if (level >= kSoundLevel) features_.silence = false;
   if (quietSeconds_ >= kSilenceSeconds) features_.silence = true;
 
+  if (!features_.silence) {
+    for (size_t i = 0; i < windowed_.size(); ++i) windowed_[i] = history_[i] * window_[i];
+    fft_.transform(windowed_, spectrum_);
+  }
   updateBands(features_.silence || level <= 0.0F);
+  updateBeat();
   std::copy(history_.begin() + kHop, history_.end(), history_.begin());
   filled_ = 0;
 }
@@ -151,11 +164,10 @@ void AudioAnalysis::updateBands(bool isQuiet) {
   // In silence the sensitivity stays as it is. Otherwise it would rise until
   // the noise of the input looks like music.
   if (!isQuiet) {
-    for (size_t i = 0; i < windowed_.size(); ++i) windowed_[i] = history_[i] * window_[i];
-    fft_.transform(windowed_, powers_);
     std::array<float, 3> sums{};
-    for (size_t k = 1; k < powers_.size(); ++k) {
-      sums[k < bassEnd_ ? 0 : k < midEnd_ ? 1 : 2] += powers_[k];
+    for (size_t k = 1; k < Fft::kBins; ++k) {
+      const float power = spectrum_[k].re * spectrum_[k].re + spectrum_[k].im * spectrum_[k].im;
+      sums[k < bassEnd_ ? 0 : k < midEnd_ ? 1 : 2] += power;
     }
     // A full-scale sine is 1. It spreads over several frequencies, whose sum
     // depends on the window.
@@ -178,6 +190,23 @@ void AudioAnalysis::updateBands(bool isQuiet) {
   features_.mid = std::max(bands[1], features_.mid - fall);
   features_.treble = std::max(bands[2], features_.treble - fall);
   if (features_.silence) features_.bass = features_.mid = features_.treble = 0.0F;
+}
+
+// Sounds without any regularity have no tempo at all. For everything else, the
+// reaction rules decide which confidence they need.
+void AudioAnalysis::updateBeat() {
+  if (features_.silence) {
+    // The next song has nothing to do with the last one.
+    if (tracker_.hops() > 0) tracker_.reset();
+    features_.bpm = features_.bpmConfidence = features_.beatPhase = 0.0F;
+    return;
+  }
+  tracker_.process(spectrum_, fft_);
+  features_.bpmConfidence = tracker_.confidence();
+  const bool hasTempo = features_.bpmConfidence >= kLowestConfidence;
+  features_.bpm = hasTempo ? tracker_.bpm() : 0.0F;
+  features_.beatPhase = hasTempo ? tracker_.phase() : 0.0F;
+  if (hasTempo && tracker_.isBeat()) ++features_.beatCount;
 }
 
 void FeatureLatch::write(const AudioFeatures& features) {
