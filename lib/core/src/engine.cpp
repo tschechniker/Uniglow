@@ -15,10 +15,11 @@ constexpr std::array<ScenePart, kScenePartCount> kParts = {
 bool isScene(uint32_t id) { return id != LayerTable::kNone && id != LayerTable::kOff; }
 
 // Without a dimmer channel, the emitters can do the same.
-bool canDim(const FixtureProfile& profile) {
+bool canDim(CapabilitySet capabilities) {
   for (size_t i = 0; i < kCapabilityCount; ++i) {
     const auto capability = static_cast<Capability>(i);
-    if ((capability == Capability::Dimmer || isEmitter(capability)) && profile.has(capability)) {
+    if ((capability == Capability::Dimmer || isEmitter(capability)) &&
+        capabilities.has(capability)) {
       return true;
     }
   }
@@ -298,15 +299,15 @@ void Engine::advance(uint32_t elapsedMs) {
 }
 
 void Engine::renderDefault(size_t fixture, ScenePart part, FixtureState& state) const {
-  const FixtureProfile& profile = patch_.profile(fixture);
+  const CapabilitySet capabilities = patch_.capabilities(fixture);
   copyPart(FixtureState(), part, state);
   if (part == ScenePart::Color && isWhite_[fixture]) {
-    if (profile.has(Capability::White)) {
+    if (capabilities.has(Capability::White)) {
       state.set(Capability::White, kFullValue);
       return;
     }
-    const bool hasRgb = profile.has(Capability::Red) || profile.has(Capability::Green) ||
-                        profile.has(Capability::Blue);
+    const bool hasRgb = capabilities.has(Capability::Red) || capabilities.has(Capability::Green) ||
+                        capabilities.has(Capability::Blue);
     for (size_t i = 0; i < kCapabilityCount; ++i) {
       const auto capability = static_cast<Capability>(i);
       const bool isRgb = capability >= Capability::Red && capability <= Capability::Blue;
@@ -316,7 +317,7 @@ void Engine::renderDefault(size_t fixture, ScenePart part, FixtureState& state) 
     const bool isOff = layer(fixture, part).scene == LayerTable::kOff;
     if (!isOff && isScene(layer(fixture, ScenePart::Color).scene)) {
       state.set(Capability::Dimmer, kFullValue);
-    } else if (!canDim(profile)) {
+    } else if (!canDim(capabilities)) {
       state.set(Capability::Shutter, 0);
     }
   }
@@ -365,8 +366,8 @@ void Engine::update(uint32_t nowMs, const AudioFeatures& features) {
       const float dimmer = static_cast<float>(state.get(Capability::Dimmer)) * master_;
       state.set(Capability::Dimmer, static_cast<uint16_t>(std::lround(dimmer)));
     }
-    patch_.write(i, state, universe_);
   }
+  for (size_t i = 0; i < patch_.size(); ++i) patch_.write(i, output_, universe_);
 }
 
 }  // namespace uniglow

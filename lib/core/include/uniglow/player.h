@@ -44,7 +44,8 @@ struct SceneUses {
   std::array<uint8_t, kMaxSceneEffects> chaseLengths{};  // for each brightness effect
 
   // Only counts fixtures that an effect makes a difference for, so that chases
-  // have no gaps.
+  // have no gaps. Sections count separately unless the effect is for whole
+  // fixtures.
   void resolve(const Show& show, const Scene& scene);
   bool operator==(const SceneUses& other) const {
     return chaseLengths == other.chaseLengths && fixtures == other.fixtures;

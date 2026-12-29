@@ -77,7 +77,8 @@ enum class EditResult : uint8_t {
 // read alone.
 constexpr uint32_t kStorageFormat = 5;
 // The oldest version that is valid in the current one without a conversion.
-// Version 5 only added channels with a fixed value.
+// Version 5 only added channels with a fixed value, sections of fixtures and
+// effects for whole fixtures.
 constexpr uint32_t kOldestStorageFormat = 4;
 
 enum class StorageState : uint8_t {
@@ -102,7 +103,7 @@ struct LiveSavePolicy {
 // that changes the show. It holds the lock just to copy memory, never while it
 // uses the storage.
 //
-// The object takes more than 600 KB and does not belong on a stack.
+// The object takes more than 700 KB and does not belong on a stack.
 class Controller {
  public:
   static constexpr float kMinBpm = 40.0F;
@@ -159,6 +160,7 @@ class Controller {
   // Changes are saved first and only then become active. An id of 0 creates a
   // new entry, otherwise the revision must match. The id of the result is
   // returned in id. Scenes that are running show the changes at once.
+  // New sections of a fixture join the groups of the first one.
   EditResult saveFixture(uint32_t& id, uint32_t revision, const FixtureDraft& draft);
   EditResult deleteFixture(uint32_t id);  // also from scenes and groups
   EditResult saveScene(uint32_t& id, uint32_t revision, const Scene& scene);
@@ -192,12 +194,20 @@ class Controller {
   JsonWriter writer() { return JsonWriter(text_.data(), kMaxJsonBytes); }
   bool storeScene(const SceneInfo& info, const Scene& scene);
   bool storeGroup(const GroupInfo& info, const FixtureGroup& group);
-  bool storeScenesWithout(bool isGroup, uint32_t id);
+  // The ids of what will be deleted.
+  struct IdList {
+    std::array<uint32_t, kMaxSections> ids{};
+    size_t count = 0;
+  };
+  bool storeScenesWithout(bool isGroup, const IdList& removed);
+  bool storeGroupsWithout(const IdList& removed);
+  EditResult addSectionsToGroups(size_t fixture, size_t firstNew);
   bool storeSettings(const EngineConfig& config, uint32_t revision);
   bool storeLiveState(const LiveState& live);
   bool readLayers(const JsonValue& value, LayerTable& layers) const;
   // Only with the lock.
-  void removeTargets(bool isGroup, uint32_t id);
+  void removeTargets(bool isGroup, const IdList& removed);
+  void removeMembers(const IdList& removed);
   void useLayers(const LayerTable& layers);
 
   // Written by the API thread, with the lock.

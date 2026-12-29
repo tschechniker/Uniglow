@@ -32,9 +32,10 @@ ScenePart partOf(Capability capability) {
   }
 }
 
-bool suits(const FixtureProfile& profile, ScenePart part) {
-  for (size_t i = 0; i < profile.mappingCount && i < profile.mappings.size(); ++i) {
-    const Capability capability = profile.mappings[i].capability;
+bool suits(CapabilitySet capabilities, ScenePart part) {
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if (!capabilities.has(capability)) continue;
     if (partOf(capability) == part) return true;
     if (part == ScenePart::Brightness && isEmitter(capability)) return true;
   }

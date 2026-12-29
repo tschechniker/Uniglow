@@ -35,6 +35,7 @@ std::string_view movementShapeName(MovementShape shape);
 std::string_view dimmerShapeName(DimmerShape shape);
 std::string_view chasePatternName(ChasePattern pattern);
 
+// With all its sections, not for single ones.
 void writeFixture(JsonWriter& json, const Show& show, size_t fixture);
 void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene);
 // Only the member "parts".
@@ -49,10 +50,11 @@ void writeLayers(JsonWriter& json, const LayerTable::Row& row);
 
 // For a fixture that is not part of a show yet.
 void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfile& profile,
-                  DmxAddress address);
+                  DmxAddress address, const SectionInfos& sections);
 
 // Read a complete document. Unknown members are errors. "id" and "revision" are
-// allowed, but not read. On failure, the result is not usable.
+// allowed, but not read, except for the ids of sections. On failure, the result
+// is not usable.
 bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& problem);
 bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& problem);
 

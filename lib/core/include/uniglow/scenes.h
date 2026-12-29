@@ -27,7 +27,7 @@ ScenePart partOf(Capability capability);
 
 // True if the part makes a difference for this fixture. Without a dimmer
 // channel, the emitters take over its task.
-bool suits(const FixtureProfile& profile, ScenePart part);
+bool suits(CapabilitySet capabilities, ScenePart part);
 
 // What a group or a single fixture does in a scene. The base values apply to
 // everything that no effect controls, for example the dimmer or the gobo.

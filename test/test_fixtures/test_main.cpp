@@ -17,6 +17,14 @@ static FixtureProfile makeProfile(uint16_t footprint, std::initializer_list<Chan
   return profile;
 }
 
+// Only one fixture has another state than the default.
+static bool write(const Patch& patch, size_t fixture, const FixtureState& state,
+                  Universe& universe) {
+  FixtureStates states;
+  states[fixture] = state;
+  return patch.write(fixture, states, universe);
+}
+
 static const FixtureProfile kRgb =
     makeProfile(3, {{Capability::Red, 0}, {Capability::Green, 1}, {Capability::Blue, 2}});
 static const FixtureProfile kDimmer = makeProfile(1, {{Capability::Dimmer, 0}});
@@ -41,8 +49,8 @@ static void test_capability_groups() {
 }
 
 static void test_profile_has() {
-  TEST_ASSERT_TRUE(kRgb.has(Capability::Blue));
-  TEST_ASSERT_FALSE(kRgb.has(Capability::Dimmer));
+  TEST_ASSERT_TRUE(kRgb.capabilities().has(Capability::Blue));
+  TEST_ASSERT_FALSE(kRgb.capabilities().has(Capability::Dimmer));
 }
 
 static void test_profile_validation() {
@@ -76,8 +84,8 @@ static void test_patch_accepts_first_and_last_channel() {
 
   Universe universe;
   const FixtureState full = FixtureState().set(Capability::Dimmer, kFullValue);
-  TEST_ASSERT_TRUE(patch.write(0, full, universe));
-  TEST_ASSERT_TRUE(patch.write(1, full, universe));
+  TEST_ASSERT_TRUE(write(patch, 0, full, universe));
+  TEST_ASSERT_TRUE(write(patch, 1, full, universe));
   TEST_ASSERT_EQUAL_UINT8(255, universe.get(0));
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(1));
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(510));
@@ -121,7 +129,7 @@ static void test_write_16_bit_values() {
   Universe universe;
   const FixtureState state =
       FixtureState().set(Capability::Pan, 0x1234).set(Capability::Tilt, 0xFFFE);
-  TEST_ASSERT_TRUE(patch.write(0, state, universe));
+  TEST_ASSERT_TRUE(write(patch, 0, state, universe));
   TEST_ASSERT_EQUAL_HEX8(0x12, universe.get(508));
   TEST_ASSERT_EQUAL_HEX8(0x34, universe.get(509));
   TEST_ASSERT_EQUAL_HEX8(0xFF, universe.get(510));
@@ -133,7 +141,7 @@ static void test_write_8_bit_pan_uses_the_coarse_value() {
   Patch patch;
   patch.add(moving, at(1));
   Universe universe;
-  patch.write(0, FixtureState().set(Capability::Pan, 0x12FF), universe);
+  write(patch, 0, FixtureState().set(Capability::Pan, 0x12FF), universe);
   TEST_ASSERT_EQUAL_HEX8(0x12, universe.get(0));
 }
 
@@ -142,15 +150,15 @@ static void test_write_scales_emitters_without_dimmer_channel() {
   patch.add(kRgb, at(1));
   Universe universe;
   FixtureState state = FixtureState().set(Capability::Red, kFullValue);
-  patch.write(0, state, universe);
+  write(patch, 0, state, universe);
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(0));  // dimmer is 0
 
   state.set(Capability::Dimmer, 0x8000);
-  patch.write(0, state, universe);
+  write(patch, 0, state, universe);
   TEST_ASSERT_EQUAL_HEX8(0x80, universe.get(0));
 
   state.set(Capability::Dimmer, kFullValue);
-  patch.write(0, state, universe);
+  write(patch, 0, state, universe);
   TEST_ASSERT_EQUAL_UINT8(255, universe.get(0));
 }
 
@@ -159,7 +167,7 @@ static void test_write_keeps_emitters_with_dimmer_channel() {
   Patch patch;
   patch.add(rgbd, at(1));
   Universe universe;
-  patch.write(0, FixtureState().set(Capability::Red, kFullValue), universe);
+  write(patch, 0, FixtureState().set(Capability::Red, kFullValue), universe);
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(0));
   TEST_ASSERT_EQUAL_UINT8(255, universe.get(1));
 }
@@ -176,11 +184,11 @@ static void test_write_discrete_channels() {
   patch.add(spot, at(1));
   Universe universe;
   FixtureState state = FixtureState().set(Capability::ColorWheel, 77).set(Capability::Gobo, 88);
-  patch.write(0, state, universe);
+  write(patch, 0, state, universe);
   TEST_ASSERT_EQUAL_UINT8(77, universe.get(0));
   TEST_ASSERT_EQUAL_UINT8(88, universe.get(1));
   TEST_ASSERT_EQUAL_UINT8(32, universe.get(2));
-  patch.write(0, state.set(Capability::Shutter, 0), universe);
+  write(patch, 0, state.set(Capability::Shutter, 0), universe);
   TEST_ASSERT_EQUAL_UINT8(4, universe.get(2));
 }
 
@@ -215,18 +223,196 @@ static void test_write_fixed_channels() {
       patch.add(withFixed(makeProfile(3, {{Capability::Red, 0}}), {{2, 255}, {1, 0}}), at(510)));
   Universe universe;
   universe.set(510, 99);  // a fixed 0 is written as well
-  patch.write(0, FixtureState(), universe);
-  patch.write(1, FixtureState(), universe);
+  write(patch, 0, FixtureState(), universe);
+  write(patch, 1, FixtureState(), universe);
   TEST_ASSERT_EQUAL_UINT8(7, universe.get(0));
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(1));
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(510));
   TEST_ASSERT_EQUAL_UINT8(255, universe.get(511));
 }
 
+// Sections with RGB each, and optionally a shared dimmer or shutter in front.
+static FixtureProfile makeBar(uint8_t sections, std::initializer_list<Capability> shared = {}) {
+  FixtureProfile bar;
+  bar.sectionCount = sections;
+  const auto add = [&](Capability capability, uint8_t section) {
+    bar.mappings[bar.mappingCount++] = {capability, bar.footprint++, ChannelMapping::kNoFine,
+                                        section};
+  };
+  for (const Capability capability : shared) add(capability, ChannelMapping::kShared);
+  for (uint8_t i = 0; i < sections; ++i) {
+    for (const Capability color : {Capability::Red, Capability::Green, Capability::Blue}) {
+      add(color, i);
+    }
+  }
+  return bar;
+}
+
+static void test_section_validation() {
+  TEST_ASSERT_TRUE(makeBar(kMaxSections, {Capability::Dimmer, Capability::Shutter}).isValid());
+  TEST_ASSERT_FALSE(makeBar(kMaxSections + 1).isValid());
+  FixtureProfile bar = makeBar(2, {Capability::Dimmer});
+  bar.sectionCount = 0;
+  TEST_ASSERT_FALSE(bar.isValid());
+  bar.sectionCount = 1;  // the channels of the second one do not belong anywhere
+  TEST_ASSERT_FALSE(bar.isValid());
+  bar.sectionCount = 3;  // without a channel
+  TEST_ASSERT_FALSE(bar.isValid());
+  // Only a dimmer and a shutter can be shared, and only among several.
+  TEST_ASSERT_FALSE(makeBar(2, {Capability::White}).isValid());
+  TEST_ASSERT_FALSE(makeBar(2, {Capability::Dimmer, Capability::Dimmer}).isValid());
+  TEST_ASSERT_FALSE(makeBar(1, {Capability::Dimmer}).isValid());
+  bar = makeBar(2);
+  bar.mappings[3].capability = Capability::Green;  // twice in the second section
+  TEST_ASSERT_FALSE(bar.isValid());
+  bar = makeBar(2);
+  bar.mappings[3].offset = 0;  // the same channel in two sections
+  TEST_ASSERT_FALSE(bar.isValid());
+}
+
+static void test_section_capabilities() {
+  FixtureProfile bar = makeBar(2, {Capability::Dimmer});
+  bar.mappings[bar.mappingCount++] = {Capability::Tilt, bar.footprint++, ChannelMapping::kNoFine,
+                                      static_cast<uint8_t>(bar.sectionCount++)};
+  TEST_ASSERT_TRUE(bar.isValid());
+  TEST_ASSERT_TRUE(bar.capabilities(1).has(Capability::Dimmer));
+  TEST_ASSERT_TRUE(bar.capabilities(1).has(Capability::Blue));
+  TEST_ASSERT_FALSE(bar.capabilities(1).has(Capability::Tilt));
+  // The part that only moves has nothing to dim.
+  TEST_ASSERT_TRUE(bar.capabilities(2).has(Capability::Tilt));
+  TEST_ASSERT_FALSE(bar.capabilities(2).has(Capability::Dimmer));
+}
+
+static void test_sections_have_their_own_indexes() {
+  Patch patch;
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.add(kDimmer, at(1)));
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.add(makeBar(4), at(10)));  // 10..21
+  TEST_ASSERT_EQUAL_size_t(5, patch.size());
+  TEST_ASSERT_EQUAL(PatchResult::Overlap, patch.add(kDimmer, at(21)));
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.add(kDimmer, at(22)));
+  TEST_ASSERT_TRUE(patch.isFixture(1));
+  for (size_t i = 0; i < 4; ++i) {
+    TEST_ASSERT_EQUAL_size_t(1 + i, patch.section(1, i));
+    TEST_ASSERT_EQUAL_size_t(1, patch.fixtureOf(1 + i));
+    TEST_ASSERT_EQUAL_UINT16(10, patch.address(1 + i).number());
+    TEST_ASSERT_EQUAL_UINT8(4, patch.profile(1 + i).sectionCount);
+  }
+  TEST_ASSERT_FALSE(patch.isFixture(2));
+  // A section cannot become another fixture.
+  TEST_ASSERT_EQUAL(PatchResult::Full, patch.set(2, kDimmer, at(100)));
+
+  // Fewer sections, then more: the others keep their indexes.
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.set(1, makeBar(2), at(10)));
+  TEST_ASSERT_FALSE(patch.has(3));
+  TEST_ASSERT_FALSE(patch.has(4));
+  TEST_ASSERT_TRUE(patch.has(5));
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.add(kDimmer, at(100)));  // takes 3
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.set(1, makeBar(4), at(10)));
+  TEST_ASSERT_EQUAL_size_t(2, patch.section(1, 1));
+  TEST_ASSERT_EQUAL_size_t(4, patch.section(1, 2));
+  TEST_ASSERT_EQUAL_size_t(6, patch.section(1, 3));
+  patch.remove(4);  // a section stands for the whole fixture
+  TEST_ASSERT_FALSE(patch.has(1));
+  TEST_ASSERT_FALSE(patch.has(2));
+  TEST_ASSERT_EQUAL_size_t(6, patch.size());
+}
+
+static void test_sections_count_towards_the_limit() {
+  Patch patch;
+  for (uint32_t i = 0; i < kMaxFixtures - 3; ++i) patch.add(kDimmer, at(i + 1));
+  TEST_ASSERT_EQUAL(PatchResult::Full, patch.add(makeBar(4), at(500)));
+  TEST_ASSERT_EQUAL_size_t(kMaxFixtures - 3, patch.size());
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.add(makeBar(3), at(504)));  // up to channel 512
+  // The own sections are free for a replacement.
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.set(kMaxFixtures - 3, makeBar(3), at(504)));
+  TEST_ASSERT_EQUAL(PatchResult::Full, patch.set(kMaxFixtures - 3, makeBar(4), at(400)));
+}
+
+static FixtureState redAt(uint16_t dimmer) {
+  return FixtureState().set(Capability::Red, kFullValue).set(Capability::Dimmer, dimmer);
+}
+
+static void test_write_sections_without_a_shared_dimmer() {
+  Patch patch;
+  patch.add(makeBar(2), at(507));
+  FixtureStates states;
+  states[0] = redAt(0x8000);
+  states[1] = redAt(kFullValue).set(Capability::Blue, 0x4000);
+  Universe universe;
+  TEST_ASSERT_TRUE(patch.write(0, states, universe));
+  TEST_ASSERT_FALSE(patch.write(1, states, universe));
+  TEST_ASSERT_EQUAL_HEX8(0x80, universe.get(506));
+  TEST_ASSERT_EQUAL_HEX8(0xFF, universe.get(509));
+  TEST_ASSERT_EQUAL_HEX8(0x40, universe.get(511));
+}
+
+static void test_shared_dimmer_follows_the_brightest_section() {
+  Patch patch;
+  patch.add(makeBar(3, {Capability::Dimmer}), at(1));
+  FixtureStates states;
+  Universe universe;
+  const auto check = [&](uint8_t dimmer, uint8_t a, uint8_t b, uint8_t c) {
+    patch.write(0, states, universe);
+    TEST_ASSERT_EQUAL_HEX8(dimmer, universe.get(0));
+    TEST_ASSERT_EQUAL_HEX8(a, universe.get(1));
+    TEST_ASSERT_EQUAL_HEX8(b, universe.get(4));
+    TEST_ASSERT_EQUAL_HEX8(c, universe.get(7));
+  };
+  states[0] = states[1] = states[2] = redAt(0);
+  check(0, 0, 0, 0);
+  // Together, only the dimmer changes.
+  states[0] = states[1] = states[2] = redAt(0x4000);
+  check(0x40, 0xFF, 0xFF, 0xFF);
+  states[1] = redAt(0x8000);
+  states[2] = redAt(0);
+  check(0x80, 0x7F, 0xFF, 0);
+  states[1] = redAt(kFullValue);
+  check(0xFF, 0x40, 0xFF, 0);
+}
+
+static void test_shared_and_own_dimmer() {
+  FixtureProfile bar = makeBar(2, {Capability::Dimmer});
+  bar.mappings[bar.mappingCount++] = {Capability::Dimmer, bar.footprint++, 0, 0};
+  bar.mappings[bar.mappingCount - 1].fineOffset = ChannelMapping::kNoFine;
+  Patch patch;
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.add(bar, at(1)));
+  FixtureStates states;
+  states[0] = redAt(0x4000);
+  states[1] = redAt(0x8000);
+  Universe universe;
+  patch.write(0, states, universe);
+  TEST_ASSERT_EQUAL_HEX8(0x80, universe.get(0));
+  TEST_ASSERT_EQUAL_HEX8(0xFF, universe.get(1));  // the own dimmer does it instead
+  TEST_ASSERT_EQUAL_HEX8(0xFF, universe.get(4));
+  TEST_ASSERT_EQUAL_HEX8(0x7F, universe.get(7));
+}
+
+static void test_shared_shutter_is_open_for_one_section() {
+  for (const bool withDimmer : {false, true}) {
+    Patch patch;
+    patch.add(withDimmer ? makeBar(2, {Capability::Shutter, Capability::Dimmer})
+                         : makeBar(2, {Capability::Shutter}),
+              at(1));
+    const size_t first = withDimmer ? 2 : 1;
+    FixtureStates states;
+    states[0] = redAt(kFullValue).set(Capability::Shutter, 0);
+    states[1] = redAt(0x8000);
+    Universe universe;
+    patch.write(0, states, universe);
+    TEST_ASSERT_EQUAL_HEX8(255, universe.get(0));
+    TEST_ASSERT_EQUAL_HEX8(0, universe.get(first));
+    TEST_ASSERT_EQUAL_HEX8(withDimmer ? 0xFF : 0x80, universe.get(first + 3));
+    states[1].set(Capability::Shutter, 0);
+    patch.write(0, states, universe);
+    TEST_ASSERT_EQUAL_HEX8(0, universe.get(0));
+    TEST_ASSERT_EQUAL_HEX8(0, universe.get(first + 3));
+  }
+}
+
 static void test_write_unknown_fixture() {
   const Patch patch;
   Universe universe;
-  TEST_ASSERT_FALSE(patch.write(0, FixtureState(), universe));
+  TEST_ASSERT_FALSE(write(patch, 0, FixtureState(), universe));
 }
 
 static void test_fixtures_keep_their_index() {
@@ -244,7 +430,7 @@ static void test_fixtures_keep_their_index() {
   TEST_ASSERT_EQUAL_UINT16(3, patch.address(2).number());
   TEST_ASSERT_EQUAL_size_t(1, patch.freeIndex());
   Universe universe;
-  TEST_ASSERT_FALSE(patch.write(1, FixtureState(), universe));
+  TEST_ASSERT_FALSE(write(patch, 1, FixtureState(), universe));
 
   TEST_ASSERT_TRUE(patch.add(profile, at(512)) == PatchResult::Ok);
   TEST_ASSERT_EQUAL_UINT16(512, patch.address(1).number());
@@ -292,6 +478,14 @@ int main() {
   RUN_TEST(test_write_discrete_channels);
   RUN_TEST(test_fixed_channel_validation);
   RUN_TEST(test_write_fixed_channels);
+  RUN_TEST(test_section_validation);
+  RUN_TEST(test_section_capabilities);
+  RUN_TEST(test_sections_have_their_own_indexes);
+  RUN_TEST(test_sections_count_towards_the_limit);
+  RUN_TEST(test_write_sections_without_a_shared_dimmer);
+  RUN_TEST(test_shared_dimmer_follows_the_brightest_section);
+  RUN_TEST(test_shared_and_own_dimmer);
+  RUN_TEST(test_shared_shutter_is_open_for_one_section);
   RUN_TEST(test_write_unknown_fixture);
   RUN_TEST(test_fixtures_keep_their_index);
   RUN_TEST(test_fixture_can_be_replaced);
