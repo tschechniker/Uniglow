@@ -5,8 +5,8 @@ import {
 } from '../controls.js';
 import { el } from '../dom.js';
 import {
-  findOverlaps, fromFunctions, FUNCTIONS, lastChannel, MAX_FUNCTIONS, nextFreeAddress, TEMPLATES,
-  toFunctions, UNIVERSE,
+  findOverlaps, FIXED, fromFunctions, FUNCTIONS, hasLight, lastChannel, MAX_FUNCTIONS, nextFreeAddress,
+  TEMPLATES, toFixedValues, toFunctions, UNIVERSE,
 } from '../fixture-model.js';
 import { t } from '../i18n.js';
 import { createGroupList } from './groups.js';
@@ -49,6 +49,7 @@ export async function createFixtureEditor(app, id) {
     name: fixture.name,
     address: fixture.address,
     functions: isNew ? [...TEMPLATES.dimmerRgb] : toFunctions(fixture),
+    fixedValues: toFixedValues(fixture),
     shutterOpen: fixture.shutterOpen,
     shutterClosed: fixture.shutterClosed,
   };
@@ -77,7 +78,7 @@ export async function createFixtureEditor(app, id) {
         }));
       }
     }
-    const functions = model.functions.filter(Boolean);
+    const functions = model.functions.filter((name) => name && name !== FIXED);
     const main = functions.filter((name) => !name.endsWith('.fine'));
     if (main.length === 0) problems.push(t('fixtures.noFunction'));
     if (main.length > MAX_FUNCTIONS) problems.push(t('fixtures.tooManyFunctions'));
@@ -89,6 +90,11 @@ export async function createFixtureEditor(app, id) {
         problems.push(t('fixtures.fineAlone', { name: functionName(name) }));
       }
     }
+    model.functions.forEach((name, i) => {
+      if (name === FIXED && !Number.isInteger(model.fixedValues[i])) {
+        problems.push(t('fixtures.fixedInvalid', { number: i + 1 }));
+      }
+    });
     if (functions.includes('shutter')
         && !(Number.isInteger(model.shutterOpen) && Number.isInteger(model.shutterClosed))) {
       problems.push(t('fixtures.shutterInvalid'));
@@ -100,6 +106,8 @@ export async function createFixtureEditor(app, id) {
   const range = el('p', { className: 'muted' });
   const channels = el('ol', { className: 'channels' });
   const shutter = el('div', { className: 'columns' });
+  const fixedHint = el('p', { className: 'muted' }, t('fixtures.fixedHint'));
+  const darkHint = el('p', { className: 'muted', role: 'status' });
 
   const address = numberInput({
     value: model.address,
@@ -137,10 +145,25 @@ export async function createFixtureEditor(app, id) {
     channels.replaceChildren(...model.functions.map((name, i) => {
       const choice = select(options, name, (value) => {
         model.functions[i] = value;
+        renderValue();
         renderShutter();
         update();
       });
-      return el('li', {}, el('label', {}, el('span', { className: 'number' }), choice));
+      const row = el('li', {}, el('label', {}, el('span', { className: 'number' }), choice));
+      function renderValue() {
+        row.querySelector('.fixed')?.remove();
+        if (model.functions[i] !== FIXED) return;
+        model.fixedValues[i] ??= 0;
+        row.append(el('label', { className: 'fixed' }, el('span', {}, t('fixtures.fixedValue')),
+          numberInput({
+            value: model.fixedValues[i],
+            min: 0,
+            max: 255,
+            onChange: (number) => { model.fixedValues[i] = number; update(); },
+          })));
+      }
+      renderValue();
+      return row;
     }));
     renderShutter();
   }
@@ -181,6 +204,11 @@ export async function createFixtureEditor(app, id) {
       row.querySelector('.number').textContent = Number.isInteger(start)
         ? t('fixtures.channelNumber', { number: i + 1, dmx: start + i }) : i + 1;
     });
+    const hasFixed = model.functions.includes(FIXED);
+    fixedHint.hidden = !hasFixed;
+    // Without a light source or a shutter, nothing is left that could turn it off.
+    const staysOn = hasFixed && !model.functions.includes('shutter') && !hasLight(model.functions);
+    darkHint.textContent = staysOn ? t('fixtures.staysOn') : '';
     bar.update({ dirty: isDirty(), valid: problems.length === 0 });
   }
 
@@ -192,7 +220,7 @@ export async function createFixtureEditor(app, id) {
       footprint: model.functions.length,
       shutterOpen: model.shutterOpen,
       shutterClosed: model.shutterClosed,
-      channels: fromFunctions(model.functions),
+      channels: fromFunctions(model.functions, model.fixedValues),
     };
     const result = isNew
       ? await app.save('POST', 'api/fixtures', body)
@@ -232,6 +260,8 @@ export async function createFixtureEditor(app, id) {
       el('h3', {}, t('fixtures.layout')),
       field(t('fixtures.template'), template),
       channels,
+      fixedHint,
+      darkHint,
       shutter),
     ...(isNew ? [] : [button(t('form.delete'), remove, 'danger')]));
   renderChannels();
