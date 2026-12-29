@@ -277,7 +277,7 @@ export default {
   'audio.state.failed': 'The audio service refuses this music source, Uniglow keeps trying. Until then, the light runs at the base speed.',
   'audio.service.none': 'This device cannot listen to real music yet. The music is simulated.',
   'audio.service.unavailable': 'Uniglow cannot find an audio service. Real music needs PipeWire or PulseAudio.',
-  'audio.levelOnly': 'So far, Uniglow only measures the level of real music. Effects therefore still run at the base speed.',
+  'audio.realHint': 'The level shows how loud the source really is. Bass, mids and treble adapt to its loudness. Uniglow cannot find the tempo of real music yet, so effects run at the base speed.',
   'audio.noTempo': 'No tempo',
   'audio.tempo': 'Tempo',
   'audio.silence': 'Silence',

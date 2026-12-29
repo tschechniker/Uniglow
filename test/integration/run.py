@@ -487,6 +487,9 @@ class AudioTest(ServerTest):
         self.assertEqual(self.LINE, self.wait_for_audio("running")["source"])
         audio = self.wait_for_level(0.59, 0.61)
         self.assertEqual((False, 0), (audio["silence"], audio["bpm"]))
+        self.events().wait_for(  # a tone of 1000 Hz
+            "frame", lambda frame: [frame["audio"][band] for band in ("bass", "mid", "treble")]
+            == [0, 1, 0])
         self.select("out.monitor")
         self.wait_for_level(0.99, 1)
         self.select("other", 404)

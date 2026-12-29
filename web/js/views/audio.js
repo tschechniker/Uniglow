@@ -54,7 +54,7 @@ export async function createAudioView(app) {
   const meters = Object.fromEntries(['level', 'bass', 'mid', 'treble'].map((name) => [name, createMeter(name)]));
   const details = el('span', { className: 'muted' });
   const tempo = createTempo(details);
-  const levelOnly = el('p', { className: 'muted' }, t('audio.levelOnly'));
+  const realHint = el('p', { className: 'muted' }, t('audio.realHint'));
 
   // --- Rules ---
 
@@ -93,7 +93,7 @@ export async function createAudioView(app) {
       el('h3', {}, t('audio.analysis')),
       tempo.element,
       ...Object.values(meters).map((meter) => meter.element),
-      levelOnly),
+      realHint),
     el('section', { className: 'panel' },
       el('h3', {}, t('audio.rules')),
       el('fieldset', { className: 'card' },
@@ -120,8 +120,7 @@ export async function createAudioView(app) {
       source.showState(state);
       const isSimulated = !state.audio.source;
       simulation.hidden = !isSimulated;
-      levelOnly.hidden = isSimulated;
-      for (const name of ['bass', 'mid', 'treble']) meters[name].element.hidden = !isSimulated;
+      realHint.hidden = isSimulated;
       bpm.set(state.simulation.bpm);
       level.set(Math.round(state.simulation.level * 100));
       silence.querySelector('input').checked = state.simulation.silence;

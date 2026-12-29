@@ -277,7 +277,7 @@ export default {
   'audio.state.failed': 'Der Audiodienst gibt diese Musikquelle nicht frei, Uniglow versucht es weiter. Bis dahin läuft das Licht mit der Grundgeschwindigkeit.',
   'audio.service.none': 'Dieses Gerät kann noch keine echte Musik hören. Die Musik ist simuliert.',
   'audio.service.unavailable': 'Uniglow findet keinen Audiodienst. Für echte Musik muss PipeWire oder PulseAudio laufen.',
-  'audio.levelOnly': 'Von echter Musik wertet Uniglow bisher nur den Pegel aus. Effekte laufen deshalb noch mit der Grundgeschwindigkeit.',
+  'audio.realHint': 'Der Pegel zeigt, wie laut die Quelle wirklich ist. Bass, Mitten und Höhen passen sich an ihre Lautstärke an. Das Tempo echter Musik erkennt Uniglow noch nicht, Effekte laufen deshalb mit der Grundgeschwindigkeit.',
   'audio.noTempo': 'Kein Tempo',
   'audio.tempo': 'Tempo',
   'audio.silence': 'Stille',
