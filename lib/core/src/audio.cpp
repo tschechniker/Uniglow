@@ -77,6 +77,7 @@ AudioFeatures SimulatedFeatures::update(uint32_t nowMs) {
     features.bpm = static_cast<float>(milliBpm_) / 1000.0F;
     features.bpmConfidence = milliBpm_ == 0 ? 0.0F : confidence_;
     features.beatPhase = static_cast<float>(position_) / static_cast<float>(kBeatLength);
+    features.energy = level_;
     features.silence = false;
   }
   features.beatCount = beatCount_;
@@ -90,7 +91,8 @@ AudioAnalysis::AudioAnalysis(uint32_t sampleRate)
                   static_cast<float>(std::max<uint32_t>(sampleRate, 1000))),
       reference_(kLowestReferenceDb),
       tracker_(hopSeconds_),
-      profile_(hopSeconds_) {
+      profile_(hopSeconds_),
+      energy_(hopSeconds_) {
   const float rate = static_cast<float>(kHop) / hopSeconds_;
   dcFilter_ = 1.0F - kTau * kDcFilterHz / rate;
   const auto findBin = [rate](float hertz) {
@@ -114,6 +116,7 @@ void AudioAnalysis::reset() {
   reference_ = kLowestReferenceDb;
   tracker_.reset();
   profile_.reset();
+  energy_.reset();
   const uint32_t beatCount = features_.beatCount;
   features_ = AudioFeatures();
   features_.beatCount = beatCount;
@@ -158,6 +161,7 @@ void AudioAnalysis::finishHop() {
   updateBands(features_.silence || level <= 0.0F);
   updateBeat();
   updateSound(level <= 0.0F);
+  updateEnergy(level <= 0.0F);
   std::copy(history_.begin() + kHop, history_.end(), history_.begin());
   filled_ = 0;
 }
@@ -220,6 +224,15 @@ void AudioAnalysis::updateSound(bool isQuiet) {
     profile_.process(spectrum_);
   }
   features_.soundChange = profile_.change();
+}
+
+void AudioAnalysis::updateEnergy(bool isQuiet) {
+  if (features_.silence) {
+    energy_.reset();
+  } else if (!isQuiet) {
+    energy_.process(spectrum_);
+  }
+  features_.energy = energy_.value();
 }
 
 void FeatureLatch::write(const AudioFeatures& features) {

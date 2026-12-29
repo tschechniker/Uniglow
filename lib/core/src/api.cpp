@@ -729,6 +729,7 @@ void Api::writeFrame(JsonWriter& json) {
       .member("bpm", percent(audio.bpm))
       .member("confidence", percent(audio.bpmConfidence))
       .member("soundChange", percent(audio.soundChange))
+      .member("energy", percent(audio.energy))
       .member("silence", audio.silence)
       .endObject()
       .key("fixtures")
