@@ -950,13 +950,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":6}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":7}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":5,\"later\":true}";
+  format = "{\"format\":6,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -990,7 +990,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":5}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":6}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -1282,6 +1282,113 @@ static void test_largest_group_fits() {
   TEST_ASSERT_EQUAL_UINT8(kMaxFixtures, controller->show().groups[2].fixtureCount);
 }
 
+// --- Audio source ---
+
+class FakeAudioSources : public AudioSources {
+ public:
+  bool isAvailable() const override { return true; }
+  bool get(size_t index, AudioSource& source) const override {
+    if (index >= 2) return false;
+    source = {};
+    source.id.set(index == 0 ? "line" : "player");
+    source.name.set(index == 0 ? "Line in" : "Speakers");
+    source.kind = index == 0 ? AudioSourceKind::Input : AudioSourceKind::Playback;
+    return true;
+  }
+  void select(std::string_view id) override { selected = id; }
+  AudioState state() const override { return current; }
+  uint32_t revision() const override { return 1; }
+  void read(AudioFeatures& features) const override { features = heard; }
+
+  std::string selected;
+  AudioState current = AudioState::Running;
+  AudioFeatures heard;
+};
+
+static void test_audio_source_replaces_the_simulation() {
+  FakeAudioSources sources;
+  sources.heard.silence = false;
+  sources.heard.level = 0.25F;
+  controller = std::make_unique<Controller>();
+  controller->setAudioSources(sources);
+  FrameSnapshot frame;
+  controller->renderFrame(0);
+  controller->copyFrame(frame);
+  TEST_ASSERT_EQUAL_FLOAT(120.0F, frame.audio.bpm);
+  TEST_ASSERT_TRUE(controller->live().audioState == AudioState::Simulated);
+
+  TEST_ASSERT_TRUE(controller->selectAudioSource("other") == EditResult::NotFound);
+  TEST_ASSERT_TRUE(controller->live().audioSource.id.isEmpty());
+  TEST_ASSERT_TRUE(controller->selectAudioSource("line") == EditResult::Ok);
+  TEST_ASSERT_EQUAL_STRING("line", sources.selected.c_str());
+  controller->renderFrame(25);
+  controller->copyFrame(frame);
+  TEST_ASSERT_EQUAL_FLOAT(0.25F, frame.audio.level);
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, frame.audio.bpm);
+  TEST_ASSERT_TRUE(controller->live().audioState == AudioState::Running);
+
+  // A lost source is reported and never replaced by the simulation.
+  const uint32_t revision = controller->live().revisions.any;
+  sources.current = AudioState::Missing;
+  sources.heard = {};
+  controller->renderFrame(50);
+  controller->copyFrame(frame);
+  TEST_ASSERT_TRUE(frame.audio.silence);
+  TEST_ASSERT_TRUE(controller->live().audioState == AudioState::Missing);
+  TEST_ASSERT_GREATER_THAN_UINT32(revision, controller->live().revisions.any);
+
+  TEST_ASSERT_TRUE(controller->selectAudioSource("") == EditResult::Ok);
+  TEST_ASSERT_EQUAL_STRING("", sources.selected.c_str());
+  controller->renderFrame(75);
+  controller->copyFrame(frame);
+  TEST_ASSERT_EQUAL_FLOAT(120.0F, frame.audio.bpm);
+}
+
+static void test_audio_source_is_saved() {
+  FakeAudioSources sources;
+  {
+    controller = std::make_unique<Controller>();
+    controller->setAudioSources(sources);
+    TEST_ASSERT_TRUE(controller->open(storage));
+    TEST_ASSERT_TRUE(controller->selectAudioSource("player") == EditResult::Ok);
+    TEST_ASSERT_TRUE(controller->saveLiveState(0, true));
+  }
+  sources.selected.clear();
+  {
+    controller = std::make_unique<Controller>();
+    controller->setAudioSources(sources);
+    TEST_ASSERT_TRUE(controller->open(storage));
+    TEST_ASSERT_EQUAL_STRING("player", sources.selected.c_str());
+    const AudioSource source = controller->live().audioSource;
+    TEST_ASSERT_TRUE(source.name.view() == "Speakers");
+    TEST_ASSERT_TRUE(source.kind == AudioSourceKind::Playback);
+  }
+  // A platform without audio uses the simulation.
+  controller = std::make_unique<Controller>();
+  TEST_ASSERT_TRUE(controller->open(storage));
+  TEST_ASSERT_TRUE(controller->live().audioSource.id.isEmpty());
+}
+
+static void test_live_state_without_audio_source_is_valid() {
+  FakeAudioSources sources;
+  TEST_ASSERT_TRUE(std::make_unique<Controller>()->open(storage));
+  std::string& live = storage.live();
+  const std::string member = ",\"audioSource\":null";
+  const size_t position = live.find(member);
+  TEST_ASSERT_TRUE(position != std::string::npos);
+  live.erase(position, member.size());  // as in version 5
+  controller = std::make_unique<Controller>();
+  controller->setAudioSources(sources);
+  TEST_ASSERT_TRUE(controller->open(storage));
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_TRUE(controller->live().audioSource.id.isEmpty());
+
+  // Damaged ones are not.
+  live.insert(position, ",\"audioSource\":{\"id\":\"line\",\"name\":\"\",\"kind\":\"input\"}");
+  TEST_ASSERT_TRUE(std::make_unique<Controller>()->open(storage));
+  TEST_ASSERT_EQUAL_size_t(1, storage.broken.size());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_first_start_saves_the_sample_show);
@@ -1326,5 +1433,8 @@ int main() {
   RUN_TEST(test_deleted_group_leaves_all_scenes);
   RUN_TEST(test_new_member_joins_the_running_scenes);
   RUN_TEST(test_largest_group_fits);
+  RUN_TEST(test_audio_source_replaces_the_simulation);
+  RUN_TEST(test_audio_source_is_saved);
+  RUN_TEST(test_live_state_without_audio_source_is_valid);
   return UNITY_END();
 }

@@ -724,6 +724,39 @@ void writeLayers(JsonWriter& json, const LayerTable::Row& row) {
   }
 }
 
+// --- Audio ---
+
+void writeAudioSource(JsonWriter& json, const AudioSource& source) {
+  if (source.id.isEmpty()) {
+    json.null();
+    return;
+  }
+  json.beginObject()
+      .member("id", source.id.view())
+      .member("name", source.name.view())
+      .member("kind", source.kind == AudioSourceKind::Input ? "input" : "playback")
+      .endObject();
+}
+
+bool readAudioSource(const JsonValue& value, AudioSource& source) {
+  if (value.is(JsonType::Null)) {
+    source = {};
+    return true;
+  }
+  std::array<char, AudioText::kMaxBytes> buffer{};
+  std::string_view text;
+  AudioSource result;
+  if (!value["id"].getText(buffer.data(), buffer.size(), text) || !result.id.set(text)) return false;
+  if (!value["name"].getText(buffer.data(), buffer.size(), text) || !result.name.set(text)) {
+    return false;
+  }
+  if (!value["kind"].getText(buffer.data(), buffer.size(), text)) return false;
+  if (text != "input" && text != "playback") return false;
+  result.kind = text == "input" ? AudioSourceKind::Input : AudioSourceKind::Playback;
+  source = result;
+  return true;
+}
+
 // --- Groups ---
 
 void writeGroup(JsonWriter& json, const Show& show, const GroupInfo& info,

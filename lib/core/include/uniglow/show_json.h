@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <string_view>
 
+#include "uniglow/audio.h"
 #include "uniglow/json.h"
 #include "uniglow/layers.h"
 #include "uniglow/show.h"
@@ -47,6 +48,10 @@ void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revisi
 // The layers of a fixture as three values: the id of a scene, 0 for "off" or
 // null for nothing.
 void writeLayers(JsonWriter& json, const LayerTable::Row& row);
+
+// Null stands for the simulation, a source without an id.
+void writeAudioSource(JsonWriter& json, const AudioSource& source);
+bool readAudioSource(const JsonValue& value, AudioSource& source);
 
 // For a fixture that is not part of a show yet.
 void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfile& profile,

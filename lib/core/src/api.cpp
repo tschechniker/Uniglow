@@ -141,6 +141,24 @@ std::string_view dmxName(DmxState state) {
   return "failed";
 }
 
+std::string_view audioName(AudioState state) {
+  switch (state) {
+    case AudioState::Simulated:
+      return "simulated";
+    case AudioState::Connecting:
+      return "connecting";
+    case AudioState::Running:
+      return "running";
+    case AudioState::Missing:
+      return "missing";
+    case AudioState::Unavailable:
+      return "unavailable";
+    case AudioState::Failed:
+      break;
+  }
+  return "failed";
+}
+
 }  // namespace
 
 // --- Responses ---
@@ -212,6 +230,8 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   if (path == "/api/state") return handleState(request, body);
   if (path == "/api/layers") return handleLayers(request, body);
   if (path == "/api/simulation") return handleSimulation(request, body);
+  if (path == "/api/audio/source") return handleAudioSource(request, body);
+  if (path == "/api/audio/sources") return handleAudioSources(request);
   if (path == "/api/settings") return handleSettings(request, body);
   if (path == "/api/scenes") return handleScenes(request, body);
   if (path == "/api/fixtures") return handleFixtures(request, body);
@@ -313,6 +333,38 @@ ApiResponse Api::handleSimulation(const HttpRequest& request, std::string_view b
     return error(400, "invalid_value", "silence");
   }
   if (!controller_.change(change)) return error(400, "invalid_value");
+  return showState();
+}
+
+// The service is "none" if this platform cannot listen to music at all.
+ApiResponse Api::handleAudioSources(const HttpRequest& request) {
+  if (request.method != HttpMethod::Get) return error(405, "method_not_allowed");
+  const AudioSources* const sources = controller_.audioSources();
+  const char* service = "none";
+  if (sources) service = sources->isAvailable() ? "running" : "unavailable";
+  JsonWriter json = writer();
+  json.beginObject().member("service", service).key("sources").beginArray();
+  AudioSource source;
+  for (size_t i = 0; sources && sources->get(i, source); ++i) writeAudioSource(json, source);
+  json.endArray().endObject();
+  return finish(json);
+}
+
+// Chooses a source by its id, or the simulation with null.
+ApiResponse Api::handleAudioSource(const HttpRequest& request, std::string_view body) {
+  if (request.method != HttpMethod::Put) return error(405, "method_not_allowed");
+  ApiResponse problem;
+  if (!parseBody(request, body, problem)) return problem;
+
+  const JsonValue root = document_.root();
+  if (!hasOnlyMembers(root, {"id"})) return error(400, "unknown_field");
+  std::array<char, AudioText::kMaxBytes> buffer{};
+  std::string_view id;
+  if (!root["id"].is(JsonType::Null) &&
+      (!root["id"].getText(buffer.data(), buffer.size(), id) || id.empty())) {
+    return error(400, "invalid_value", "id");
+  }
+  if (controller_.selectAudioSource(id) != EditResult::Ok) return error(404, "not_found", "id");
   return showState();
 }
 
@@ -621,7 +673,13 @@ void Api::writeState(JsonWriter& json) const {
       .member("level", live.level)
       .member("silence", live.silence)
       .endObject()
-      .endObject();
+      .key("audio")
+      .beginObject()
+      .member("state", audioName(live.audioState))
+      .member("sourcesRevision", live.audioSourcesRevision)
+      .key("source");
+  writeAudioSource(json, live.audioSource);
+  json.endObject().endObject();
 }
 
 // Sent many times per second, so fixtures are arrays without names: the id and

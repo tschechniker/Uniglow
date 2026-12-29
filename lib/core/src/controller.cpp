@@ -62,6 +62,7 @@ void Controller::useSampleShow() {
   startFirstScenes(live_.layers, show_);
   live_.master = live_.speed = 1.0F;
   live_.blackout = false;
+  useAudioSource({});
   live_.revisions.settings = 1;
   ++live_.revisions.any;
   layersChanged_ = showChanged_ = configChanged_ = true;
@@ -73,7 +74,11 @@ const Universe& Controller::renderFrame(uint32_t nowMs) {
   const std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
   const bool available = lock.owns_lock();
   if (available) takeChanges();
-  features_ = music_.update(nowMs);
+  if (isSimulated_) {
+    features_ = music_.update(nowMs);
+  } else {
+    audioSources_->read(features_);
+  }
   engine_.update(nowMs, features_);
   ++frame_;
   if (available) publish();
@@ -91,12 +96,22 @@ void Controller::takeChanges() {
   music_.setBpm(live_.bpm);
   music_.setLevel(live_.level);
   music_.setSilence(live_.silence);
+  isSimulated_ = live_.audioSource.id.isEmpty();
 }
 
 void Controller::publish() {
   if (live_.dmx != dmxState_) {
     live_.dmx = dmxState_;
     ++live_.revisions.any;
+  }
+  if (audioSources_) {
+    const AudioState state = isSimulated_ ? AudioState::Simulated : audioSources_->state();
+    const uint32_t revision = audioSources_->revision();
+    if (live_.audioState != state || live_.audioSourcesRevision != revision) {
+      live_.audioState = state;
+      live_.audioSourcesRevision = revision;
+      ++live_.revisions.any;
+    }
   }
   snapshot_.frame = frame_;
   snapshot_.speed = engine_.speed();
@@ -155,6 +170,27 @@ EditResult Controller::clearPart(ScenePart part, uint32_t groupId) {
   const std::lock_guard<std::mutex> lock(mutex_);
   useLayers(layers);
   return EditResult::Ok;
+}
+
+EditResult Controller::selectAudioSource(std::string_view id) {
+  AudioSource source;
+  if (!id.empty()) {
+    if (id == live_.audioSource.id.view()) return EditResult::Ok;
+    if (!audioSources_) return EditResult::NotFound;
+    size_t index = 0;
+    while (audioSources_->get(index, source) && source.id.view() != id) ++index;
+    if (source.id.view() != id) return EditResult::NotFound;
+  }
+  ++operations_;
+  const std::lock_guard<std::mutex> lock(mutex_);
+  useAudioSource(source);
+  ++live_.revisions.any;
+  return EditResult::Ok;
+}
+
+void Controller::useAudioSource(const AudioSource& source) {
+  live_.audioSource = source;
+  if (audioSources_) audioSources_->select(source.id.view());
 }
 
 LiveState Controller::live() const {
@@ -506,7 +542,9 @@ bool Controller::storeLiveState(const LiveState& live) {
       .member("speed", live.speed)
       .member("blackout", live.blackout)
       .member("nextId", nextId_)
-      .endObject();
+      .key("audioSource");
+  writeAudioSource(json, live.audioSource);
+  json.endObject();
   return store({StorageKind::Live}, json);
 }
 
@@ -800,9 +838,13 @@ bool Controller::loadLiveState(JsonDocument& document) {
     saved.master = static_cast<float>(master);
     saved.speed = static_cast<float>(speed);
     saved.blackout = blackout;
+    AudioSource source;
+    const JsonValue audio = value["audioSource"];
+    if (audio.exists() && !readAudioSource(audio, source)) return false;
     LayerTable layers;
     if (!readLayers(value["layers"], layers) || !change(saved)) return false;
     live_.layers = layers;
+    if (audioSources_) useAudioSource(source);
     nextId_ = std::max(nextId_, nextId);
     return true;
   });
