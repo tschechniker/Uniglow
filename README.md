@@ -21,7 +21,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Scenes that control color, brightness, movement or several of them, for one or more groups. Several scenes run at the same time, see [Combine scenes](#combine-scenes). | works |
 | Colors, brightness, movements and fades in time with the beat | works; with real music only on Linux |
 | Reactions: speed follows the tempo, adjustable for each effect | works; with real music only on Linux |
-| Automatic scene changes that fit the tempo, see [Automatic scene changes](#automatic-scene-changes) | works; tested with simulated music only |
+| Automatic scene changes that fit the tempo, see [Automatic scene changes](#automatic-scene-changes) | works; recognizing songs was tested with mixes made by a computer, not at a real event |
 | DMX output over RS485 | works on the ESP32: checked on one board without a light, see [Connect lights](#connect-lights) |
 | Listening to real music: level, bands, beats and tempo | works on Linux through PulseAudio, PipeWire or directly with the sound card; the ESP32 is planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
@@ -56,7 +56,9 @@ Allow it for each scene with **Use automatically**, and enter the range of tempo
 
 You can change these times in the audio view.
 
-- **A new song** is music after silence, or another tempo that lasts for a while. When a DJ blends two songs with the same tempo, Uniglow does not notice it. The longest time then takes care of the change.
+- **A new song** is music after silence, another tempo that lasts for a while, or a different sound. This way, Uniglow also notices songs that a DJ blends with the same tempo.
+- **It is a guess:** in computer-made mixes of 76 real songs, Uniglow noticed about three out of four transitions with the same tempo, on average half a minute after the middle of the blend. About every seven minutes, it took a different part of a song for a new one. If it misses a song, the longest time takes care of the change.
+- **Sound change** in the audio view shows how much the last 40 seconds differ from the two minutes before. It needs almost two minutes of music first. Raise its limit if the look often changes within a song, lower it if Uniglow misses songs, or set it to 0 to ignore the sound.
 - **Single beats** never change a scene.
 - **Silence:** the look stays, for example during an announcement.
 - **Next look**, the arrow, changes everything at once, for example with a new song.
