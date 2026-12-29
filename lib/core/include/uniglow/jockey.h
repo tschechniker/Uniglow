@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "uniglow/layers.h"
+#include "uniglow/show.h"
+#include "uniglow/tempo.h"
+
+namespace uniglow {
+
+// Listens for signs of a new song. A DJ can blend two songs without any, so
+// nobody may rely on them.
+class SongCues {
+ public:
+  void update(uint32_t elapsedMs, bool silence, const Tempo& tempo);
+
+  // The latest update found a new song: music after silence, or a different
+  // tempo that has lasted for a while. Half and double tempo are the same.
+  bool isNewSong() const { return isNewSong_; }
+  // The latest update found the start or the end of a break: the beat became
+  // clear or was lost.
+  bool isTurn() const { return isTurn_; }
+  // Since the last silence.
+  uint32_t musicMs() const { return musicMs_; }
+
+ private:
+  void followTempo(uint32_t elapsedMs, float bpm);
+
+  bool isNewSong_ = false;
+  bool isTurn_ = false;
+  bool wasSilent_ = false;
+  bool wasCertain_ = false;
+  uint32_t musicMs_ = 0;
+  uint32_t steadyMs_ = 0;  // since the beat became clear or was lost
+  float songBpm_ = 0.0F;   // 0: not known yet
+  float otherBpm_ = 0.0F;  // maybe of a new song
+  uint32_t otherMs_ = 0;   // how long it has lasted
+};
+
+// Changes scenes on its own. Beats never trigger a change.
+//
+// A look is a set of scenes that fit the tempo, for all fixtures and parts. It
+// changes with a new song. Because new songs are not always recognizable, it
+// also changes after a maximum time, then if possible at a turn of the music.
+// In between, only the movement or the brightness changes from time to time.
+class LightJockey {
+ public:
+  // Returns true if it has changed the layers. Never changes held parts, nor
+  // the brightness of fixtures that are off, nor anything in silence.
+  bool update(uint32_t nowMs, bool silence, const Tempo& tempo, const Show& show,
+              const PartSet& held, LayerTable& layers);
+
+  // Without it, only requestNextLook() has an effect. The current look counts as
+  // new when it is turned on.
+  void setAutomatic(bool automatic);
+
+  // Somebody has chosen scenes, which stay for at least the minimum time.
+  void keepLook();
+
+  // Changes the look with the next update, also in silence.
+  void requestNextLook() { isRequested_ = true; }
+
+ private:
+  struct Shown {
+    uint32_t scene = 0;
+    uint32_t when = 0;  // counts the looks and variations, 0: never
+  };
+
+  void startLook();
+  bool isLookDue(const AutomationConfig& config) const;
+  bool changeLook(const Tempo& tempo, const Show& show, const PartSet& held, LayerTable& layers);
+  bool vary(const Tempo& tempo, const Show& show, const PartSet& held, LayerTable& layers);
+  // Chooses scenes that only control these parts.
+  bool choose(const PartSet& parts, float bpm, const Show& show, LayerTable& layers);
+  void rememberShown(const LayerTable& layers);
+  uint32_t lastShown(uint32_t scene) const;
+
+  SongCues cues_;
+  std::array<Shown, kMaxScenes> shown_{};
+  uint32_t changes_ = 0;
+  bool automatic_ = false;
+  bool isRequested_ = false;
+  bool isNewSong_ = false;  // and the look does not match it yet
+  bool isKept_ = false;     // the look comes from a user
+  bool started_ = false;
+  uint32_t lastMs_ = 0;
+  uint32_t lookMs_ = 0;       // since the look changed
+  uint32_t variationMs_ = 0;  // since anything changed
+  ScenePart nextVariation_ = ScenePart::Movement;
+};
+
+}  // namespace uniglow

@@ -42,7 +42,13 @@ bool suits(CapabilitySet capabilities, ScenePart part) {
   return false;
 }
 
+float SceneAutomation::distance(float bpm) const {
+  if (bpm <= 0.0F) return 0.0F;
+  return std::max({static_cast<float>(minBpm) - bpm, bpm - static_cast<float>(maxBpm), 0.0F});
+}
+
 bool Scene::isValid() const {
+  if (!automation.isValid()) return false;
   if (std::none_of(parts.begin(), parts.end(), [](bool part) { return part; })) return false;
   if (targetCount > targets.size() || !areValid(gradients, gradientCount) ||
       !areValid(movements, movementCount) || !areValid(dimmers, dimmerCount)) {

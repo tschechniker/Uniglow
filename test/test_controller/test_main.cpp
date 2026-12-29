@@ -107,6 +107,7 @@ static void test_threads_work_together() {
     TEST_ASSERT_TRUE(controller->change(change));
     TEST_ASSERT_TRUE(controller->startScene(1 + i % 9, i % 4 == 0 ? 0 : 1 + i % 2) ==
                      EditResult::Ok);
+    if (i % 5 == 0) controller->requestNextLook();
     if (i % 7 == 0) controller->clearPart(static_cast<ScenePart>(i % kScenePartCount));
     TEST_ASSERT_TRUE(controller->live().master == *change.master);
     controller->copyFrame(frame);
@@ -146,6 +147,45 @@ static void test_dmx_state_reaches_user_interfaces() {
   TEST_ASSERT_EQUAL_UINT32(revision + 1, controller->live().revisions.any);
 }
 
+static void test_automation_changes_the_look() {
+  auto controller = std::make_unique<Controller>();
+  uint32_t now = 0;
+  const auto run = [&](uint32_t seconds) {
+    for (uint32_t i = 0; i < seconds * 40; ++i) controller->renderFrame(now += 25);
+  };
+  const auto color = [&] { return controller->live().layers.get(0, ScenePart::Color); };
+  run(400);
+  TEST_ASSERT_EQUAL_UINT32(1, color());  // manual at first
+
+  LiveChange change;
+  change.automatic = true;
+  controller->change(change);
+  run(80);
+  TEST_ASSERT_TRUE(controller->startScene(1) == EditResult::Ok);
+  change.bpm = 90.0F;
+  controller->change(change);
+  run(80);  // the choice of the user stays for a while
+  TEST_ASSERT_EQUAL_UINT32(1, color());
+  const uint32_t revision = controller->live().revisions.any;
+  run(15);
+  TEST_ASSERT_EQUAL_UINT32(2, color());
+  TEST_ASSERT_GREATER_THAN_UINT32(revision, controller->live().revisions.any);
+  FrameSnapshot frame;
+  controller->requestNextLook();
+  controller->renderFrame(now += 25);
+  TEST_ASSERT_EQUAL_UINT32(3, color());
+  controller->renderFrame(now += 25);
+  controller->copyFrame(frame);
+  TEST_ASSERT_TRUE(frame.fading);
+
+  change = {};
+  change.held = PartSet{true, false, false};
+  controller->change(change);
+  controller->requestNextLook();
+  run(1);
+  TEST_ASSERT_EQUAL_UINT32(3, color());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sample_show_is_valid);
@@ -154,5 +194,6 @@ int main() {
   RUN_TEST(test_simulated_music_can_be_controlled);
   RUN_TEST(test_threads_work_together);
   RUN_TEST(test_dmx_state_reaches_user_interfaces);
+  RUN_TEST(test_automation_changes_the_look);
   return UNITY_END();
 }

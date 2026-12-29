@@ -11,6 +11,7 @@
 #include "uniglow/audio.h"
 #include "uniglow/dmx.h"
 #include "uniglow/engine.h"
+#include "uniglow/jockey.h"
 #include "uniglow/json.h"
 #include "uniglow/layers.h"
 #include "uniglow/show.h"
@@ -34,6 +35,9 @@ struct LiveState {
   float master = 1.0F;
   float speed = 1.0F;
   bool blackout = false;
+  // Whether Uniglow changes scenes on its own, and which parts it leaves alone.
+  bool automatic = false;
+  PartSet held{};
   // The simulated music.
   float bpm = 120.0F;
   float level = 1.0F;
@@ -49,6 +53,8 @@ struct LiveChange {
   std::optional<float> master;
   std::optional<float> speed;
   std::optional<bool> blackout;
+  std::optional<bool> automatic;
+  std::optional<PartSet> held;
   std::optional<float> bpm;
   std::optional<float> level;
   std::optional<bool> silence;
@@ -79,10 +85,11 @@ enum class EditResult : uint8_t {
 // new members. The document "format" contains {"format": <version>} and is the
 // first one that is written. Uniglow leaves shows in versions that it cannot
 // read alone.
-constexpr uint32_t kStorageFormat = 6;
+constexpr uint32_t kStorageFormat = 7;
 // The oldest version that is valid in the current one without a conversion.
 // Version 5 only added channels with a fixed value, sections of fixtures and
-// effects for whole fixtures, version 6 the source of the music.
+// effects for whole fixtures, version 6 the source of the
+// music, version 7 the automation.
 constexpr uint32_t kOldestStorageFormat = 4;
 
 enum class StorageState : uint8_t {
@@ -152,6 +159,10 @@ class Controller {
   // Ends all scenes for one part. The brightness is then off, also for colors.
   EditResult clearPart(ScenePart part, uint32_t groupId = 0);
 
+  // Changes the look at once, like the automation would. The render thread
+  // chooses the scenes with the next frame.
+  void requestNextLook();
+
   // Listens to one of the audio sources or, without an id, to the simulation.
   // The current source can be chosen again, even if it is missing.
   EditResult selectAudioSource(std::string_view id);
@@ -189,6 +200,7 @@ class Controller {
 
  private:
   void takeChanges();
+  void runAutomation(uint32_t nowMs);
   void publish();
 
   void useAudioSource(const AudioSource& source);
@@ -234,6 +246,8 @@ class Controller {
   bool showChanged_ = false;
   bool configChanged_ = false;
   bool audioSourceChanged_ = false;
+  bool scenePicked_ = false;  // by a user
+  bool nextLook_ = false;
   FrameSnapshot snapshot_;
 
   // API thread only.
@@ -256,6 +270,7 @@ class Controller {
 
   // Render thread only.
   Engine engine_;
+  LightJockey jockey_;
   SimulatedFeatures music_;
   bool isSimulated_ = true;
   AudioFeatures features_;

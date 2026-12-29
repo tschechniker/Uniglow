@@ -37,6 +37,24 @@ void startScene(LayerTable& layers, const Show& show, size_t scene, size_t group
   });
 }
 
+bool addToLook(LayerTable& layers, LayerSet& taken, const Show& show, size_t scene) {
+  if (scene >= show.sceneCount) return false;
+  bool hasLayers = false;
+  bool isFree = true;
+  forEachLayer(show, show.scenes[scene], [&](size_t fixture, ScenePart part) {
+    if (layers.get(fixture, part) == LayerTable::kOff) return;
+    hasLayers = true;
+    if (taken[fixture][static_cast<size_t>(part)]) isFree = false;
+  });
+  if (!hasLayers || !isFree) return false;
+  forEachLayer(show, show.scenes[scene], [&](size_t fixture, ScenePart part) {
+    if (layers.get(fixture, part) == LayerTable::kOff) return;
+    layers.set(fixture, part, show.sceneInfo[scene].id);
+    taken[fixture][static_cast<size_t>(part)] = true;
+  });
+  return true;
+}
+
 void clearPart(LayerTable& layers, const Show& show, ScenePart part, size_t group) {
   const bool isBrightness = part == ScenePart::Brightness;
   for (size_t i = 0; i < show.patch.size(); ++i) {

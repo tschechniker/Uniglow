@@ -229,6 +229,7 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   const std::string_view path = request.path;
   if (path == "/api/state") return handleState(request, body);
   if (path == "/api/layers") return handleLayers(request, body);
+  if (path == "/api/layers/next") return handleNextLook(request, body);
   if (path == "/api/simulation") return handleSimulation(request, body);
   if (path == "/api/audio/source") return handleAudioSource(request, body);
   if (path == "/api/audio/sources") return handleAudioSources(request);
@@ -276,7 +277,7 @@ ApiResponse Api::handleState(const HttpRequest& request, std::string_view body) 
   if (!parseBody(request, body, problem)) return problem;
 
   const JsonValue root = document_.root();
-  if (!hasOnlyMembers(root, {"master", "speed", "blackout"})) {
+  if (!hasOnlyMembers(root, {"master", "speed", "blackout", "automatic", "held"})) {
     return error(400, "unknown_field");
   }
   LiveChange change;
@@ -284,6 +285,13 @@ ApiResponse Api::handleState(const HttpRequest& request, std::string_view body) 
   if (!readOptional(root["speed"], change.speed)) return error(400, "invalid_value", "speed");
   if (!readOptional(root["blackout"], change.blackout)) {
     return error(400, "invalid_value", "blackout");
+  }
+  if (!readOptional(root["automatic"], change.automatic)) {
+    return error(400, "invalid_value", "automatic");
+  }
+  if (root["held"].exists()) {
+    change.held.emplace();
+    if (!readParts(root["held"], *change.held)) return error(400, "invalid_value", "held");
   }
   if (!controller_.change(change)) return error(400, "invalid_value");
   return showState();
@@ -317,6 +325,16 @@ ApiResponse Api::handleLayers(const HttpRequest& request, std::string_view body)
     controller_.clearPart(part, group);
   }
   return showState();
+}
+
+// The new scenes appear with one of the next state events.
+ApiResponse Api::handleNextLook(const HttpRequest& request, std::string_view body) {
+  if (request.method != HttpMethod::Post) return error(405, "method_not_allowed");
+  ApiResponse problem;
+  if (!parseBody(request, body, problem)) return problem;
+  if (!hasOnlyMembers(document_.root(), {})) return error(400, "unknown_field");
+  controller_.requestNextLook();
+  return done();
 }
 
 ApiResponse Api::handleSimulation(const HttpRequest& request, std::string_view body) {
@@ -445,8 +463,9 @@ ApiResponse Api::listScenes() {
     json.beginObject()
         .member("id", show.sceneInfo[i].id)
         .member("name", scene.name.view());
-    writeParts(json, scene);
+    writeParts(json.key("parts"), scene.parts);
     json.member("fadeMs", scene.fadeMs).member("fadeBeats", uint32_t{scene.fadeBeats});
+    writeAutomation(json, scene.automation);
     for (const bool isGroup : {true, false}) {
       json.key(isGroup ? "groups" : "fixtures").beginArray();
       for (size_t k = 0; k < scene.targetCount; ++k) {
@@ -671,7 +690,10 @@ void Api::writeState(JsonWriter& json) const {
   json.member("master", live.master)
       .member("speed", live.speed)
       .member("blackout", live.blackout)
-      .key("simulation")
+      .member("automatic", live.automatic)
+      .key("held");
+  writeParts(json, live.held);
+  json.key("simulation")
       .beginObject()
       .member("bpm", live.bpm)
       .member("level", live.level)

@@ -484,7 +484,8 @@ static void test_number_of_sections_can_change() {
 // Scene 1 of the sample show with everything in it, for tests that break it.
 static const char* const kScene =
     R"({"id":1,"revision":1,"name":"All","parts":["color","brightness","movement"],)"
-    R"("fadeMs":2000,"fadeBeats":4,"gradients":[{"colors":["#ff1800","#ff8400"],)"
+    R"("fadeMs":2000,"fadeBeats":4,"automation":{"enabled":true,"minBpm":90,"maxBpm":110},)"
+    R"("gradients":[{"colors":["#ff1800","#ff8400"],)"
     R"("cyclesPerSecond":0.1,"beatsPerColor":4,"followsTempo":true,"spread":"alternate"}],)"
     R"("movements":[{"shape":"circle","center":[0.50001,0.50001],"radius":[0.10001,0.05],"rotation":0,)"
     R"("seed":0,"hold":0,"points":[],"cyclesPerSecond":0.2,"beatsPerCycle":16,)"
@@ -543,6 +544,15 @@ static void test_rejects_invalid_scenes() {
       {"\"fadeMs\":2000", "\"fadeMs\":2000,\"followsTempo\":true"},
       {"\"fadeMs\":2000", "\"fadeMs\":2000,\"fixtures\":[]"},
       {"\"fadeBeats\":4,", ""},
+      {"\"enabled\":true", "\"enabled\":1"},
+      {"\"enabled\":true,", ""},
+      {"\"minBpm\":90", "\"minBpm\":39"},
+      {"\"minBpm\":90", "\"minBpm\":111"},
+      {"\"minBpm\":90", "\"minBpm\":90.5"},
+      {"\"maxBpm\":110", "\"maxBpm\":241"},
+      {"\"maxBpm\":110", "\"maxBpm\":null"},
+      {"\"maxBpm\":110", "\"maxBpm\":110,\"x\":1"},
+      {"\"automation\":{", "\"automation\":1,\"x\":{"},
       {",\"beatsPerColor\":4", ""},
       {",\"followsTempo\":true", ""},
       {",\"spread\":\"", ",\"unknown\":\""},
@@ -616,6 +626,10 @@ static void test_rejects_invalid_scenes() {
   for (const auto& [from, to] : changes) {
     TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
   }
+  // Scenes from version 6 are only used by hand.
+  TEST_ASSERT_TRUE(reads(replaced(
+      good, "\"automation\":{\"enabled\":true,\"minBpm\":90,\"maxBpm\":110},", "")));
+  TEST_ASSERT_FALSE(scene.automation.enabled);
   std::string code;
   readsScene(replaced(good, "\"group\":1", "\"group\":99"), scene, false, &code);
   TEST_ASSERT_EQUAL_STRING("unknown_group", code.c_str());
@@ -651,10 +665,21 @@ static void test_rejects_invalid_settings() {
   const std::pair<const char*, const char*> changes[] = {
       {"\"maxFlashHz\":3", "\"maxFlashHz\":3.1"}, {"\"maxFlashHz\":3", "\"maxFlashHz\":0"},
       {"\"smoothingMs\":1000", "\"smoothingMs\":0"}, {"\"minFactor\":0.5", "\"minFactor\":2"},
-      {"\"tempoSpeed\":{", "\"tempoSpeed\":{\"x\":1,"}};
+      {"\"tempoSpeed\":{", "\"tempoSpeed\":{\"x\":1,"},
+      {"\"minLookMs\":90000", "\"minLookMs\":9999"},
+      {"\"minLookMs\":90000", "\"minLookMs\":300001"},
+      {"\"maxLookMs\":300000", "\"maxLookMs\":3600001"},
+      {"\"variationMs\":60000", "\"variationMs\":1"},
+      {"\"variationMs\":60000", "\"variationMs\":60000,\"x\":1"},
+      {"\"variationMs\":60000", "\"y\":0"}};
   for (const auto& [from, to] : changes) {
     TEST_ASSERT_FALSE_MESSAGE(reads(replaced(good, from, to)), to);
   }
+  TEST_ASSERT_TRUE(reads(replaced(good, "\"variationMs\":60000", "\"variationMs\":0")));
+  // As in version 6.
+  const size_t automation = good.find(",\"automation\":");
+  TEST_ASSERT_TRUE(automation != std::string::npos);
+  TEST_ASSERT_TRUE(reads(good.substr(0, automation) + "}"));
 }
 
 // --- Editing ---
@@ -803,10 +828,14 @@ static void test_edited_scene_takes_its_new_layers() {
 static void test_settings_are_saved() {
   EngineConfig config = controller->show().config;
   config.tempoSpeed.smoothingMs = 700;
+  config.automation = {10000, 20000, 0};
   TEST_ASSERT_TRUE(controller->saveSettings(5, config) == EditResult::Conflict);
   TEST_ASSERT_TRUE(controller->saveSettings(1, config) == EditResult::Ok);
   restart();
   TEST_ASSERT_EQUAL_UINT32(700, controller->show().config.tempoSpeed.smoothingMs);
+  TEST_ASSERT_EQUAL_UINT32(10000, controller->show().config.automation.minLookMs);
+  TEST_ASSERT_EQUAL_UINT32(20000, controller->show().config.automation.maxLookMs);
+  TEST_ASSERT_EQUAL_UINT32(0, controller->show().config.automation.variationMs);
   TEST_ASSERT_EQUAL_UINT32(2, controller->live().revisions.settings);
 }
 
@@ -950,13 +979,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":7}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":8}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":6,\"later\":true}";
+  format = "{\"format\":7,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -990,7 +1019,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":6}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":7}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -1412,6 +1441,52 @@ static void test_live_state_without_audio_source_is_valid() {
   TEST_ASSERT_EQUAL_size_t(1, storage.broken.size());
 }
 
+// --- Automation ---
+
+static void test_automation_is_saved() {
+  TEST_ASSERT_FALSE(controller->live().automatic);
+  LiveChange change;
+  change.automatic = true;
+  change.held = PartSet{true, false, true};
+  TEST_ASSERT_TRUE(controller->change(change));
+  TEST_ASSERT_TRUE(controller->saveLiveState(2000));
+  const std::string saved = storage.live();
+  restart();
+  TEST_ASSERT_TRUE(controller->live().automatic);
+  TEST_ASSERT_TRUE((PartSet{true, false, true}) == controller->live().held);
+
+  // Version 6 did not have it.
+  const std::string members = R"("automatic":true,"held":["color","movement"],)";
+  storage.live() = replaced(saved, members, "");
+  restart();
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_FALSE(controller->live().automatic);
+  for (const char* bad : {R"("automatic":1,)", R"("held":["sound"],)", R"("held":{},)",
+                          R"("held":["color","color"],)"}) {
+    storage.live() = replaced(saved, members, bad);
+    storage.broken.clear();
+    restart();
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, storage.broken.size(), bad);
+  }
+}
+
+// Flash wears out, so scenes that Uniglow has chosen are not saved.
+static void test_quiet_policy_does_not_save_the_automation() {
+  restartQuiet();
+  LiveChange change;
+  change.automatic = true;
+  controller->change(change);
+  controller->saveLiveState(0);
+  controller->saveLiveState(10000);
+  const LayerTable before = controller->live().layers;
+  storage.writesUntilFailure = 0;
+  for (uint32_t now = 0; now < 400000; now += 25) {
+    controller->renderFrame(now);
+    TEST_ASSERT_TRUE(controller->saveLiveState(10000 + now));
+  }
+  TEST_ASSERT_FALSE(before.fixtures == controller->live().layers.fixtures);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_first_start_saves_the_sample_show);
@@ -1460,5 +1535,7 @@ int main() {
   RUN_TEST(test_frame_shows_the_tempo_of_the_light);
   RUN_TEST(test_audio_source_is_saved);
   RUN_TEST(test_live_state_without_audio_source_is_valid);
+  RUN_TEST(test_automation_is_saved);
+  RUN_TEST(test_quiet_policy_does_not_save_the_automation);
   return UNITY_END();
 }

@@ -37,8 +37,19 @@ class TempoSpeedRule {
   float factor_ = 1.0F;
 };
 
+// How often the automation changes scenes, see LightJockey.
+struct AutomationConfig {
+  static constexpr uint32_t kShortestMs = 10000;
+  static constexpr uint32_t kLongestMs = 3600000;
+
+  uint32_t minLookMs = 90000;    // a new song changes nothing before that
+  uint32_t maxLookMs = 300000;   // after that, the look changes without a new song
+  uint32_t variationMs = 60000;  // between small changes within a look, 0 for none
+};
+
 struct EngineConfig {
   TempoSpeedConfig tempoSpeed{};
+  AutomationConfig automation{};  // not used by the engine itself
   float maxFlashHz = 3.0F;
 };
 
