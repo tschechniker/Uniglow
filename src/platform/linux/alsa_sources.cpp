@@ -24,7 +24,7 @@ bool isDue(uint32_t now, uint32_t time) { return static_cast<int32_t>(now - time
 
 }  // namespace
 
-AlsaSources::AlsaSources(alsa::Kernel& kernel, std::string directory,
+AlsaSources::AlsaSources(Kernel& kernel, std::string directory,
                          std::function<bool()> isAllowed)
     : kernel_(kernel),
       directory_(std::move(directory)),

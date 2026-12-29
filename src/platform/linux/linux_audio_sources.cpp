@@ -11,7 +11,7 @@ std::string soundDeviceDirectory() {
   return directory && directory[0] != '\0' ? directory : "/dev/snd";
 }
 
-LinuxAudioSources::LinuxAudioSources(alsa::Kernel& kernel, std::string deviceDirectory)
+LinuxAudioSources::LinuxAudioSources(Kernel& kernel, std::string deviceDirectory)
     : devices_(kernel, std::move(deviceDirectory), [this] { return service_.isAbsent(); }) {}
 
 void LinuxAudioSources::select(std::string_view id) {

@@ -24,7 +24,7 @@ namespace uniglow {
 class AlsaSources : public AudioSources {
  public:
   // Asks several times per second in its thread whether it is allowed to run.
-  AlsaSources(alsa::Kernel& kernel, std::string directory, std::function<bool()> isAllowed);
+  AlsaSources(Kernel& kernel, std::string directory, std::function<bool()> isAllowed);
   ~AlsaSources() override;
   AlsaSources(const AlsaSources&) = delete;
   AlsaSources& operator=(const AlsaSources&) = delete;
@@ -51,7 +51,7 @@ class AlsaSources : public AudioSources {
   void setState(AudioState state);
   void write(const AudioFeatures& features);
 
-  alsa::Kernel& kernel_;
+  Kernel& kernel_;
   const std::string directory_;
   const std::function<bool()> isAllowed_;
 
