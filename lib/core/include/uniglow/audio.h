@@ -1,22 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
+#include <string_view>
 
 namespace uniglow {
-
-// Delivers samples from a line input. Implemented by each platform.
-class AudioInput {
- public:
-  virtual ~AudioInput() = default;
-
-  virtual uint32_t sampleRate() const = 0;
-
-  // Copies up to count mono samples and returns how many were available. Never
-  // blocks: the audio analysis must not delay the DMX output.
-  virtual size_t read(int16_t* samples, size_t count) = 0;
-};
 
 // What the analysis knows about the music. Effects, scenes and reaction rules
 // only ever see these values, never samples.
@@ -34,7 +25,7 @@ struct AudioFeatures {
   bool silence = true;
 };
 
-// Delivers features: the real analysis later, a simulation for now.
+// Delivers features depending on the time.
 class FeatureSource {
  public:
   virtual ~FeatureSource() = default;
@@ -64,6 +55,104 @@ class SimulatedFeatures : public FeatureSource {
   uint32_t lastMs_ = 0;
   uint64_t position_ = 0;  // within the beat, in ms * milliBpm
   uint32_t beatCount_ = 0;
+};
+
+// Turns samples into features. So far only the level and silence, so the tempo
+// stays unknown. Measures time in samples and never allocates memory.
+class AudioAnalysis {
+ public:
+  explicit AudioAnalysis(uint32_t sampleRate);
+
+  // Forgets everything, for example after a pause or for another source.
+  void reset();
+
+  // Takes the next mono samples. The features describe the end of the block.
+  const AudioFeatures& process(const int16_t* samples, size_t count);
+  const AudioFeatures& features() const { return features_; }
+
+ private:
+  float sampleRate_;
+  float dcFilter_;
+  float lastInput_ = 0.0F;
+  float lastOutput_ = 0.0F;
+  bool started_ = false;
+  float quietSeconds_ = 0.0F;
+  AudioFeatures features_;
+};
+
+// Hands the latest features from the audio thread to the render thread.
+class FeatureLatch {
+ public:
+  void write(const AudioFeatures& features);
+
+  // Never waits. Leaves the features as they are if the other thread is busy.
+  void read(AudioFeatures& features) const;
+
+ private:
+  mutable std::mutex mutex_;
+  AudioFeatures features_;
+};
+
+// Text from the audio system in a fixed buffer.
+class AudioText {
+ public:
+  static constexpr size_t kMaxBytes = 128;
+
+  // Returns false and changes nothing if the text is empty, too long or not
+  // printable UTF-8.
+  bool set(std::string_view text);
+  void clear() { text_[0] = '\0'; }
+
+  bool isEmpty() const { return text_[0] == '\0'; }
+  std::string_view view() const { return text_.data(); }
+
+ private:
+  std::array<char, kMaxBytes + 1> text_{};
+};
+
+enum class AudioSourceKind : uint8_t {
+  Input,     // something is connected to this computer
+  Playback,  // what this computer plays
+};
+
+struct AudioSource {
+  AudioText id;    // stays the same after a restart
+  AudioText name;  // for people
+  AudioSourceKind kind = AudioSourceKind::Input;
+};
+
+enum class AudioState : uint8_t {
+  Simulated,
+  Connecting,
+  Running,
+  Missing,      // the source is not connected
+  Unavailable,  // the audio system does not answer
+  Failed,       // the audio system refuses the source
+};
+
+// The sources of music that a platform offers. The platform listens to the
+// chosen one in a thread of its own, analyses it and tries again on its own if
+// it fails. Nothing here may wait for the audio system.
+class AudioSources {
+ public:
+  virtual ~AudioSources() = default;
+
+  // --- API thread ---
+
+  // False if the audio system does not answer. Then there are no sources.
+  virtual bool isAvailable() const = 0;
+  // Returns false behind the last source.
+  virtual bool get(size_t index, AudioSource& source) const = 0;
+  // Listens to this source, also if it does not exist yet. An empty id stops.
+  virtual void select(std::string_view id) = 0;
+
+  // --- Render thread ---
+
+  virtual AudioState state() const = 0;
+  // Grows whenever the list of sources changes.
+  virtual uint32_t revision() const = 0;
+  // Silence unless the state is Running.
+  virtual void read(AudioFeatures& features) const = 0;
 };
 
 }  // namespace uniglow
