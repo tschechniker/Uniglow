@@ -14,6 +14,7 @@ import { createSlider } from '../slider.js';
 
 const USUAL_MAX_SPEED = 2; // cycles per second
 const EXAMPLE_BPM = 120;
+const BPM_LIMITS = { min: 40, max: 240 };
 const FADE_BEATS = [1, 2, 4, 8, 16];
 const COLOR_BEATS = [1, 2, 4, 8, 16];
 const CYCLE_BEATS = [1, 2, 4, 8, 16, 32, 64];
@@ -35,6 +36,7 @@ export function createSceneList(app) {
     const link = el('a', { href: `#/scenes/${scene.id}`, className: 'item' },
       el('strong', {}, scene.name),
       el('span', {}, `${scene.parts.map((part) => t(`part.${part}`)).join(' + ')} · ${targetNames(app, scene)}`),
+      ...(scene.automation.enabled ? [el('span', {}, t('scenes.autoRange', scene.automation))] : []),
       active);
     return [scene.id, { link, active }];
   }));
@@ -107,6 +109,7 @@ function newScene(app) {
     parts: ['color'],
     fadeMs: 2000,
     fadeBeats: 4,
+    automation: { enabled: false, minBpm: 80, maxBpm: 160 },
     gradients: [newGradient(['#ff8400', '#ff1800'])],
     movements: [],
     dimmers: [],
@@ -133,6 +136,9 @@ function withoutUnusedParts(scene) {
   }
   return result;
 }
+
+// Numbers that are not valid are NaN.
+const isRangeValid = ({ minBpm, maxBpm }) => minBpm <= maxBpm;
 
 // A slider that directly changes a value between 0 and 1.
 function fractionSlider(label, value, onInput) {
@@ -230,7 +236,8 @@ export async function createSceneEditor(app, id) {
     else if (scene.targets.length === 0) text = t('scenes.needsTarget');
     if (problem.textContent !== text) problem.textContent = text;
     bar.update({
-      dirty: isDirty(), valid: text === '' && isNameValid(scene.name) && Number.isFinite(scene.fadeMs),
+      dirty: isDirty(), valid: text === '' && isNameValid(scene.name) && Number.isFinite(scene.fadeMs)
+        && isRangeValid(scene.automation),
     });
   };
 
@@ -765,6 +772,26 @@ export async function createSceneEditor(app, id) {
   }
   showFadeTime();
 
+  const { automation } = scene;
+  const bpmInput = (key) => numberInput({
+    ...BPM_LIMITS, value: automation[key], onChange: (value) => { automation[key] = value; showRange(); changed(); },
+  });
+  const [minBpm, maxBpm] = [bpmInput('minBpm'), bpmInput('maxBpm')];
+  const rangeProblem = el('p', { className: 'notice', role: 'status' });
+  const range = el('div', { className: 'stack' },
+    el('div', { className: 'columns' }, field(t('scenes.minBpm'), minBpm), field(t('scenes.maxBpm'), maxBpm)),
+    rangeProblem, el('small', {}, t('scenes.bpmHint')));
+  function showRange() {
+    // A hidden invalid number must not block saving.
+    if (!automation.enabled && !isRangeValid(automation)) {
+      [automation.minBpm, automation.maxBpm] = [80, 160];
+      [minBpm.value, maxBpm.value] = [80, 160];
+    }
+    range.hidden = !automation.enabled;
+    rangeProblem.textContent = isRangeValid(automation) ? '' : t('scenes.bpmInvalid', BPM_LIMITS);
+  }
+  showRange();
+
   const layers = createLayers(app);
   const activate = button(t('scenes.activate'), () => app.changeLayers({ scene: sceneId }));
   const bar = editorBar({
@@ -801,7 +828,15 @@ export async function createSceneEditor(app, id) {
         showFadeTime();
         changed();
       }),
-      fadeTime));
+      fadeTime),
+    el('section', { className: 'panel' },
+      el('h3', {}, t('auto.title')),
+      checkbox(t('scenes.automatic'), automation.enabled, (checked) => {
+        automation.enabled = checked;
+        showRange();
+        changed();
+      }),
+      range));
   renderEffects();
   renderTargets();
   changed();

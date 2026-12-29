@@ -599,7 +599,8 @@ class StorageTest(unittest.TestCase):
         settings = self.api("GET", "/api/settings")
         settings["tempoSpeed"]["smoothingMs"] = 500
         settings = self.api("PUT", "/api/settings", settings)
-        self.api("PATCH", "/api/state", {"master": 0.25, "blackout": True})
+        self.api("PATCH", "/api/state",
+                 {"master": 0.25, "blackout": True, "automatic": True, "held": ["color"]})
         self.api("POST", "/api/layers", {"scene": 8, "group": 2})
         self.api("POST", "/api/layers", {"clear": "brightness", "group": 1})
         layers = self.api("GET", "/api/state")["layers"]
@@ -614,6 +615,7 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(settings, self.api("GET", "/api/settings"))
         state = self.api("GET", "/api/state")
         self.assertEqual((layers, 0.25, True), (state["layers"], state["master"], state["blackout"]))
+        self.assertEqual((True, ["color"]), (state["automatic"], state["held"]))
 
     def test_saved_data_survives_a_crash(self):
         """Kills the program while it writes. Answered changes must never be lost."""
@@ -653,7 +655,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (7, "newer")):
+        for version, name in ((3, "older"), (8, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 

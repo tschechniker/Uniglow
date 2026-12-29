@@ -39,8 +39,11 @@ std::string_view chasePatternName(ChasePattern pattern);
 // With all its sections, not for single ones.
 void writeFixture(JsonWriter& json, const Show& show, size_t fixture);
 void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene);
-// Only the member "parts".
-void writeParts(JsonWriter& json, const Scene& scene);
+// The names of some parts as an array.
+void writeParts(JsonWriter& json, const PartSet& parts);
+bool readParts(const JsonValue& value, PartSet& parts);
+// Only the member "automation".
+void writeAutomation(JsonWriter& json, const SceneAutomation& automation);
 void writeGroup(JsonWriter& json, const Show& show, const GroupInfo& info,
                 const FixtureGroup& group);
 void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revision);

@@ -37,6 +37,14 @@ constexpr size_t kAllGroups = Show::kNotFound;
 // Gives the scene all layers that it controls.
 void startScene(LayerTable& layers, const Show& show, size_t scene, size_t group = kAllGroups);
 
+// Layers that are already part of a new look.
+using LayerSet = std::array<std::array<bool, kScenePartCount>, kMaxFixtures>;
+
+// Starts a scene and marks its layers as taken. Changes nothing and returns
+// false if one of them was taken before, or if none is left. Leaves fixtures
+// alone whose brightness is off.
+bool addToLook(LayerTable& layers, LayerSet& taken, const Show& show, size_t scene);
+
 // Takes the layers away from all scenes. The brightness is then off.
 void clearPart(LayerTable& layers, const Show& show, ScenePart part, size_t group = kAllGroups);
 

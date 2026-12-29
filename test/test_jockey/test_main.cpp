@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <unity.h>
+
+#include <memory>
+#include <string>
+
+#include "uniglow/jockey.h"
+
+using namespace uniglow;
+
+constexpr uint32_t kFrameMs = 25;
+constexpr uint32_t kSecond = 1000;
+
+static std::unique_ptr<Show> show;
+static LightJockey jockey;
+static LayerTable layers;
+static PartSet held;
+static Tempo tempo;
+static bool silence;
+static uint32_t now;
+
+static uint32_t addScene(std::initializer_list<ScenePart> parts,
+                         std::initializer_list<uint32_t> groups, uint16_t minBpm = 80,
+                         uint16_t maxBpm = 160) {
+  const size_t index = show->sceneCount++;
+  const auto id = static_cast<uint32_t>(index + 1);
+  show->sceneInfo[index] = {id, 1};
+  Scene& scene = show->scenes[index];
+  for (const ScenePart part : parts) scene.control(part);
+  for (const uint32_t group : groups) {
+    scene.targets[scene.targetCount].isGroup = true;
+    scene.targets[scene.targetCount++].id = group;
+  }
+  scene.automation = {true, minBpm, maxBpm};
+  return id;
+}
+
+static void start(uint32_t scene) { startScene(layers, *show, show->findScene(scene)); }
+
+static uint32_t layer(size_t fixture, ScenePart part) { return layers.get(fixture, part); }
+static uint32_t color(size_t fixture = 0) { return layer(fixture, ScenePart::Color); }
+
+static bool step() {
+  now += kFrameMs;
+  return jockey.update(now, silence, tempo, *show, held, layers);
+}
+
+// Returns the time until the first change, or 0.
+static uint32_t run(uint32_t durationMs) {
+  uint32_t changedAt = 0;
+  for (uint32_t time = kFrameMs; time <= durationMs; time += kFrameMs) {
+    if (step() && changedAt == 0) changedAt = time;
+  }
+  return changedAt;
+}
+
+static void setTempo(float bpm, bool isCertain = true) {
+  tempo.bpm = bpm;
+  tempo.isCertain = isCertain;
+}
+
+static void nextLook() {
+  jockey.requestNextLook();
+  step();
+}
+
+// Fixture 0 is a spot in group 1, fixture 1 a head in group 2.
+void setUp() {
+  show = std::make_unique<Show>();
+  FixtureProfile spot;
+  spot.footprint = 1;
+  spot.mappingCount = 1;
+  spot.mappings[0] = {Capability::Red, 0};
+  FixtureProfile head;
+  head.footprint = 2;
+  head.mappingCount = 2;
+  head.mappings[0] = {Capability::Red, 0};
+  head.mappings[1] = {Capability::Pan, 1};
+  show->patch.add(spot, *DmxAddress::fromNumber(1));
+  show->patch.add(head, *DmxAddress::fromNumber(2));
+  for (size_t i = 0; i < 2; ++i) {
+    show->fixtures[i].id = static_cast<uint32_t>(i + 11);
+    show->groups[i].add(i);
+    show->groupInfo[i].id = static_cast<uint32_t>(i + 1);
+  }
+  show->groupCount = 2;
+  show->config.automation.variationMs = 0;
+  layers = LayerTable();
+  jockey = LightJockey();
+  held = {};
+  silence = false;
+  setTempo(120.0F);
+  now = 0xFFFFFFFFU - 60 * kSecond;  // the clock overflows in most tests
+  jockey.setAutomatic(true);
+  step();
+}
+void tearDown() {}
+
+// --- Timing ---
+
+static void test_manual_mode_changes_nothing() {
+  jockey.setAutomatic(false);
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  TEST_ASSERT_EQUAL_UINT32(0, run(400 * kSecond));
+  silence = true;
+  run(5 * kSecond);
+  silence = false;
+  setTempo(90.0F);
+  TEST_ASSERT_EQUAL_UINT32(0, run(700 * kSecond));
+  TEST_ASSERT_EQUAL_UINT32(1, color());
+  // The user can still ask for another look.
+  nextLook();
+  TEST_ASSERT_EQUAL_UINT32(2, color());
+  // Turned on, the current look counts as new.
+  jockey.setAutomatic(true);
+  TEST_ASSERT_EQUAL_UINT32(0, run(89 * kSecond));
+}
+
+static void test_look_changes_after_the_maximum_time() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  // Without a turn of the music, it waits a little longer.
+  TEST_ASSERT_EQUAL_UINT32(330 * kSecond, run(331 * kSecond));
+  TEST_ASSERT_EQUAL_UINT32(2, color());
+  // The beat returns after a break.
+  run(290 * kSecond);
+  TEST_ASSERT_EQUAL_UINT32(2, color());
+  tempo.isCertain = false;
+  TEST_ASSERT_EQUAL_UINT32(0, run(15 * kSecond));
+  tempo.isCertain = true;
+  TEST_ASSERT_TRUE(step());
+  TEST_ASSERT_EQUAL_UINT32(1, color());
+}
+
+static void test_short_doubts_about_the_beat_are_no_turn() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  run(290 * kSecond);
+  for (int i = 0; i < 20; ++i) {
+    tempo.isCertain = i % 2 != 0;
+    if (i == 0) step();  // losing the beat is a turn, but too early for a change
+    TEST_ASSERT_EQUAL_UINT32(0, run(kSecond));
+  }
+}
+
+static void test_look_changes_with_music_after_silence() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2}, 130, 160);
+  run(100 * kSecond);
+  silence = true;
+  setTempo(0.0F, false);
+  TEST_ASSERT_EQUAL_UINT32(0, run(600 * kSecond));  // never in silence
+  silence = false;
+  // Waits for the tempo, so that the scene fits.
+  TEST_ASSERT_EQUAL_UINT32(0, run(5 * kSecond));
+  setTempo(140.0F);
+  TEST_ASSERT_TRUE(step());
+  TEST_ASSERT_EQUAL_UINT32(2, color());
+  // The new tempo is not reported as another song.
+  TEST_ASSERT_EQUAL_UINT32(0, run(200 * kSecond));
+}
+
+static void test_music_without_a_tempo_also_changes_the_look() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2}, 130, 160);
+  run(100 * kSecond);
+  silence = true;
+  setTempo(0.0F, false);
+  run(3 * kSecond);
+  silence = false;
+  TEST_ASSERT_EQUAL_UINT32(10 * kSecond, run(20 * kSecond));
+  TEST_ASSERT_EQUAL_UINT32(2, color());
+}
+
+static void test_look_changes_with_a_new_tempo() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  run(100 * kSecond);
+  setTempo(100.0F);  // too short
+  run(5 * kSecond);
+  setTempo(120.0F);
+  TEST_ASSERT_EQUAL_UINT32(0, run(20 * kSecond));
+  setTempo(60.0F);  // the same music, counted differently
+  TEST_ASSERT_EQUAL_UINT32(0, run(20 * kSecond));
+  setTempo(100.0F);
+  const uint32_t changedAt = run(20 * kSecond);
+  TEST_ASSERT_GREATER_OR_EQUAL_UINT32(8 * kSecond, changedAt);
+  TEST_ASSERT_LESS_THAN_UINT32(9 * kSecond, changedAt);
+  TEST_ASSERT_EQUAL_UINT32(2, color());
+}
+
+static void test_slow_tempo_changes_belong_to_the_song() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  run(20 * kSecond);
+  for (int i = 0; i < 270; ++i) {
+    setTempo(tempo.bpm + 0.1F);
+    TEST_ASSERT_EQUAL_UINT32(0, run(kSecond));
+  }
+}
+
+static void test_early_new_song_waits_for_the_minimum_time() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  run(30 * kSecond);
+  setTempo(90.0F);
+  TEST_ASSERT_EQUAL_UINT32(60 * kSecond, run(100 * kSecond));
+}
+
+static void test_scenes_of_the_user_stay_for_a_while() {
+  show->config.automation.variationMs = 20000;
+  const uint32_t blue = addScene({ScenePart::Color}, {1, 2});
+  addScene({ScenePart::Color}, {1, 2});
+  addScene({ScenePart::Movement}, {2});
+  addScene({ScenePart::Movement}, {2});
+  run(85 * kSecond);
+  setTempo(90.0F);  // a new song that is still waiting
+  start(blue);
+  jockey.keepLook();
+  TEST_ASSERT_EQUAL_UINT32(0, run(89 * kSecond));
+  TEST_ASSERT_EQUAL_UINT32(blue, color());
+}
+
+static void test_times_can_be_changed() {
+  show->config.automation = {10000, 20000, 0};
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  TEST_ASSERT_EQUAL_UINT32(50 * kSecond, run(51 * kSecond));
+}
+
+// --- Variations ---
+
+static void test_movement_and_brightness_vary_in_turn() {
+  show->config.automation.variationMs = 60000;
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  for (int i = 0; i < 2; ++i) addScene({ScenePart::Brightness}, {1, 2});  // 3 and 4
+  for (int i = 0; i < 2; ++i) addScene({ScenePart::Movement}, {2});       // 5 and 6
+  // Scenes for several parts would change the color.
+  addScene({ScenePart::Color, ScenePart::Movement}, {2});
+  start(3);
+  start(5);
+  TEST_ASSERT_EQUAL_UINT32(60 * kSecond, run(61 * kSecond));
+  TEST_ASSERT_EQUAL_UINT32(6, layer(1, ScenePart::Movement));
+  TEST_ASSERT_EQUAL_UINT32(3, layer(1, ScenePart::Brightness));
+  TEST_ASSERT_EQUAL_UINT32(59 * kSecond, run(60 * kSecond));
+  TEST_ASSERT_EQUAL_UINT32(6, layer(1, ScenePart::Movement));
+  TEST_ASSERT_EQUAL_UINT32(4, layer(1, ScenePart::Brightness));
+  // Without the movement, the brightness is always next.
+  held[static_cast<size_t>(ScenePart::Movement)] = true;
+  run(60 * kSecond);
+  TEST_ASSERT_EQUAL_UINT32(3, layer(1, ScenePart::Brightness));
+  TEST_ASSERT_EQUAL_UINT32(6, layer(1, ScenePart::Movement));
+  TEST_ASSERT_EQUAL_UINT32(1, color());
+  silence = true;
+  TEST_ASSERT_EQUAL_UINT32(0, run(100 * kSecond));
+}
+
+// --- Choice ---
+
+static void test_every_scene_gets_its_turn() {
+  for (int i = 0; i < 4; ++i) addScene({ScenePart::Color}, {1, 2});
+  show->scenes[2].automation.enabled = false;
+  start(2);
+  std::string order;
+  for (int i = 0; i < 6; ++i) {
+    nextLook();
+    order += std::to_string(color());
+  }
+  TEST_ASSERT_EQUAL_STRING("142142", order.c_str());
+}
+
+static void test_tempo_decides_which_scenes_fit() {
+  addScene({ScenePart::Color}, {1, 2}, 80, 100);
+  addScene({ScenePart::Color}, {1, 2}, 100, 120);
+  addScene({ScenePart::Color}, {1, 2}, 130, 140);
+  const auto next = [](float bpm) {
+    setTempo(bpm);
+    nextLook();
+    return color();
+  };
+  TEST_ASSERT_EQUAL_UINT32(1, next(80.0F));
+  TEST_ASSERT_EQUAL_UINT32(1, next(99.9F));  // nothing else fits
+  TEST_ASSERT_EQUAL_UINT32(2, next(100.0F));
+  TEST_ASSERT_EQUAL_UINT32(1, next(100.0F));
+  TEST_ASSERT_EQUAL_UINT32(2, next(124.0F));  // the closest one
+  TEST_ASSERT_EQUAL_UINT32(3, next(126.0F));
+  TEST_ASSERT_EQUAL_UINT32(3, next(160.0F));
+  // Without a tempo, all fit.
+  TEST_ASSERT_EQUAL_UINT32(1, next(0.0F));
+}
+
+static void test_a_look_covers_all_fixtures_and_parts() {
+  addScene({ScenePart::Color}, {1});
+  addScene({ScenePart::Color}, {2});
+  addScene({ScenePart::Brightness}, {1, 2});
+  addScene({ScenePart::Movement}, {2});
+  addScene({ScenePart::Color, ScenePart::Movement}, {2});
+  nextLook();
+  TEST_ASSERT_TRUE((LayerTable::Row{1, 3, 0}) == layers.fixtures[0]);
+  TEST_ASSERT_TRUE((LayerTable::Row{2, 3, 4}) == layers.fixtures[1]);
+  nextLook();
+  TEST_ASSERT_TRUE((LayerTable::Row{1, 3, 0}) == layers.fixtures[0]);
+  TEST_ASSERT_TRUE((LayerTable::Row{5, 3, 5}) == layers.fixtures[1]);
+}
+
+static void test_held_parts_and_dark_fixtures_stay() {
+  start(addScene({ScenePart::Color}, {1, 2}));
+  addScene({ScenePart::Color}, {1, 2});
+  addScene({ScenePart::Color, ScenePart::Movement}, {2});
+  addScene({ScenePart::Movement}, {2});
+  addScene({ScenePart::Brightness}, {1, 2});
+  held[static_cast<size_t>(ScenePart::Color)] = true;
+  clearPart(layers, *show, ScenePart::Brightness, 0);
+  for (int i = 0; i < 3; ++i) {
+    nextLook();
+    TEST_ASSERT_TRUE((LayerTable::Row{1, LayerTable::kOff, 0}) == layers.fixtures[0]);
+    TEST_ASSERT_TRUE((LayerTable::Row{1, 5, 4}) == layers.fixtures[1]);
+  }
+  held.fill(true);
+  layers = LayerTable();
+  nextLook();
+  TEST_ASSERT_TRUE(layers.fixtures == LayerTable().fixtures);
+}
+
+static void test_nothing_to_choose_from() {
+  nextLook();
+  TEST_ASSERT_EQUAL_UINT32(0, run(700 * kSecond));
+  const uint32_t only = addScene({ScenePart::Color}, {1, 2});
+  start(only);
+  TEST_ASSERT_EQUAL_UINT32(0, run(700 * kSecond));
+  show->sceneCount = 0;
+  cleanLayers(layers, *show);
+  nextLook();
+  TEST_ASSERT_EQUAL_UINT32(0, color());
+}
+
+static void test_largest_show_and_reused_places() {
+  while (show->sceneCount < kMaxScenes) addScene({ScenePart::Color}, {1, 2});
+  // All scenes are replaced by new ones, more than can be remembered.
+  for (int round = 0; round < 3; ++round) {
+    for (size_t i = 0; i < kMaxScenes; ++i) {
+      nextLook();
+      TEST_ASSERT_EQUAL_UINT32(show->sceneInfo[i].id, color());
+    }
+    for (SceneInfo& info : show->sceneInfo) info.id += 1000;
+    cleanLayers(layers, *show);
+  }
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_manual_mode_changes_nothing);
+  RUN_TEST(test_look_changes_after_the_maximum_time);
+  RUN_TEST(test_short_doubts_about_the_beat_are_no_turn);
+  RUN_TEST(test_look_changes_with_music_after_silence);
+  RUN_TEST(test_music_without_a_tempo_also_changes_the_look);
+  RUN_TEST(test_look_changes_with_a_new_tempo);
+  RUN_TEST(test_slow_tempo_changes_belong_to_the_song);
+  RUN_TEST(test_early_new_song_waits_for_the_minimum_time);
+  RUN_TEST(test_scenes_of_the_user_stay_for_a_while);
+  RUN_TEST(test_times_can_be_changed);
+  RUN_TEST(test_movement_and_brightness_vary_in_turn);
+  RUN_TEST(test_every_scene_gets_its_turn);
+  RUN_TEST(test_tempo_decides_which_scenes_fit);
+  RUN_TEST(test_a_look_covers_all_fixtures_and_parts);
+  RUN_TEST(test_held_parts_and_dark_fixtures_stay);
+  RUN_TEST(test_nothing_to_choose_from);
+  RUN_TEST(test_largest_show_and_reused_places);
+  return UNITY_END();
+}

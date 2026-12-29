@@ -63,6 +63,7 @@ Scene& addScene(Show& show, const char* name, ScenePart part,
   scene = Scene();
   scene.name.set(name);
   scene.control(part);
+  scene.automation.enabled = true;
   for (const uint32_t group : groups) {
     SceneTarget& target = scene.targets[scene.targetCount++];
     target.isGroup = true;
@@ -143,6 +144,17 @@ void fillSampleShow(Show& show) {
               6000);
   addMovement(addScene(show, "Sway", ScenePart::Movement, {heads}), MovementShape::Line, 12000, 0)
       .beatsPerCycle = 0;
+
+  // Calm scenes for slow music, lively ones for fast music.
+  const auto setTempo = [&](size_t scene, uint16_t low, uint16_t high) {
+    show.scenes[scene].automation.minBpm = low;
+    show.scenes[scene].automation.maxBpm = high;
+  };
+  setTempo(2, 80, 110);   // Warm white
+  setTempo(4, 80, 125);   // Breathe
+  setTempo(5, 110, 160);  // Chase
+  setTempo(7, 110, 160);  // Eight
+  setTempo(8, 80, 125);   // Sway
 }
 
 }  // namespace uniglow

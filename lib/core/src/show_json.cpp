@@ -280,15 +280,18 @@ bool readTarget(const JsonValue& value, const Scene& scene, SceneTarget& target)
          readOffset(value["dimmerOffset"], target.dimmerOffset);
 }
 
-bool readParts(const JsonValue& value, Scene& scene) {
-  if (!value.is(JsonType::Array)) return false;
-  scene.parts.fill(false);
-  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
-    ScenePart part = ScenePart::Color;
-    if (!readScenePart(v, part) || scene.controls(part)) return false;
-    scene.control(part);
+bool readAutomation(const JsonValue& value, SceneAutomation& automation) {
+  uint32_t low = 0;
+  uint32_t high = 0;
+  if (!hasOnlyMembers(value, {"enabled", "minBpm", "maxBpm"}) ||
+      !value["enabled"].get(automation.enabled) ||
+      !readWhole(value["minBpm"], 0, SceneAutomation::kMaxBpm, low) ||
+      !readWhole(value["maxBpm"], 0, SceneAutomation::kMaxBpm, high)) {
+    return false;
   }
-  return true;
+  automation.minBpm = static_cast<uint16_t>(low);
+  automation.maxBpm = static_cast<uint16_t>(high);
+  return automation.isValid();
 }
 
 bool readTargets(const JsonValue& value, const Show& show, bool skipUnknown, Scene& scene,
@@ -579,13 +582,32 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
 
 // --- Scenes ---
 
-void writeParts(JsonWriter& json, const Scene& scene) {
-  json.key("parts").beginArray();
-  for (size_t i = 0; i < kScenePartCount; ++i) {
-    const auto part = static_cast<ScenePart>(i);
-    if (scene.controls(part)) json.value(scenePartName(part));
+void writeParts(JsonWriter& json, const PartSet& parts) {
+  json.beginArray();
+  for (size_t i = 0; i < parts.size(); ++i) {
+    if (parts[i]) json.value(scenePartName(static_cast<ScenePart>(i)));
   }
   json.endArray();
+}
+
+bool readParts(const JsonValue& value, PartSet& parts) {
+  if (!value.is(JsonType::Array)) return false;
+  parts = {};
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    ScenePart part = ScenePart::Color;
+    if (!readScenePart(v, part) || parts[static_cast<size_t>(part)]) return false;
+    parts[static_cast<size_t>(part)] = true;
+  }
+  return true;
+}
+
+void writeAutomation(JsonWriter& json, const SceneAutomation& automation) {
+  json.key("automation")
+      .beginObject()
+      .member("enabled", automation.enabled)
+      .member("minBpm", uint32_t{automation.minBpm})
+      .member("maxBpm", uint32_t{automation.maxBpm})
+      .endObject();
 }
 
 void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
@@ -593,8 +615,9 @@ void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
       .member("id", info.id)
       .member("revision", info.revision)
       .member("name", scene.name.view());
-  writeParts(json, scene);
+  writeParts(json.key("parts"), scene.parts);
   json.member("fadeMs", scene.fadeMs).member("fadeBeats", uint32_t{scene.fadeBeats});
+  writeAutomation(json, scene.automation);
 
   json.key("gradients").beginArray();
   for (size_t i = 0; i < scene.gradientCount; ++i) {
@@ -672,14 +695,19 @@ void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
 
 bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene& scene,
                JsonProblem& problem) {
-  if (!hasOnlyMembers(value, {"id", "revision", "name", "parts", "fadeMs", "fadeBeats", "gradients",
-                              "movements", "dimmers", "targets"})) {
+  if (!hasOnlyMembers(value, {"id", "revision", "name", "parts", "fadeMs", "fadeBeats", "automation",
+                              "gradients", "movements", "dimmers", "targets"})) {
     return fail(problem, {}, "unknown_field");
   }
   scene.targetCount = scene.gradientCount = scene.movementCount = scene.dimmerCount = 0;
   if (!readName(value["name"], scene.name)) return fail(problem, "name");
   if (!readWhole(value["fadeMs"], 0, kMaxFadeMs, scene.fadeMs)) return fail(problem, "fadeMs");
   if (!readBeats(value["fadeBeats"], kMaxBeats, scene.fadeBeats)) return fail(problem, "fadeBeats");
+  // Scenes from version 6 do not have it.
+  scene.automation = {};
+  if (value["automation"].exists() && !readAutomation(value["automation"], scene.automation)) {
+    return fail(problem, "automation");
+  }
 
   const JsonValue gradients = value["gradients"];
   if (!gradients.is(JsonType::Array)) return fail(problem, "gradients");
@@ -709,7 +737,7 @@ bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene
     ++scene.dimmerCount;
   }
 
-  if (!readParts(value["parts"], scene)) return fail(problem, "parts");
+  if (!readParts(value["parts"], scene.parts)) return fail(problem, "parts");
   return readTargets(value["targets"], show, skipUnknown, scene, problem) &&
          (scene.isValid() || fail(problem, "targets"));
 }
@@ -805,13 +833,19 @@ void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revisi
       .member("maxFactor", config.tempoSpeed.maxFactor)
       .member("minConfidence", config.tempoSpeed.minConfidence)
       .member("smoothingMs", config.tempoSpeed.smoothingMs)
+      .endObject()
+      .key("automation")
+      .beginObject()
+      .member("minLookMs", config.automation.minLookMs)
+      .member("maxLookMs", config.automation.maxLookMs)
+      .member("variationMs", config.automation.variationMs)
       .endObject();
   json.endObject();
 }
 
 bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& problem) {
   const JsonValue tempo = value["tempoSpeed"];
-  if (!hasOnlyMembers(value, {"revision", "maxFlashHz", "tempoSpeed"})) {
+  if (!hasOnlyMembers(value, {"revision", "maxFlashHz", "tempoSpeed", "automation"})) {
     return fail(problem, {}, "unknown_field");
   }
   if (!hasOnlyMembers(tempo, {"enabled", "referenceBpm", "minFactor", "maxFactor", "minConfidence",
@@ -837,6 +871,27 @@ bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& pro
   }
   if (!readWhole(tempo["smoothingMs"], 200, 10000, speed.smoothingMs)) {
     return fail(problem, "smoothingMs");
+  }
+
+  // Settings from version 6 do not have it.
+  const JsonValue automation = value["automation"];
+  AutomationConfig& times = config.automation;
+  times = {};
+  if (!automation.exists()) return true;
+  constexpr uint32_t kShortest = AutomationConfig::kShortestMs;
+  constexpr uint32_t kLongest = AutomationConfig::kLongestMs;
+  if (!hasOnlyMembers(automation, {"minLookMs", "maxLookMs", "variationMs"})) {
+    return fail(problem, "automation");
+  }
+  if (!readWhole(automation["minLookMs"], kShortest, kLongest, times.minLookMs)) {
+    return fail(problem, "minLookMs");
+  }
+  if (!readWhole(automation["maxLookMs"], times.minLookMs, kLongest, times.maxLookMs)) {
+    return fail(problem, "maxLookMs");
+  }
+  if (!readWhole(automation["variationMs"], 0, kLongest, times.variationMs) ||
+      (times.variationMs > 0 && times.variationMs < kShortest)) {
+    return fail(problem, "variationMs");
   }
   return true;
 }

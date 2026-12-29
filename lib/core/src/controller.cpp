@@ -61,7 +61,8 @@ void Controller::useSampleShow() {
   live_.layers = LayerTable();
   startFirstScenes(live_.layers, show_);
   live_.master = live_.speed = 1.0F;
-  live_.blackout = false;
+  live_.blackout = live_.automatic = false;
+  live_.held = {};
   useAudioSource({});
   live_.revisions.settings = 1;
   ++live_.revisions.any;
@@ -81,7 +82,10 @@ const Universe& Controller::renderFrame(uint32_t nowMs) {
   }
   engine_.update(nowMs, features_);
   ++frame_;
-  if (available) publish();
+  if (available) {
+    runAutomation(nowMs);
+    publish();
+  }
   return engine_.universe();
 }
 
@@ -101,6 +105,18 @@ void Controller::takeChanges() {
   music_.setLevel(live_.level);
   music_.setSilence(live_.silence);
   isSimulated_ = live_.audioSource.id.isEmpty();
+}
+
+// Without the lock, the automation waits for the next frame.
+void Controller::runAutomation(uint32_t nowMs) {
+  if (scenePicked_) jockey_.keepLook();
+  if (nextLook_) jockey_.requestNextLook();
+  scenePicked_ = nextLook_ = false;
+  jockey_.setAutomatic(live_.automatic);
+  if (jockey_.update(nowMs, features_.silence, engine_.tempo(), show_, live_.held, live_.layers)) {
+    layersChanged_ = true;
+    ++live_.revisions.any;
+  }
 }
 
 void Controller::publish() {
@@ -136,10 +152,14 @@ bool Controller::change(const LiveChange& change) {
   if (!isAllowed(change.level, 0.0F, 1.0F)) return false;
 
   const std::lock_guard<std::mutex> lock(mutex_);
-  if (change.master || change.speed || change.blackout) ++operations_;
+  if (change.master || change.speed || change.blackout || change.automatic || change.held) {
+    ++operations_;
+  }
   live_.master = change.master.value_or(live_.master);
   live_.speed = change.speed.value_or(live_.speed);
   live_.blackout = change.blackout.value_or(live_.blackout);
+  live_.automatic = change.automatic.value_or(live_.automatic);
+  live_.held = change.held.value_or(live_.held);
   live_.bpm = change.bpm.value_or(live_.bpm);
   live_.level = change.level.value_or(live_.level);
   live_.silence = change.silence.value_or(live_.silence);
@@ -159,23 +179,32 @@ EditResult Controller::startScene(uint32_t id, uint32_t groupId) {
   if (scene == Show::kNotFound || (groupId != 0 && group == Show::kNotFound)) {
     return EditResult::NotFound;
   }
+  ++operations_;
+  // The automation changes the layers as well.
+  const std::lock_guard<std::mutex> lock(mutex_);
   LayerTable layers = live_.layers;
   uniglow::startScene(layers, show_, scene, group);
-  ++operations_;
-  const std::lock_guard<std::mutex> lock(mutex_);
   useLayers(layers);
+  scenePicked_ = true;
   return EditResult::Ok;
 }
 
 EditResult Controller::clearPart(ScenePart part, uint32_t groupId) {
   const size_t group = groupId == 0 ? kAllGroups : show_.findGroup(groupId);
   if (groupId != 0 && group == Show::kNotFound) return EditResult::NotFound;
-  LayerTable layers = live_.layers;
-  uniglow::clearPart(layers, show_, part, group);
   ++operations_;
   const std::lock_guard<std::mutex> lock(mutex_);
+  LayerTable layers = live_.layers;
+  uniglow::clearPart(layers, show_, part, group);
   useLayers(layers);
+  scenePicked_ = true;
   return EditResult::Ok;
+}
+
+void Controller::requestNextLook() {
+  ++operations_;
+  const std::lock_guard<std::mutex> lock(mutex_);
+  nextLook_ = true;
 }
 
 EditResult Controller::selectAudioSource(std::string_view id) {
@@ -548,8 +577,10 @@ bool Controller::storeLiveState(const LiveState& live) {
       .member("master", live.master)
       .member("speed", live.speed)
       .member("blackout", live.blackout)
-      .member("nextId", nextId_)
-      .key("audioSource");
+      .member("automatic", live.automatic)
+      .key("held");
+  writeParts(json, live.held);
+  json.member("nextId", nextId_).key("audioSource");
   writeAudioSource(json, live.audioSource);
   json.endObject();
   return store({StorageKind::Live}, json);
@@ -845,6 +876,13 @@ bool Controller::loadLiveState(JsonDocument& document) {
     saved.master = static_cast<float>(master);
     saved.speed = static_cast<float>(speed);
     saved.blackout = blackout;
+    // Version 6 did not have an automation.
+    bool automatic = false;
+    PartSet held{};
+    if (value["automatic"].exists() && !value["automatic"].get(automatic)) return false;
+    if (value["held"].exists() && !readParts(value["held"], held)) return false;
+    saved.automatic = automatic;
+    saved.held = held;
     AudioSource source;
     const JsonValue audio = value["audioSource"];
     if (audio.exists() && !readAudioSource(audio, source)) return false;

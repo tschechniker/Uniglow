@@ -38,7 +38,8 @@ Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln �
 - Der Plattformcode liefert nur Samples in festen Blöcken (Mono, Abtastrate als Parameter). Die gesamte Analyse liegt im Kern.
 - Die Analyse liefert Merkmale: Pegel, Bass/Mitten/Höhen, Beat, geschätztes Tempo (BPM) mit Verlässlichkeit und Stille.
 - Effekte und Szenen kennen nur diese Merkmale, nie rohe Samples.
-- Reaktionsregeln sind konfigurierbar und je Effekt abschaltbar. Sie ändern nur die Geschwindigkeit. Szenen wechselt die Musik vorerst nicht.
+- Reaktionsregeln sind konfigurierbar und je Effekt abschaltbar. Sie ändern nur die Geschwindigkeit.
+- Im Automatikmodus darf die Musik Szenen wechseln, aber nie durch einzelne Beats. Im manuellen Modus wechselt nur der Nutzer.
 - Die Empfindlichkeit passt sich automatisch an den Pegel an. Rauschen bei Stille darf keine Reaktion auslösen.
 - Geschwindigkeiten ändern sich geglättet und innerhalb fester Grenzen. Szenen werden überblendet, damit das Licht nicht hektisch wird.
 - Bei unsicherem Tempo behält Uniglow das letzte verlässliche Tempo. Bei Stille, ohne Signal oder solange noch kein Tempo erkannt wurde, läuft es mit der eingestellten Grundgeschwindigkeit.

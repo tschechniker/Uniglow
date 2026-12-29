@@ -10,3 +10,15 @@ export function el(name, properties = {}, ...children) {
   element.append(...children);
   return element;
 }
+
+// A drawing of lines in a field of 24 by 24, see the icons in index.html.
+export function icon(path) {
+  const create = (name) => document.createElementNS('http://www.w3.org/2000/svg', name);
+  const svg = create('svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const line = create('path');
+  line.setAttribute('d', path);
+  svg.append(line);
+  return svg;
+}

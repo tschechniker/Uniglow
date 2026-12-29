@@ -58,7 +58,7 @@ export async function createAudioView(app) {
 
   // --- Rules ---
 
-  const { tempoSpeed } = settings;
+  const { tempoSpeed, automation } = settings;
   const numbers = [];
   const number = (text, target, key, options, factor = 1) => {
     const input = numberInput({
@@ -77,13 +77,25 @@ export async function createAudioView(app) {
     update();
   });
   const isDirty = () => JSON.stringify(settings) !== saved;
+  const wrongOrder = el('p', { className: 'notice', role: 'status' });
   const update = () => {
+    checkTimes();
     save.enable(isDirty() && numbers.every((input) => input.validity.valid));
   };
   const toggle = (text, target) => checkbox(t(text), target.enabled, (checked) => {
     target.enabled = checked;
     update();
   });
+
+  const minutes = (text, key, min) => number(text, automation, key, { min, max: 60, step: 0.25 }, 60000);
+  const minLook = minutes('auto.minLook', 'minLookMs', 0.25);
+  const maxLook = minutes('auto.maxLook', 'maxLookMs', 0.25);
+  // The order of the two times matters, whichever of them was changed.
+  function checkTimes() {
+    const isWrong = automation.minLookMs > automation.maxLookMs;
+    maxLook.querySelector('input').setCustomValidity(isWrong ? t('auto.wrongOrder') : '');
+    wrongOrder.textContent = isWrong ? t('auto.wrongOrder') : '';
+  }
 
   const element = el('div', { className: 'stack' },
     el('h2', {}, t('nav.audio')),
@@ -106,6 +118,12 @@ export async function createAudioView(app) {
           number('audio.minFactor', tempoSpeed, 'minFactor', { min: 0.1, max: 1, step: 0.05 }),
           number('audio.maxFactor', tempoSpeed, 'maxFactor', { min: 1, max: 4, step: 0.05 }),
           number('audio.minConfidence', tempoSpeed, 'minConfidence', { min: 0, max: 100 }, 0.01))),
+      el('fieldset', { className: 'card' },
+        el('legend', {}, t('auto.title')),
+        el('small', {}, t('auto.timesHint')),
+        el('div', { className: 'columns' }, minLook, maxLook,
+          minutes('auto.variation', 'variationMs', 0)),
+        wrongOrder),
       el('fieldset', { className: 'card' },
         el('legend', {}, t('audio.safety')),
         number('audio.maxFlash', settings, 'maxFlashHz', { min: 0.5, max: 3, step: 0.1 }),

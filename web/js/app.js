@@ -13,11 +13,12 @@ import { createSceneEditor, createSceneList } from './views/scenes.js';
 
 const MESSAGE_MS = 5000;
 const page = Object.fromEntries(
-  ['view', 'connection', 'lost', 'unsaved', 'fault', 'language', 'theme', 'blackout', 'navigation', 'message']
+  ['view', 'connection', 'lost', 'unsaved', 'fault', 'language', 'theme', 'blackout', 'navigation', 'message',
+    'tools', 'controls', 'sliders']
     .map((id) => [id, document.getElementById(id)]));
 
-// Each view returns its element and, if needed, showState(), showFrame(),
-// isDirty() and destroy().
+// Each view returns its element and, if needed, tools for the header, controls
+// for the footer, showState(), showFrame(), isDirty() and destroy().
 const views = {
   live: createLiveView,
   scenes: (context, id) => (id ? createSceneEditor(context, id) : createSceneList(context)),
@@ -100,6 +101,8 @@ function showConnection() {
   // Nothing may look as if it still worked.
   page.view.inert = !online;
   page.navigation.inert = !online;
+  page.tools.inert = !online;
+  page.controls.inert = !online;
   page.blackout.disabled = !online;
 }
 
@@ -195,6 +198,9 @@ async function openView(isRefresh = false) {
   const isNewPlace = route !== location.hash;
   route = location.hash;
   page.view.replaceChildren(view.element);
+  page.tools.replaceChildren(...(view.tools ?? []));
+  page.controls.replaceChildren(...(view.controls ?? []));
+  page.sliders.hidden = !view.controls;
   if (app.state) view.showState?.(app.state);
   for (const link of page.navigation.querySelectorAll('a')) {
     if (link.hash === `#/${name === 'groups' ? 'fixtures' : name}`) link.setAttribute('aria-current', 'page');
@@ -234,6 +240,7 @@ function showTexts() {
   page.language.ariaLabel = page.language.title = t('language.switch');
   page.theme.ariaLabel = page.theme.title = t('theme.switch');
   page.blackout.textContent = t(app.state?.blackout ? 'blackout.on' : 'blackout.off');
+  page.sliders.ariaLabel = page.sliders.title = t('live.sliders');
   page.navigation.ariaLabel = t('nav.label');
   showStorage();
   showFault();
@@ -269,6 +276,11 @@ events.addEventListener('frame', ({ detail }) => view?.showFrame?.(detail));
 
 page.blackout.addEventListener('click', () => {
   if (app.state) app.change({ blackout: !app.state.blackout });
+});
+// Only on narrow screens, wide ones always show the controls.
+page.sliders.addEventListener('click', () => {
+  const isOpen = page.controls.classList.toggle('open');
+  page.sliders.ariaExpanded = String(isOpen);
 });
 page.language.addEventListener('click', async () => {
   if (!await mayDiscard()) return;

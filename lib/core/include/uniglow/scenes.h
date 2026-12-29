@@ -22,6 +22,7 @@ enum class ScenePart : uint8_t {
   Movement,    // pan and tilt
 };
 constexpr size_t kScenePartCount = 3;
+using PartSet = std::array<bool, kScenePartCount>;
 
 ScenePart partOf(Capability capability);
 
@@ -46,10 +47,24 @@ struct SceneTarget {
   uint32_t dimmerOffset = 0;
 };
 
+// When the automation may choose a scene.
+struct SceneAutomation {
+  static constexpr uint16_t kMinBpm = 40;
+  static constexpr uint16_t kMaxBpm = 240;
+
+  bool enabled = false;
+  uint16_t minBpm = 80;
+  uint16_t maxBpm = 160;
+
+  bool isValid() const { return minBpm >= kMinBpm && minBpm <= maxBpm && maxBpm <= kMaxBpm; }
+  // How far a tempo is away from the range, 0 inside. Without a tempo, all fit.
+  float distance(float bpm) const;
+};
+
 // Fixtures that use the same effect share its phase and stay in sync.
 struct Scene {
   Name name;
-  std::array<bool, kScenePartCount> parts{};  // what the scene controls
+  PartSet parts{};  // what the scene controls
   // The order of the fixtures in chases and spreads. A fixture that has its own
   // target ignores those of its groups. Otherwise the first group counts.
   std::array<SceneTarget, kMaxSceneTargets> targets{};
@@ -62,6 +77,7 @@ struct Scene {
   uint8_t dimmerCount = 0;
   uint32_t fadeMs = 2000;  // how long it takes to fade to this scene
   uint8_t fadeBeats = 0;   // not 0: fade for this many beats instead
+  SceneAutomation automation{};
 
   bool controls(ScenePart part) const { return parts[static_cast<size_t>(part)]; }
   Scene& control(ScenePart part, bool enabled = true) {

@@ -52,7 +52,7 @@ static void test_changes_the_state() {
       send(HttpMethod::Patch, "/api/state", R"({"master":0.4,"speed":4,"blackout":true})");
   TEST_ASSERT_EQUAL_UINT16(200, response.status);
   const std::string body(response.body);
-  TEST_ASSERT_TRUE(body.find(R"("master":0.4,"speed":4,"blackout":true)") !=
+  TEST_ASSERT_TRUE(body.find(R"("master":0.4,"speed":4,"blackout":true,"automatic":false,"held":[])") !=
                    std::string::npos);
   TEST_ASSERT_TRUE(controller->live().blackout);
 }
@@ -109,6 +109,27 @@ static void test_starts_and_ends_scenes() {
                            layersOf(postLayers(R"({"scene":7,"group":1})")).c_str());
 }
 
+static void test_automation() {
+  const std::string body(
+      send(HttpMethod::Patch, "/api/state", R"({"automatic":true,"held":["movement","color"]})").body);
+  TEST_ASSERT_TRUE(body.find(R"("automatic":true,"held":["color","movement"])") !=
+                   std::string::npos);
+  for (const char* bad : {R"({"automatic":"on"})", R"({"held":true})", R"({"held":["sound"]})",
+                          R"({"held":["color","color"]})", R"({"held":[null]})"}) {
+    expectError(400, "invalid_value", send(HttpMethod::Patch, "/api/state", bad));
+  }
+  send(HttpMethod::Patch, "/api/state", R"({"held":[]})");
+  TEST_ASSERT_TRUE(controller->live().held == PartSet{});
+
+  expectError(400, "unknown_field", send(HttpMethod::Post, "/api/layers/next", R"({"group":1})"));
+  expectError(400, "invalid_json", send(HttpMethod::Post, "/api/layers/next"));
+  controller->renderFrame(0);
+  TEST_ASSERT_EQUAL_UINT32(1, controller->live().layers.get(0, ScenePart::Color));
+  TEST_ASSERT_EQUAL_UINT16(200, send(HttpMethod::Post, "/api/layers/next", "{}").status);
+  controller->renderFrame(25);
+  TEST_ASSERT_EQUAL_UINT32(2, controller->live().layers.get(0, ScenePart::Color));
+}
+
 static void test_rejects_invalid_layers() {
   const uint32_t revision = controller->live().revisions.any;
   for (const char* bad :
@@ -133,7 +154,8 @@ static void test_lists_scenes_and_fixtures() {
   TEST_ASSERT_EQUAL_size_t(
       0, send(HttpMethod::Get, "/api/scenes")
              .body.find(R"([{"id":1,"name":"Sunset","parts":["color"],"fadeMs":2000,)"
-                        R"("fadeBeats":4,"groups":[1,2],"fixtures":[]},)"));
+                        R"("fadeBeats":4,"automation":{"enabled":true,"minBpm":80,"maxBpm":160},)"
+                        R"("groups":[1,2],"fixtures":[]},)"));
   const std::string fixtures(send(HttpMethod::Get, "/api/fixtures").body);
   TEST_ASSERT_TRUE(
       fixtures.find(R"({"id":2,"name":"Spot 2","address":5,"footprint":4,)"
@@ -155,7 +177,7 @@ static void test_unknown_paths_and_methods() {
   expectError(404, "not_found", send(HttpMethod::Delete, "/api/scenes/99"));
   expectError(404, "not_found", send(HttpMethod::Post, "/api/scenes/99/duplicate", "{}"));
   for (const char* path : {"/api/scenes", "/api/fixtures", "/api/groups", "/api/settings",
-                           "/api/layers",
+                           "/api/layers", "/api/layers/next",
                            "/api/simulation", "/api/effects"}) {
     expectError(405, "method_not_allowed", send(HttpMethod::Delete, path));
   }
@@ -491,6 +513,7 @@ int main() {
   RUN_TEST(test_rejects_invalid_states);
   RUN_TEST(test_starts_and_ends_scenes);
   RUN_TEST(test_rejects_invalid_layers);
+  RUN_TEST(test_automation);
   RUN_TEST(test_lists_scenes_and_fixtures);
   RUN_TEST(test_fixed_channels);
   RUN_TEST(test_sections);
