@@ -382,6 +382,18 @@ class EventsTest(ServerTest):
         self.assertEqual(512, len(channels))
         self.assertEqual(bytes(512 - 30), channels[30:])
 
+    def test_fixed_channels_ignore_blackout(self):
+        fixture = self.api("POST", "/api/fixtures", {
+            "name": "Bar", "address": 511, "footprint": 2, "shutterOpen": 255, "shutterClosed": 0,
+            "channels": [{"type": "dimmer", "channel": 1},
+                         {"type": "fixed", "channel": 2, "value": 171}]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/fixtures/{fixture['id']}")
+        self.addCleanup(self.api, "PATCH", "/api/state", {"blackout": False})
+        self.api("PATCH", "/api/state", {"blackout": True})
+        events = self.events("/api/events/dmx")
+        # The first channel is the dimmer of the first spot.
+        events.wait_for("dmx", lambda data: data.startswith("00") and data.endswith("00ab"))
+
     def test_simulated_music(self):
         events = self.events()
         self.api("PATCH", "/api/simulation", {"bpm": 200, "silence": False})

@@ -266,6 +266,76 @@ static void test_rejects_invalid_fixtures() {
   }
 }
 
+static void test_fixed_channels_survive_a_restart() {
+  FixtureDraft draft = dimmerAt(511);
+  draft.profile.footprint = 2;
+  draft.profile.fixedCount = 1;
+  draft.profile.fixedChannels[0] = {1, 200};
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
+  const std::string good = storage.fixture(id);
+  const char* const fixed = R"({"type":"fixed","channel":2,"value":200})";
+  TEST_ASSERT_TRUE(good.find(fixed) != std::string::npos);
+  restart();
+  const Show& show = controller->show();
+  const FixtureProfile& profile = show.patch.profile(show.findFixture(id));
+  TEST_ASSERT_EQUAL_UINT8(1, profile.mappingCount);
+  TEST_ASSERT_EQUAL_UINT8(1, profile.fixedCount);
+  TEST_ASSERT_EQUAL_UINT16(1, profile.fixedChannels[0].offset);
+  TEST_ASSERT_EQUAL_UINT8(200, profile.fixedChannels[0].value);
+  TEST_ASSERT_EQUAL_UINT8(200, controller->renderFrame(0).get(511));
+
+  TEST_ASSERT_TRUE(readsFixture(replaced(good, "\"value\":200", "\"value\":0")));
+  TEST_ASSERT_TRUE(readsFixture(replaced(good, "\"value\":200", "\"value\":255")));
+  for (const char* broken : {
+           R"({"type":"fixed","channel":2})",
+           R"({"type":"fixed","channel":2,"value":256})",
+           R"({"type":"fixed","channel":2,"value":-1})",
+           R"({"type":"fixed","channel":2,"value":1.5})",
+           R"({"type":"fixed","channel":2,"value":"1"})",
+           R"({"type":"fixed","channel":2,"value":null})",
+           R"({"type":"fixed","channel":2,"value":1,"fine":1})",
+           R"({"type":"fixed","channel":0,"value":1})",
+           R"({"type":"fixed","channel":1,"value":1})",  // used by the dimmer
+           R"({"type":"fixed","channel":3,"value":1})",
+           R"({"type":"fixed.fine","channel":2,"value":1})",
+           R"({"type":"red","channel":2,"value":1})",
+       }) {
+    TEST_ASSERT_FALSE_MESSAGE(readsFixture(replaced(good, fixed, broken)), broken);
+  }
+  for (size_t length = 0; length < good.size(); ++length) {
+    TEST_ASSERT_FALSE(readsFixture(good.substr(0, length)));
+  }
+}
+
+// All functions and fixed channels, with numbers that need many characters.
+static void test_largest_fixture_fits() {
+  for (const uint32_t id : {1U, 2U, 3U, 4U}) controller->deleteFixture(id);
+  FixtureDraft draft;
+  draft.name.set(std::string(Name::kMaxBytes, '"'));
+  FixtureProfile& profile = draft.profile;
+  profile.footprint = 512;
+  for (uint16_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    ChannelMapping& mapping = profile.mappings[profile.mappingCount++];
+    mapping = {capability, static_cast<uint16_t>(200 + i)};
+    if (!isDiscrete(capability)) mapping.fineOffset = static_cast<int16_t>(300 + i);
+  }
+  for (uint16_t i = 0; i < kMaxFixedChannels; ++i) {
+    profile.fixedChannels[profile.fixedCount++] = {static_cast<uint16_t>(400 + i), 255};
+  }
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
+  // See test/storage/nvs_storage.cpp.
+  TEST_ASSERT_LESS_THAN_size_t(4000, storage.fixture(id).size());
+  std::string tooMany = storage.fixture(id);
+  restart();
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_EQUAL_UINT8(kMaxFixedChannels, controller->show().patch.profile(0).fixedCount);
+  tooMany.insert(tooMany.rfind(']'), R"(,{"type":"fixed","channel":500,"value":1})");
+  TEST_ASSERT_FALSE(readsFixture(tooMany));
+}
+
 // Scene 1 of the sample show with everything in it, for tests that break it.
 static const char* const kScene =
     R"({"id":1,"revision":1,"name":"All","parts":["color","brightness","movement"],)"
@@ -1060,6 +1130,8 @@ int main() {
   RUN_TEST(test_largest_scene_fits_and_survives_a_round_trip);
   RUN_TEST(test_every_16_bit_value_survives);
   RUN_TEST(test_rejects_invalid_fixtures);
+  RUN_TEST(test_fixed_channels_survive_a_restart);
+  RUN_TEST(test_largest_fixture_fits);
   RUN_TEST(test_rejects_invalid_scenes);
   RUN_TEST(test_truncated_scenes_are_rejected);
   RUN_TEST(test_rejects_invalid_settings);

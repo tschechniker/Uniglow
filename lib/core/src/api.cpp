@@ -44,7 +44,7 @@ bool readId(std::string_view path, std::string_view prefix, uint32_t& id, std::s
   return digits > 0 && id > 0;
 }
 
-// Writes what a channel does, for example "pan" or "pan.fine", or null.
+// Writes what a channel does, for example "pan", "pan.fine" or "fixed", or null.
 void writeChannelFunction(JsonWriter& json, const FixtureProfile& profile, size_t channel) {
   for (size_t i = 0; i < profile.mappingCount; ++i) {
     const ChannelMapping& mapping = profile.mappings[i];
@@ -59,6 +59,12 @@ void writeChannelFunction(JsonWriter& json, const FixtureProfile& profile, size_
       const size_t length = name.copy(text.data(), text.size() - kFine.size());
       kFine.copy(text.data() + length, kFine.size());
       json.value(std::string_view(text.data(), length + kFine.size()));
+      return;
+    }
+  }
+  for (size_t i = 0; i < profile.fixedCount; ++i) {
+    if (profile.fixedChannels[i].offset == channel) {
+      json.value("fixed");
       return;
     }
   }
