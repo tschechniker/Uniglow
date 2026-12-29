@@ -14,6 +14,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 |---|---|
 | One DMX universe with 512 channels | works |
 | Fixtures: dimmer, RGB, white/amber/UV, 8/16-bit pan/tilt, color wheel, gobo, shutter | works |
+| Channels with a fixed value, for example to choose the mode of a fixture | works |
 | Groups of fixtures, in an order of your choice | works |
 | Effects: color gradient; brightness as sine, triangle, ramp, pulse or chase; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
 | Scenes that control color, brightness, movement or several of them, for one or more groups. Several scenes run at the same time, see [Combine scenes](#combine-scenes). | works |
@@ -39,6 +40,14 @@ A scene says which properties it controls and for which groups or single fixture
 - **Music only changes the speed.** For each effect, choose whether it runs on the beats, follows the tempo or ignores the music.
 
 Uniglow can store 64 scenes, 64 fixtures and 16 groups.
+
+## Channels with a fixed value
+
+Many lights choose their mode with a DMX channel, and only obey the other channels in the right one. Look up the value in the manual, open the fixture, choose **Fixed value** for this channel and enter it. A fixture can have up to 64 of these channels.
+
+Uniglow always sends the value, even without a scene and during a blackout. Scenes cannot change it.
+
+> **Strobe programs:** a fixed value can start a program in the light. The flash limit of Uniglow does not cover it, see [Safety](#safety).
 
 ## Install a release
 
@@ -235,7 +244,7 @@ audio input -> analysis -> features -> reaction rules
 
 ### Safety
 
-Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Fixture strobe channels are not supported until the same limit covers them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
+Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Fixture strobe channels are not supported until the same limit covers them. Channels with a [fixed value](#channels-with-a-fixed-value) are not checked: they can start a strobe program in the light. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
 
 ## Development
 
