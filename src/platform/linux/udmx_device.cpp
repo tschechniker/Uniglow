@@ -100,21 +100,22 @@ void Adapter::close() {
   file_ = -1;
 }
 
-Problem Adapter::send(const Universe& universe) {
+Problem Adapter::send(const Universe& universe, size_t channelCount) {
   if (!isOpen()) return Problem::Gone;
   std::array<uint8_t, kUniverseSize> data;  // the kernel takes no constant data
-  std::copy_n(universe.data(), data.size(), data.begin());
+  const size_t size = std::min(channelCount, data.size());
+  std::copy_n(universe.data(), size, data.begin());
   usbdevfs_ctrltransfer transfer{};
   transfer.bRequestType = USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_INTERFACE;
   transfer.bRequest = kSetChannelRange;
-  transfer.wValue = static_cast<uint16_t>(data.size());
+  transfer.wValue = static_cast<uint16_t>(size);
   transfer.wIndex = 0;  // the first channel
-  transfer.wLength = static_cast<uint16_t>(data.size());
+  transfer.wLength = static_cast<uint16_t>(size);
   transfer.timeout = kTimeoutMs;
   transfer.data = data.data();
   const int sent = kernel_.control(file_, USBDEVFS_CONTROL, &transfer);
   if (sent < 0) return problemOf(errno);
-  return static_cast<size_t>(sent) == data.size() ? Problem::None : Problem::Failed;
+  return static_cast<size_t>(sent) == size ? Problem::None : Problem::Failed;
 }
 
 }  // namespace uniglow::udmx

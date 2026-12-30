@@ -116,6 +116,25 @@ static int pan(const TestEngine& engine) {
   return engine.universe().get(508) << 8 | engine.universe().get(509);
 }
 
+// Outputs that only send the used channels rely on it.
+static void test_used_channels_only_depend_on_the_patch() {
+  Fixture f;
+  f.show->patch.remove(0);
+  f.show->fixtures[0].id = 0;
+  f.addFixture(kMovingHead, 21);  // 21..27
+  TestEngine engine(f);
+  engine.update(0);
+  TEST_ASSERT_EQUAL(27, engine.universe().usedSize());
+  engine.setBlackout(true);
+  engine.update(25);
+  TEST_ASSERT_EQUAL(27, engine.universe().usedSize());
+  f.show->patch.remove(0);
+  f.show->fixtures[0].id = 0;
+  engine.showChanged();
+  engine.update(50);
+  TEST_ASSERT_EQUAL(0, engine.universe().usedSize());
+}
+
 static void test_engine_is_dark_without_a_scene() {
   Fixture f;
   TestEngine engine(f);
@@ -1150,6 +1169,7 @@ static void test_all_scenes_can_run_at_the_same_time() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_engine_is_dark_without_a_scene);
+  RUN_TEST(test_used_channels_only_depend_on_the_patch);
   RUN_TEST(test_engine_ignores_unknown_scenes);
   RUN_TEST(test_engine_fades_to_the_selected_scene);
   RUN_TEST(test_effects_can_ignore_the_tempo);

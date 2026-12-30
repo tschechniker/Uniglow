@@ -16,6 +16,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "platform/linux/udmx_device.h"
 #include "platform/linux/udmx_output.h"
@@ -46,6 +47,7 @@ class FakeKernel : public Kernel {
   int missingBytes = 0;
   int openFiles = 0;
   int transfers = 0;
+  std::vector<size_t> lengths;  // of all transfers
   std::chrono::milliseconds delay{0};
 
   int open(const std::string& file, int flags) override {
@@ -73,13 +75,14 @@ class FakeKernel : public Kernel {
     CHECK(request == USBDEVFS_CONTROL);
     const auto& transfer = *static_cast<const usbdevfs_ctrltransfer*>(argument);
     CHECK(transfer.bRequestType == 0x41 && transfer.bRequest == 2);
-    // Real adapters crash after many shorter transfers.
-    CHECK(transfer.wIndex == 0 && transfer.wValue == 512 && transfer.wLength == 512);
+    CHECK(transfer.wIndex == 0 && transfer.wValue == transfer.wLength);
+    CHECK(transfer.wLength >= 32 && transfer.wLength <= 512 && transfer.wLength % 32 == 0);
     CHECK(transfer.timeout > 0);  // 0 waits forever
     if (sendError != 0) return fail(sendError);
     std::copy_n(static_cast<const uint8_t*>(transfer.data), transfer.wLength,
                 channels.begin());
     ++transfers;
+    lengths.push_back(transfer.wLength);
     return transfer.wLength - missingBytes;
   }
 
@@ -270,6 +273,71 @@ static void testRepeatsTheLatestFrame() {
   CHECK(shows(kernel, universe));
 }
 
+static void testSendsOnlyUsedChannels() {
+  Usb usb;
+  usb.connect("2-2", "2", "4");
+  FakeKernel kernel;
+  kernel.channels.fill(99);  // left over from another program
+  const auto sendsOnly = [&](size_t length) {
+    return waitFor([&] {
+      return locked(kernel, [&] {
+        const std::vector<size_t>& all = kernel.lengths;
+        return all.size() >= 3 && std::all_of(all.end() - 3, all.end(),
+                                              [&](size_t sent) { return sent == length; });
+      });
+    });
+  };
+  const auto fullTransfers = [&] {
+    return locked(kernel, [&] {
+      return std::count(kernel.lengths.begin(), kernel.lengths.end(), size_t{512});
+    });
+  };
+  UdmxOutput output(kernel, usb.paths, false, fast());
+  CHECK(sendsOnly(32) && shows(kernel, Universe()));
+  CHECK(locked(kernel, [&] { return kernel.lengths[0]; }) == 512);
+  CHECK(fullTransfers() == 1);
+
+  // The values do not matter, only which channels are used.
+  Universe universe;
+  universe.set(31, 0);
+  output.send(universe);
+  universe.set(31, 7);
+  output.send(universe);
+  CHECK(shows(kernel, universe) && sendsOnly(32) && fullTransfers() == 1);
+
+  universe.set(32, 8);
+  output.send(universe);
+  CHECK(shows(kernel, universe) && sendsOnly(64) && fullTransfers() == 2);
+
+  // The channels of a removed fixture go dark.
+  universe.clear();
+  universe.set(0, 9);
+  output.send(universe);
+  CHECK(shows(kernel, universe) && sendsOnly(32) && fullTransfers() == 3);
+
+  universe.set(511, 10);
+  output.send(universe);
+  CHECK(shows(kernel, universe) && sendsOnly(512));
+}
+
+// An adapter that was unplugged has forgotten everything.
+static void testSendsAllChannelsAfterConnecting() {
+  Usb usb;
+  usb.connect("2-2", "2", "4");
+  FakeKernel kernel;
+  UdmxOutput output(kernel, usb.paths, false, fast());
+  CHECK(waitFor([&] { return locked(kernel, [&] { return kernel.transfers >= 3; }); }));
+  locked(kernel, [&] { return kernel.sendError = ENODEV; });
+  CHECK(reaches(output, DmxState::Failed));
+  const size_t before = locked(kernel, [&] {
+    kernel.channels.fill(99);
+    kernel.sendError = 0;
+    return kernel.lengths.size();
+  });
+  CHECK(shows(kernel, Universe()));
+  CHECK(locked(kernel, [&] { return kernel.lengths[before]; }) == 512);
+}
+
 static void testGoesDarkAtTheEnd() {
   Usb usb;
   usb.connect("2-2", "2", "4");
@@ -367,6 +435,8 @@ int main() {
   testSendsAllChannels();
   testProblems();
   testRepeatsTheLatestFrame();
+  testSendsOnlyUsedChannels();
+  testSendsAllChannelsAfterConnecting();
   testGoesDarkAtTheEnd();
   testConnectsAgain();
   testSurvivesErrors();

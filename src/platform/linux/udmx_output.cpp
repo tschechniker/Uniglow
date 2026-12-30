@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "platform/linux/udmx_output.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace uniglow {
@@ -10,6 +11,15 @@ using udmx::Problem;
 namespace {
 
 constexpr int kMaxErrors = 3;  // in a row, then connect again
+constexpr size_t kChannelBlock = 32;
+
+// In whole blocks, so that there are only a few different lengths.
+size_t channelsFor(const Universe& universe) {
+  const size_t blocks = (universe.usedSize() + kChannelBlock - 1) / kChannelBlock;
+  return std::max<size_t>(blocks, 1) * kChannelBlock;
+}
+
+static_assert(kUniverseSize % kChannelBlock == 0);
 
 const char* textOf(Problem problem) {
   switch (problem) {
@@ -72,6 +82,7 @@ bool UdmxOutput::connect() {
   const Problem problem = path.empty() ? Problem::Gone : adapter_.open(path);
   if (problem == Problem::None) {
     errors_ = 0;
+    sentChannels_ = 0;
     return true;
   }
   // An adapter that is not there is only a fault if it is expected.
@@ -86,9 +97,13 @@ void UdmxOutput::transmit() {
     const std::lock_guard<std::mutex> lock(mutex_);
     next = latest_;
   }
-  const Problem problem = adapter_.send(next);
+  // Fixtures may have left channels behind that would keep their last values.
+  const size_t channels = channelsFor(next);
+  const Problem problem =
+      adapter_.send(next, channels == sentChannels_ ? channels : kUniverseSize);
   if (problem == Problem::None) {
     errors_ = 0;
+    sentChannels_ = channels;
     state_ = DmxState::Active;
     report(Problem::None);
     const auto used = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -96,6 +111,7 @@ void UdmxOutput::transmit() {
     sleep(timing_.period - used);
     return;
   }
+  sentChannels_ = 0;  // nobody knows how many have arrived
   if (problem != Problem::Failed || ++errors_ >= kMaxErrors) {
     disconnect(problem);
     sleep(timing_.search);

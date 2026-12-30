@@ -17,8 +17,10 @@
 
 namespace uniglow {
 
-// Sends to a uDMX adapter in its own thread, because the adapter is slow: a frame
-// takes about 40 ms. It always sends the latest one, and repeats it if nothing
+// Sends to a uDMX adapter in its own thread, because the adapter is slow: all
+// channels take at least 40 ms, and several times as long if the transfer has to be
+// repeated. So it only sends the channels that fixtures use, and all of them when
+// that changes. It always sends the latest frame, and repeats it if nothing
 // changes. Finds the adapter again after it was unplugged.
 class UdmxOutput : public DmxOutput {
  public:
@@ -63,6 +65,7 @@ class UdmxOutput : public DmxOutput {
   // Only used by the thread.
   udmx::Adapter adapter_;
   int errors_ = 0;  // in a row
+  size_t sentChannels_ = 0;  // of the last frame, 0 if the adapter needs all channels
   std::optional<udmx::Problem> reported_;
 
   std::thread thread_;

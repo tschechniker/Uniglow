@@ -209,7 +209,7 @@ Then plug the adapter in again. The rule allows all users of the computer to use
 | `simulated` | never sends to real lights |
 
 - **Unplugged:** Uniglow reports a fault and continues when the adapter is back.
-- **Speed:** the adapter needs about 40 ms for a frame, so the lights receive up to 25 frames per second. The ESP32 sends 40.
+- **Speed:** the adapter needs at least 40 ms for all 512 channels, and sometimes several times as long. Uniglow only sends the channels up to the last light, in blocks of 32. So give your lights low addresses without big gaps, then the light fades smoothly.
 - **At the end,** Uniglow sets all channels to 0. If it crashes or is killed, the adapter keeps repeating the last values: unplug it to stop them.
 - **One program at a time:** Uniglow reports a fault while another program uses the adapter.
 - **Short break:** according to its source code, the firmware sends a break of 88 µs. The standard asks for at least 92 µs, so a few lights may not react.
