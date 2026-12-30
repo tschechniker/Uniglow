@@ -2,17 +2,22 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
+#include <functional>
 #include <thread>
 
-#include "uniglow/controller.h"
+#include "platform/linux/paced_dmx_output.h"
 #include "uniglow/dmx.h"
 
 namespace uniglow {
 
-// Computes and sends 40 frames per second until it is destroyed.
+// Computes and sends frames until it is destroyed: when the output asks for one,
+// otherwise 40 per second.
 class RenderThread {
  public:
-  RenderThread(Controller& controller, DmxOutput& output);
+  using Render = std::function<const Universe&(uint32_t nowMs)>;
+
+  RenderThread(PacedDmxOutput& output, Render render);
   ~RenderThread();
   RenderThread(const RenderThread&) = delete;
   RenderThread& operator=(const RenderThread&) = delete;
@@ -20,8 +25,8 @@ class RenderThread {
  private:
   void run();
 
-  Controller& controller_;
-  DmxOutput& output_;
+  PacedDmxOutput& output_;
+  const Render render_;
   std::atomic<bool> stop_{false};
   std::thread thread_;
 };

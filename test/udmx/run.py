@@ -16,7 +16,8 @@ CXX = os.environ.get("CXX", "g++")
 FLAGS = ["-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-pthread",
          "-fno-sanitize-recover=all"]
 SOURCES = [ROOT / "test/udmx/adapter.cpp",
-           *(ROOT / f"src/platform/linux/{name}.cpp" for name in ("kernel", "udmx_device", "udmx_output")),
+           *(ROOT / f"src/platform/linux/{name}.cpp" for name in ("kernel", "render_thread", "udmx_device",
+                                                           "udmx_output")),
            ROOT / "lib/core/src/dmx.cpp"]
 
 

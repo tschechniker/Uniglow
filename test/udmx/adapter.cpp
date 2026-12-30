@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -18,6 +19,8 @@
 #include <thread>
 #include <vector>
 
+#include "platform/linux/render_thread.h"
+#include "platform/linux/steady_clock.h"
 #include "platform/linux/udmx_device.h"
 #include "platform/linux/udmx_output.h"
 #include "uniglow/dmx.h"
@@ -48,6 +51,7 @@ class FakeKernel : public Kernel {
   int openFiles = 0;
   int transfers = 0;
   std::vector<size_t> lengths;  // of all transfers
+  std::function<void(const uint8_t*)> onTransfer;  // at the start of each one
   std::chrono::milliseconds delay{0};
 
   int open(const std::string& file, int flags) override {
@@ -64,6 +68,10 @@ class FakeKernel : public Kernel {
     {
       const std::lock_guard<std::mutex> lock(mutex);
       wait = delay;
+      if (request == USBDEVFS_CONTROL && onTransfer) {
+        onTransfer(static_cast<const uint8_t*>(
+            static_cast<const usbdevfs_ctrltransfer*>(argument)->data));
+      }
     }
     std::this_thread::sleep_for(wait);
     const std::lock_guard<std::mutex> lock(mutex);
@@ -223,7 +231,7 @@ using Milliseconds = std::chrono::milliseconds;
 
 static UdmxOutput::Timing fast() {
   UdmxOutput::Timing timing;
-  timing.period = Milliseconds(1);
+  timing.period = timing.answer = Milliseconds(1);
   timing.retry = timing.search = Milliseconds(2);
   return timing;
 }
@@ -428,6 +436,74 @@ static void testNeverWaitsForTheAdapter() {
   CHECK(locked(kernel, [&] { return kernel.transfers; }) - before < 20);
 }
 
+// Each frame carries the time for which it was computed. Fades are only even if all
+// frames have the same age when they are sent.
+static void testComputesFramesRightBeforeSending() {
+  for (const Milliseconds delay : {Milliseconds(6), Milliseconds(40)}) {
+    Usb usb;
+    usb.connect("2-2", "2", "4");
+    FakeKernel kernel;
+    kernel.delay = delay;
+    const SteadyClock clock;
+    std::vector<int> ages;
+    kernel.onTransfer = [&](const uint8_t* data) {
+      ages.push_back(static_cast<uint16_t>(clock.nowMs() - (data[0] | data[1] << 8)));
+    };
+    std::chrono::steady_clock::duration time{};
+    {
+      UdmxOutput output(kernel, usb.paths, false);
+      Universe universe;
+      const RenderThread render(output, [&](uint32_t nowMs) -> const Universe& {
+        universe.clear();
+        universe.set(0, static_cast<uint8_t>(nowMs));
+        universe.set(1, static_cast<uint8_t>(nowMs >> 8));
+        return universe;
+      });
+      const auto count = [&] { return locked(kernel, [&] { return ages.size(); }); };
+      CHECK(waitFor([&] { return count() >= 5; }));
+      const auto start = std::chrono::steady_clock::now();
+      locked(kernel, [&] { ages.clear(); });
+      CHECK(waitFor([&] { return count() >= 40; }));
+      time = std::chrono::steady_clock::now() - start;
+      locked(kernel, [&] { kernel.onTransfer = nullptr; });
+    }
+    // Some may be late on a busy computer.
+    const auto fresh = std::count_if(ages.begin(), ages.end(), [](int age) { return age <= 4; });
+    std::printf("delay %d ms: %d of %d frames are fresh, %d ms per frame\n",
+                static_cast<int>(delay.count()), static_cast<int>(fresh),
+                static_cast<int>(ages.size()),
+                static_cast<int>(std::chrono::duration_cast<Milliseconds>(time / 40).count()));
+    CHECK(fresh * 10 >= static_cast<int>(ages.size()) * 8);
+    CHECK(time >= std::max(delay, Milliseconds(25)) * 38);  // not more than 40 per second
+  }
+}
+
+// The preview and the automation continue while the adapter is slow or missing.
+static void testComputesFramesWithoutRequests() {
+  for (const bool isConnected : {false, true}) {
+    Usb usb;
+    if (isConnected) usb.connect("2-2", "2", "4");
+    FakeKernel kernel;
+    UdmxOutput output(kernel, usb.paths, false);
+    std::atomic<int> frames{0};
+    const Universe universe;
+    const RenderThread render(output, [&](uint32_t) -> const Universe& {
+      ++frames;
+      return universe;
+    });
+    if (isConnected) {
+      CHECK(reaches(output, DmxState::Active));
+      locked(kernel, [&] { kernel.delay = Milliseconds(3000); });
+      std::this_thread::sleep_for(Milliseconds(100));
+    }
+    const int before = frames;
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(waitFor([&] { return frames >= before + 10; }));
+    CHECK(std::chrono::steady_clock::now() - start < Milliseconds(2000));
+    locked(kernel, [&] { kernel.delay = Milliseconds(0); });
+  }
+}
+
 int main() {
   testFindsTheAdapter();
   testFindsClones();
@@ -441,4 +517,6 @@ int main() {
   testConnectsAgain();
   testSurvivesErrors();
   testNeverWaitsForTheAdapter();
+  testComputesFramesRightBeforeSending();
+  testComputesFramesWithoutRequests();
 }
