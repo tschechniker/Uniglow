@@ -6,7 +6,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 
-> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. The ESP32 cannot listen to real music yet. Linux can send through a uDMX USB adapter, also not tried with a real light yet.
+> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. The ESP32 cannot listen to real music yet. Linux can send through a uDMX USB adapter, tried with real lights and one adapter for about ten minutes.
 
 ## Status
 
@@ -27,7 +27,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
 | Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
-| DMX output through a uDMX USB adapter | works on Linux: checked briefly with one adapter without a light, see [Connect lights to Linux](#connect-lights-to-linux) |
+| DMX output through a uDMX USB adapter | works on Linux: checked with real lights and one adapter for about ten minutes, see [Connect lights to Linux](#connect-lights-to-linux) |
 | Linux | works |
 | Raspberry Pi and Docker | planned |
 | Art-Net, sACN and other USB adapters | planned |
