@@ -46,6 +46,11 @@ export function createDmxView(app) {
     title.textContent = t('dmx.channel', { number: selected + 1 });
     const fixture = owners[selected];
     owner.textContent = fixture ? describe(fixture, selected + 1 - fixture.address) : t('dmx.free');
+    const switches = app.switches.filter(({ channels }) => channels.some(
+      ({ fixture: id, channel }) => id === fixture?.id && fixture.address + channel - 1 === selected + 1));
+    if (switches.length > 0) {
+      owner.append(` · ${t('dmx.switches', { names: switches.map(({ name }) => name).join(', ') })}`);
+    }
     showValue();
   }
 

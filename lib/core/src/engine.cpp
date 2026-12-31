@@ -93,6 +93,7 @@ uint32_t Engine::fadeMs(const Scene& scene) const {
 void Engine::sync(const Show& show, const LayerTable& layers, bool showChanged) {
   if (showChanged) {
     takePatch(show);
+    takeSwitches(show);
     refreshPlayers(show);
   }
   // First all layers let go of their scenes, so that there is a free player for
@@ -139,6 +140,26 @@ void Engine::takePatch(const Show& show) {
     layers_[i] = {};
     isWhite_[i] = false;
     raw_[i] = FixtureState();
+  }
+}
+
+// A fixture may have lost channels since they were chosen. These are left out,
+// because they may belong to another one now.
+void Engine::takeSwitches(const Show& show) {
+  switches_ = {};
+  for (size_t i = 0; i < show.switchCount; ++i) {
+    const ShowSwitch& from = show.switches[i];
+    SwitchOutput& to = switches_[i];
+    to.id = from.id;
+    for (size_t k = 0; k < from.channelCount; ++k) {
+      const SwitchChannel& channel = from.channels[k];
+      const size_t fixture = show.findFixture(channel.fixtureId);
+      if (fixture == Show::kNotFound || channel.offset >= patch_.profile(fixture).footprint) {
+        continue;
+      }
+      const size_t index = patch_.address(fixture).index() + channel.offset;
+      to.channels[to.channelCount++] = {static_cast<uint16_t>(index), channel.value};
+    }
   }
 }
 
@@ -368,6 +389,18 @@ void Engine::update(uint32_t nowMs, const AudioFeatures& features) {
     }
   }
   for (size_t i = 0; i < patch_.size(); ++i) patch_.write(i, output_, universe_);
+  if (!blackout_) renderSwitches();
+}
+
+void Engine::renderSwitches() {
+  for (const uint32_t id : switchesOn_.ids()) {
+    for (const SwitchOutput& output : switches_) {
+      if (id == 0 || output.id != id) continue;
+      for (size_t i = 0; i < output.channelCount; ++i) {
+        universe_.set(output.channels[i].index, output.channels[i].value);
+      }
+    }
+  }
 }
 
 }  // namespace uniglow

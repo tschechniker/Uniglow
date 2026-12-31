@@ -401,6 +401,26 @@ class EventsTest(ServerTest):
         # The first channel is the dimmer of the first spot.
         events.wait_for("dmx", lambda data: data.startswith("00") and data.endswith("00ab"))
 
+    def test_held_switch_goes_off_when_the_browser_is_gone(self):
+        fixture = self.api("POST", "/api/fixtures", {
+            "name": "Fog machine", "address": 512, "footprint": 1, "shutterOpen": 255,
+            "shutterClosed": 0, "channels": []}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/fixtures/{fixture['id']}")
+        switch = self.api("POST", "/api/switches", {
+            "name": "Fog", "mode": "momentary",
+            "channels": [{"fixture": fixture["id"], "channel": 1, "value": 200}]}, 201)["id"]
+        self.addCleanup(self.api, "DELETE", f"/api/switches/{switch}")
+        path = f"/api/switches/{switch}/state"
+        self.api("PUT", path, {"state": "on"})
+        for _ in range(5):  # longer than without "hold"
+            time.sleep(0.5)
+            self.assertEqual([switch], self.api("PUT", path, {"state": "hold"})["switchesOn"])
+        end = time.monotonic() + TIMEOUT
+        while self.api("GET", "/api/state")["switchesOn"]:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.05)
+        self.assertEqual([], self.api("PUT", path, {"state": "hold"})["switchesOn"])
+
     def test_sections_are_controlled_separately(self):
         fixture = self.api("POST", "/api/fixtures", {
             "name": "Bar", "address": 510, "footprint": 3, "shutterOpen": 255, "shutterClosed": 0,
@@ -655,7 +675,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (11, "newer")):
+        for version, name in ((3, "older"), (12, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 

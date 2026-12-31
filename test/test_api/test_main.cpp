@@ -525,6 +525,56 @@ static void test_audio_sources() {
                    std::string::npos);
 }
 
+static void test_switch_life_cycle() {
+  TEST_ASSERT_EQUAL_STRING("[]", bodyOf(send(HttpMethod::Get, "/api/switches")).c_str());
+  bodyOf(send(HttpMethod::Post, "/api/fixtures",
+              R"({"name":"Fog","address":512,"footprint":1,"shutterOpen":255,"shutterClosed":0,)"
+              R"("channels":[]})"),
+         201);
+  const std::string content =
+      R"("name":"Fog","mode":"momentary","channels":[{"fixture":19,"channel":1,"value":200}]})";
+  const std::string fog = "{" + content;
+  const std::string saved = R"({"id":20,"revision":1,)" + content;
+  TEST_ASSERT_EQUAL_STRING(saved.c_str(),
+                           bodyOf(send(HttpMethod::Post, "/api/switches", fog), 201).c_str());
+  TEST_ASSERT_EQUAL_STRING(("[" + saved + "]").c_str(),
+                           bodyOf(send(HttpMethod::Get, "/api/switches")).c_str());
+  expectError(400, "invalid_value", send(HttpMethod::Post, "/api/switches", R"({"name":"Fog"})"));
+  expectError(400, "invalid_value", send(HttpMethod::Post, "/api/switches",
+                                         replaced(fog, "\"channel\":1", "\"channel\":2")));
+  expectError(400, "unknown_fixture", send(HttpMethod::Post, "/api/switches",
+                                           replaced(fog, "\"fixture\":19", "\"fixture\":18")));
+  expectError(400, "invalid_value", send(HttpMethod::Put, "/api/switches/20", fog));
+  expectError(404, "not_found", send(HttpMethod::Put, "/api/switches/1", fog));
+  bodyOf(send(HttpMethod::Put, "/api/switches/20", saved));
+  expectError(409, "conflict", send(HttpMethod::Put, "/api/switches/20", saved));
+
+  const auto operate = [](const char* body) {
+    return send(HttpMethod::Put, "/api/switches/20/state", body);
+  };
+  const auto isOn = [](const ApiResponse& response) {
+    return bodyOf(response).find("\"switchesOn\":[20]") != std::string::npos;
+  };
+  TEST_ASSERT_FALSE(isOn(operate(R"({"state":"hold"})")));
+  TEST_ASSERT_TRUE(isOn(operate(R"({"state":"on"})")));
+  TEST_ASSERT_TRUE(isOn(operate(R"({"state":"hold"})")));
+  TEST_ASSERT_EQUAL_UINT8(200, controller->renderFrame(0).get(511));
+  TEST_ASSERT_FALSE(isOn(operate(R"({"state":"off"})")));
+  for (const char* bad : {"{}", R"({"state":true})", R"({"state":"toggle"})",
+                          R"({"state":"far too long"})"}) {
+    expectError(400, "invalid_value", operate(bad));
+  }
+  expectError(400, "unknown_field", operate(R"({"state":"on","other":1})"));
+  expectError(405, "method_not_allowed", send(HttpMethod::Get, "/api/switches/20/state"));
+  expectError(404, "not_found", send(HttpMethod::Put, "/api/switches/1/state", R"({"state":"on"})"));
+  expectError(404, "not_found", send(HttpMethod::Get, "/api/switches/20/other"));
+
+  bodyOf(send(HttpMethod::Delete, "/api/switches/20"));
+  expectError(404, "not_found", send(HttpMethod::Get, "/api/switches/20"));
+  for (size_t i = 0; i < kMaxSwitches; ++i) bodyOf(send(HttpMethod::Post, "/api/switches", fog), 201);
+  expectError(409, "full", send(HttpMethod::Post, "/api/switches", fog));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_reads_the_state);
@@ -551,5 +601,6 @@ int main() {
   RUN_TEST(test_reports_the_dmx_output);
   RUN_TEST(test_effects_list_all_movement_shapes);
   RUN_TEST(test_effects_list_all_brightness_effects);
+  RUN_TEST(test_switch_life_cycle);
   return UNITY_END();
 }

@@ -24,6 +24,7 @@ constexpr size_t kLargestFixture = 12000;
 constexpr uint32_t kLargestFixtures = 1;
 constexpr size_t kOtherFixture = 1698;
 constexpr size_t kLargestGroup = 1000;
+constexpr size_t kLargestSwitch = 2000;
 
 std::mt19937 generator(1);
 
@@ -34,6 +35,7 @@ std::string randomText(size_t size) {
 }
 
 void testPowerFailureWhileWriting() {
+  generator.seed(1);  // the number of failures does not depend on other tests
   flash.clear(kSmall);
   std::map<uint32_t, std::string> documents;
   const auto open = [] {
@@ -229,6 +231,9 @@ void testLargestShowFits() {
   }
   CHECK(storage.write({StorageKind::Settings}, randomText(300)));
   CHECK(storage.write({StorageKind::Live}, randomText(2500)));
+  for (uint32_t id = 1; id <= kMaxSwitches; ++id) {
+    CHECK(storage.write({StorageKind::Switch, id}, randomText(kLargestSwitch)));
+  }
   for (uint32_t id = 1; id <= kMaxFixtures; ++id) {
     const size_t size = id <= kLargestFixtures ? kLargestFixture : kOtherFixture;
     CHECK(storage.write({StorageKind::Fixture, id}, randomText(size)));

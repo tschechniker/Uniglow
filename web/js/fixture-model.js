@@ -4,6 +4,8 @@
 export const UNIVERSE = 512;
 export const MAX_FUNCTIONS = 128;
 export const MAX_SECTIONS = 16;
+export const MAX_SWITCHES = 5;
+export const MAX_SWITCH_CHANNELS = 32;
 export const SHARED = 0; // instead of the number of a section
 export const SHAREABLE = ['dimmer', 'shutter'];
 

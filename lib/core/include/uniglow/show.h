@@ -10,6 +10,7 @@
 #include "uniglow/name.h"
 #include "uniglow/reactions.h"
 #include "uniglow/scenes.h"
+#include "uniglow/switches.h"
 
 namespace uniglow {
 
@@ -46,6 +47,8 @@ struct Show {
   std::array<FixtureGroup, kMaxGroups> groups{};
   std::array<GroupInfo, kMaxGroups> groupInfo{};
   size_t groupCount = 0;
+  std::array<ShowSwitch, kMaxSwitches> switches{};
+  size_t switchCount = 0;
   EngineConfig config{};
 
   // Return the index, or kNotFound.
@@ -53,8 +56,12 @@ struct Show {
   size_t findFixture(uint32_t id) const;
   size_t findScene(uint32_t id) const;
   size_t findGroup(uint32_t id) const;
+  size_t findSwitch(uint32_t id) const;
+  // Only fixtures that scenes and groups can use. Without any capability, there
+  // is nothing to control.
+  size_t findControllable(uint32_t id) const;
 
-  // Removes all fixtures, scenes and groups.
+  // Removes all fixtures, scenes, groups and switches.
   void clear();
 };
 

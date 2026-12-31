@@ -36,7 +36,7 @@ CapabilitySet FixtureProfile::capabilities(size_t section) const {
 
 bool FixtureProfile::isValid() const {
   if (footprint < 1 || footprint > kUniverseSize) return false;
-  if (mappingCount < 1 || mappingCount > mappings.size()) return false;
+  if (mappingCount > mappings.size()) return false;
   if (sectionCount < 1 || sectionCount > kMaxSections) return false;
   if (!motion.isValid()) return false;
 
@@ -71,7 +71,7 @@ bool FixtureProfile::isValid() const {
     }
   }
   for (size_t i = 0; i < sectionCount; ++i) {
-    if (!hasChannel[i]) return false;
+    if (!hasChannel[i] && (sectionCount > 1 || mappingCount > 0)) return false;
   }
   if (fixedCount > fixedChannels.size()) return false;
   for (size_t i = 0; i < fixedCount; ++i) {

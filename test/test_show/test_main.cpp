@@ -2,6 +2,7 @@
 #include <unity.h>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <memory>
 #include <string>
@@ -107,6 +108,37 @@ static FixtureDraft dimmerAt(uint32_t address, const char* name = "Dimmer") {
 static uint32_t addFixture(uint32_t address) {
   uint32_t id = 0;
   TEST_ASSERT_TRUE(controller->saveFixture(id, 0, dimmerAt(address)) == EditResult::Ok);
+  return id;
+}
+
+static EditResult saveSwitch(uint32_t& id, uint32_t revision, const char* name, SwitchMode mode,
+                             std::initializer_list<SwitchChannel> channels) {
+  ShowSwitch draft;
+  draft.name.set(name);
+  draft.mode = mode;
+  for (const SwitchChannel& channel : channels) TEST_ASSERT_TRUE(draft.add(channel));
+  return controller->saveSwitch(id, revision, draft);
+}
+
+static uint32_t addSwitch(const char* name, std::initializer_list<SwitchChannel> channels = {},
+                          SwitchMode mode = SwitchMode::Toggle) {
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(saveSwitch(id, 0, name, mode, channels) == EditResult::Ok);
+  return id;
+}
+
+// A device without functions, for example a fog machine.
+static FixtureDraft plainAt(uint32_t address, uint16_t footprint = 1) {
+  FixtureDraft draft;
+  draft.name.set("Fog machine");
+  draft.address = *DmxAddress::fromNumber(address);
+  draft.profile.footprint = footprint;
+  return draft;
+}
+
+static uint32_t addPlain(uint32_t address, uint16_t footprint = 1) {
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, plainAt(address, footprint)) == EditResult::Ok);
   return id;
 }
 
@@ -1036,13 +1068,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":11}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":12}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":10,\"later\":true}";
+  format = "{\"format\":11,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1095,7 +1127,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":10}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":11}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -1563,6 +1595,324 @@ static void test_quiet_policy_does_not_save_the_automation() {
   TEST_ASSERT_FALSE(before.fixtures == controller->live().layers.fixtures);
 }
 
+// --- Switches ---
+
+static void test_switch_channels_and_order() {
+  ShowSwitch entry;
+  TEST_ASSERT_TRUE(entry.add({1, 0, 5}));
+  TEST_ASSERT_TRUE(entry.add({2, 0, 5}));
+  TEST_ASSERT_FALSE(entry.add({1, 0, 6}));  // twice
+  for (uint16_t i = 1; i < kMaxSwitchChannels - 1; ++i) TEST_ASSERT_TRUE(entry.add({1, i, 5}));
+  TEST_ASSERT_FALSE(entry.add({3, 0, 5}));  // full
+  TEST_ASSERT_TRUE(entry.uses(1));
+  entry.removeFixture(1);
+  TEST_ASSERT_FALSE(entry.uses(1));
+  TEST_ASSERT_EQUAL_UINT8(1, entry.channelCount);
+  TEST_ASSERT_TRUE(entry.uses(2));
+
+  SwitchSet set;
+  set.set(0, true);
+  TEST_ASSERT_FALSE(set.has(0));
+  for (uint32_t id = 1; id <= kMaxSwitches + 1; ++id) set.set(id, true);
+  set.set(1, true);  // stays the first one
+  TEST_ASSERT_FALSE(set.has(kMaxSwitches + 1));
+  set.set(2, false);
+  set.set(2, false);
+  TEST_ASSERT_FALSE(set.has(2));
+  set.set(9, true);
+  TEST_ASSERT_TRUE((set.ids() == std::array<uint32_t, kMaxSwitches>{1, 3, 4, 5, 9}));
+}
+
+static void test_switches_survive_a_restart_but_go_off() {
+  const uint32_t machine = addPlain(511, 2);
+  const uint32_t fog = addSwitch("Fog", {{machine, 1, 200}});
+  const uint32_t strobe = addSwitch("Strobe", {}, SwitchMode::Momentary);
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(0).get(511));
+  TEST_ASSERT_TRUE(controller->operateSwitch(fog, SwitchAction::On) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT8(200, controller->renderFrame(25).get(511));
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(50).get(510));
+  TEST_ASSERT_TRUE(controller->saveLiveState(5000, true));
+
+  restart();
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_EQUAL_size_t(2, controller->show().switchCount);
+  const ShowSwitch& loaded = controller->show().switches[1];
+  TEST_ASSERT_EQUAL_UINT32(strobe, loaded.id);
+  TEST_ASSERT_EQUAL_STRING("Strobe", loaded.name.c_str());
+  TEST_ASSERT_TRUE(loaded.mode == SwitchMode::Momentary);
+  TEST_ASSERT_FALSE(controller->live().switchesOn.has(fog));
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(0).get(511));
+  controller->operateSwitch(fog, SwitchAction::On);
+  TEST_ASSERT_EQUAL_UINT8(200, controller->renderFrame(25).get(511));
+}
+
+// Instead of the usual function: a shutter, a fine channel and a fixed value.
+static void test_switch_replaces_the_function_of_a_channel() {
+  FixtureDraft draft = plainAt(1, 5);
+  draft.profile.mappingCount = 2;
+  draft.profile.mappings[0] = {Capability::Shutter, 0};
+  draft.profile.mappings[1] = {Capability::Pan, 1, 2};
+  draft.profile.fixedCount = 1;
+  draft.profile.fixedChannels[0] = {3, 40};
+  for (const uint32_t id : {1U, 2U}) controller->deleteFixture(id);
+  uint32_t light = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(light, 0, draft) == EditResult::Ok);
+  const uint32_t slow = addSwitch("Slow", {{light, 0, 100}, {light, 2, 9}, {light, 4, 255}});
+  const uint32_t fast = addSwitch("Fast", {{light, 0, 200}, {light, 3, 0}});
+  uint32_t now = 0;
+  const auto check = [&now](std::array<uint8_t, 5> expected) {
+    const Universe& universe = controller->renderFrame(now += 25);
+    for (size_t i = 0; i < 5; ++i) TEST_ASSERT_EQUAL_UINT8(expected[i], universe.get(i));
+  };
+  check({0, 128, 0, 40, 0});  // closed without a scene
+  controller->operateSwitch(fast, SwitchAction::On);
+  check({200, 128, 0, 0, 0});
+  controller->operateSwitch(slow, SwitchAction::On);  // the last one counts
+  check({100, 128, 9, 0, 255});
+  controller->operateSwitch(fast, SwitchAction::Off);
+  controller->operateSwitch(fast, SwitchAction::On);
+  check({200, 128, 9, 0, 255});
+
+  // Changes work at once, also with another address.
+  uint32_t id = fast;
+  TEST_ASSERT_TRUE(saveSwitch(id, 1, "Fast", SwitchMode::Toggle, {{light, 0, 201}}) ==
+                   EditResult::Ok);
+  check({201, 128, 9, 40, 255});
+  draft.address = *DmxAddress::fromNumber(508);
+  TEST_ASSERT_TRUE(controller->saveFixture(light, 1, draft) == EditResult::Ok);
+  const Universe& universe = controller->renderFrame(now += 25);
+  TEST_ASSERT_EQUAL_UINT8(0, universe.get(0));
+  TEST_ASSERT_EQUAL_UINT8(201, universe.get(507));
+  TEST_ASSERT_EQUAL_UINT8(255, universe.get(511));
+}
+
+static void test_switch_edits() {
+  const uint32_t machine = addPlain(512);
+  const uint32_t first = addSwitch("1", {{machine, 0, 1}});
+  for (size_t i = 1; i < kMaxSwitches; ++i) addSwitch("More");
+  constexpr SwitchMode kToggle = SwitchMode::Toggle;
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(saveSwitch(id, 0, "6", kToggle, {}) == EditResult::Full);
+  id = 999;
+  TEST_ASSERT_TRUE(saveSwitch(id, 1, "?", kToggle, {}) == EditResult::NotFound);
+  id = first;
+  TEST_ASSERT_TRUE(saveSwitch(id, 2, "1", kToggle, {}) == EditResult::Conflict);
+  TEST_ASSERT_TRUE(saveSwitch(id, 1, "1", kToggle, {{machine, 1, 1}}) == EditResult::Invalid);
+  TEST_ASSERT_TRUE(saveSwitch(id, 1, "1", kToggle, {{777, 0, 1}}) == EditResult::Invalid);
+
+  controller->operateSwitch(first, SwitchAction::On);
+  TEST_ASSERT_TRUE(saveSwitch(id, 1, "Fog", kToggle, {}) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->live().switchesOn.has(first));
+  TEST_ASSERT_TRUE(saveSwitch(id, 2, "Fog", SwitchMode::Momentary, {}) == EditResult::Ok);
+  TEST_ASSERT_FALSE(controller->live().switchesOn.has(first));
+  TEST_ASSERT_EQUAL_UINT32(3, controller->show().switches[0].revision);
+
+  storage.writesUntilFailure = 0;
+  TEST_ASSERT_TRUE(saveSwitch(id, 3, "Fog", kToggle, {}) == EditResult::StorageFailed);
+  TEST_ASSERT_TRUE(controller->deleteSwitch(id) == EditResult::StorageFailed);
+  TEST_ASSERT_EQUAL_size_t(kMaxSwitches, controller->show().switchCount);
+}
+
+// The storage test in test/storage relies on this size.
+static void test_largest_switch_fits() {
+  const uint32_t machine = addPlain(400, kMaxSwitchChannels);
+  ShowSwitch draft;
+  TEST_ASSERT_TRUE(draft.name.set(std::string(32, '"')));
+  draft.mode = SwitchMode::Momentary;
+  for (uint16_t i = 0; i < kMaxSwitchChannels; ++i) TEST_ASSERT_TRUE(draft.add({machine, i, 255}));
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveSwitch(id, 0, draft) == EditResult::Ok);
+  // The ids and channels can have more digits than here.
+  const size_t size = storage.documents[{StorageKind::Switch, id}].size();
+  TEST_ASSERT_LESS_THAN_size_t(2000, size + kMaxSwitchChannels * (8 + 1) + 16);
+  controller->operateSwitch(id, SwitchAction::On);
+  restart();
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_EQUAL_UINT8(kMaxSwitchChannels, controller->show().switches[0].channelCount);
+}
+
+static void test_deleted_switch_has_no_effect() {
+  const uint32_t machine = addPlain(511, 2);
+  const uint32_t fog = addSwitch("Fog", {{machine, 0, 99}});
+  const uint32_t strobe = addSwitch("Strobe", {{machine, 1, 98}});
+  for (const uint32_t id : {fog, strobe}) controller->operateSwitch(id, SwitchAction::On);
+  TEST_ASSERT_EQUAL_UINT8(99, controller->renderFrame(0).get(510));
+  TEST_ASSERT_TRUE(controller->deleteSwitch(fog) == EditResult::Ok);
+  TEST_ASSERT_TRUE(controller->deleteSwitch(fog) == EditResult::NotFound);
+  TEST_ASSERT_TRUE(controller->operateSwitch(fog, SwitchAction::On) == EditResult::NotFound);
+  TEST_ASSERT_TRUE(controller->live().switchesOn.has(strobe));
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(25).get(510));
+  TEST_ASSERT_EQUAL_UINT8(98, controller->renderFrame(50).get(511));
+  TEST_ASSERT_TRUE(controller->deleteSwitch(strobe) == EditResult::Ok);
+  controller->saveLiveState(0, true);
+  restart();
+  TEST_ASSERT_EQUAL_size_t(0, controller->show().switchCount);
+  TEST_ASSERT_EQUAL_UINT32(strobe + 1, addSwitch("Next"));  // no id is used again
+}
+
+static void test_deleted_fixture_leaves_all_switches() {
+  const uint32_t machine = addPlain(511);
+  const uint32_t other = addPlain(512);
+  addSwitch("Both", {{machine, 0, 1}, {other, 0, 2}});
+  addSwitch("Other", {{other, 0, 3}});
+  storage.writesUntilFailure = 0;
+  TEST_ASSERT_TRUE(controller->deleteFixture(machine) == EditResult::StorageFailed);
+  TEST_ASSERT_EQUAL_UINT8(2, controller->show().switches[0].channelCount);
+  storage.writesUntilFailure = 100;
+  const uint32_t revision = controller->live().revisions.switches;
+  TEST_ASSERT_TRUE(controller->deleteFixture(machine) == EditResult::Ok);
+  TEST_ASSERT_EQUAL_UINT32(revision + 1, controller->live().revisions.switches);
+  for (int round = 0; round < 2; ++round) {
+    const Show& show = controller->show();
+    TEST_ASSERT_EQUAL_UINT8(1, show.switches[0].channelCount);
+    TEST_ASSERT_EQUAL_UINT32(other, show.switches[0].channels[0].fixtureId);
+    TEST_ASSERT_EQUAL_UINT32(2, show.switches[0].revision);
+    TEST_ASSERT_EQUAL_UINT32(1, show.switches[1].revision);
+    restart();
+    TEST_ASSERT_TRUE(storage.broken.empty());
+  }
+  // The fixture got lost, but the switch still works for the others.
+  storage.fixture(other) = "?";
+  restart();
+  TEST_ASSERT_EQUAL_size_t(1, storage.broken.size());
+  TEST_ASSERT_EQUAL_size_t(2, controller->show().switchCount);
+  TEST_ASSERT_EQUAL_UINT8(0, controller->show().switches[0].channelCount);
+}
+
+// The switch must not reach the next fixture.
+static void test_switch_ignores_channels_that_a_fixture_has_lost() {
+  uint32_t machine = addPlain(400, 2);
+  const uint32_t fog = addSwitch("Fog", {{machine, 0, 7}, {machine, 1, 8}});
+  controller->operateSwitch(fog, SwitchAction::On);
+  TEST_ASSERT_EQUAL_UINT8(8, controller->renderFrame(0).get(400));
+  TEST_ASSERT_TRUE(controller->saveFixture(machine, 1, plainAt(400, 1)) == EditResult::Ok);
+  addPlain(401);
+  TEST_ASSERT_EQUAL_UINT8(7, controller->renderFrame(25).get(399));
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(50).get(400));
+  restart();
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_EQUAL_size_t(1, controller->show().switchCount);
+}
+
+// A momentary switch must not stay on after a lost connection.
+static void test_momentary_switch_goes_off() {
+  const uint32_t id = addSwitch("Fog", {}, SwitchMode::Momentary);
+  const auto isOn = [&] { return controller->live().switchesOn.has(id); };
+  uint32_t now = 0U - 1000U;  // the clock overflows in between
+  controller->renderFrame(now);
+  controller->operateSwitch(id, SwitchAction::On);
+  controller->renderFrame(now += 100);
+  controller->renderFrame(now += Controller::kHoldMs - 1);
+  TEST_ASSERT_TRUE(isOn());
+  controller->operateSwitch(id, SwitchAction::Hold);
+  controller->renderFrame(now += 25);
+  controller->renderFrame(now += Controller::kHoldMs - 1);
+  TEST_ASSERT_TRUE(isOn());
+  const uint32_t revision = controller->live().revisions.any;
+  controller->renderFrame(now += 1);
+  TEST_ASSERT_FALSE(isOn());
+  TEST_ASSERT_EQUAL_UINT32(revision + 1, controller->live().revisions.any);
+  // A late message does not turn it on again.
+  controller->operateSwitch(id, SwitchAction::Hold);
+  controller->renderFrame(now += 25);
+  TEST_ASSERT_FALSE(isOn());
+
+  controller->operateSwitch(id, SwitchAction::On);
+  controller->renderFrame(now += 25);
+  controller->operateSwitch(id, SwitchAction::Off);
+  TEST_ASSERT_FALSE(isOn());
+
+  const uint32_t toggle = addSwitch("Toggle");
+  controller->operateSwitch(toggle, SwitchAction::On);
+  controller->renderFrame(now += 25);
+  controller->renderFrame(now += 100000);
+  TEST_ASSERT_TRUE(controller->live().switchesOn.has(toggle));
+}
+
+static void test_blackout_suppresses_switches() {
+  const uint32_t fog = addSwitch("Fog", {{addPlain(512), 0, 200}});
+  controller->operateSwitch(fog, SwitchAction::On);
+  LiveChange change;
+  change.blackout = true;
+  controller->change(change);
+  TEST_ASSERT_EQUAL_UINT8(0, controller->renderFrame(0).get(511));
+  TEST_ASSERT_TRUE(controller->live().switchesOn.has(fog));
+  change.blackout = false;
+  change.master = 0.0F;  // only dims the light
+  controller->change(change);
+  TEST_ASSERT_EQUAL_UINT8(200, controller->renderFrame(25).get(511));
+}
+
+// Scenes and groups have nothing to control in it.
+static void test_fixture_without_functions_leaves_scenes_and_groups() {
+  useSingleFixtures(1);
+  uint32_t id = 1;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 1, plainAt(1)) == EditResult::Ok);
+  for (int round = 0; round < 2; ++round) {
+    TEST_ASSERT_EQUAL_UINT8(3, controller->show().scenes[0].targetCount);
+    TEST_ASSERT_EQUAL_UINT8(1, controller->show().groups[0].fixtureCount);
+    restart();
+    TEST_ASSERT_TRUE(storage.broken.empty());
+  }
+  JsonDocument document;
+  FixtureGroup group;
+  JsonProblem problem;
+  TEST_ASSERT_TRUE(document.parse(R"({"name":"All","fixtures":[2,1]})") == JsonError::None);
+  TEST_ASSERT_FALSE(readGroup(document.root(), controller->show(), false, group, problem));
+  TEST_ASSERT_TRUE(problem.code == "unknown_fixture");
+  TEST_ASSERT_TRUE(readGroup(document.root(), controller->show(), true, group, problem));
+  TEST_ASSERT_EQUAL_UINT8(1, group.fixtureCount);
+}
+
+static void test_rejects_invalid_switches() {
+  const auto readsSwitch = [](const std::string& text, bool skipUnknown = false) {
+    JsonDocument document;
+    ShowSwitch entry;
+    JsonProblem problem;
+    return document.parse(text) == JsonError::None &&
+           readSwitch(document.root(), controller->show(), skipUnknown, entry, problem);
+  };
+  const std::string channel = R"({"fixture":1,"channel":2,"value":3})";
+  const std::string good = R"({"name":"Fog","mode":"momentary","channels":[)" + channel + "]}";
+  TEST_ASSERT_TRUE(readsSwitch(good));
+  for (size_t length = 0; length < good.size(); ++length) {
+    TEST_ASSERT_FALSE(readsSwitch(good.substr(0, length)));
+  }
+  for (const auto& [from, to] : std::initializer_list<std::pair<const char*, const char*>>{
+           {"\"Fog\"", "\"\""}, {"\"name\"", "\"other\""}, {"\"momentary\"", "\"Toggle\""},
+           {"\"momentary\"", "0"}, {"\"momentary\"", "\"a mode that is far too long\""},
+           {"\"mode\"", "\"on\""}, {"\"channels\":[", "\"channels\":[1,"}}) {
+    TEST_ASSERT_FALSE_MESSAGE(readsSwitch(replaced(good, from, to)), to);
+  }
+  TEST_ASSERT_FALSE(readsSwitch(replaced(good, "[" + channel + "]", "{}")));
+  TEST_ASSERT_TRUE(readsSwitch(replaced(good, channel, "")));
+  for (const char* bad :
+       {"null", "{}", R"({"fixture":1,"channel":0,"value":3})",
+        R"({"fixture":1,"channel":513,"value":3})", R"({"fixture":1,"channel":2,"value":256})",
+        R"({"fixture":1,"channel":2,"value":-1})", R"({"fixture":"1","channel":2,"value":3})",
+        R"({"fixture":1,"channel":2})", R"({"fixture":1,"channel":2,"value":3,"off":1})",
+        R"({"fixture":1,"channel":2,"value":3},{"fixture":1,"channel":2,"value":4})"}) {
+    TEST_ASSERT_FALSE_MESSAGE(readsSwitch(replaced(good, channel, bad)), bad);
+  }
+  const std::string unknown = replaced(good, "\"fixture\":1", "\"fixture\":77");
+  TEST_ASSERT_FALSE(readsSwitch(unknown));
+  TEST_ASSERT_TRUE(readsSwitch(unknown, true));
+  std::string many;
+  for (size_t i = 1; i <= kMaxSwitchChannels; ++i) {
+    many += R"({"fixture":1,"channel":)" + std::to_string(i) + R"(,"value":3},)";
+  }
+  TEST_ASSERT_FALSE(readsSwitch(replaced(good, channel, many + R"({"fixture":2,"channel":1,"value":3})")));
+  TEST_ASSERT_TRUE(readsSwitch(replaced(good, channel, many.substr(0, many.size() - 1))));
+
+  // Not the id of a section.
+  FixtureDraft bar = barAt(400, 2);
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, bar) == EditResult::Ok);
+  TEST_ASSERT_TRUE(readsSwitch(replaced(good, "\"fixture\":1", "\"fixture\":" + std::to_string(id))));
+  TEST_ASSERT_FALSE(
+      readsSwitch(replaced(good, "\"fixture\":1", "\"fixture\":" + std::to_string(id + 1))));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_first_start_saves_the_sample_show);
@@ -1615,5 +1965,17 @@ int main() {
   RUN_TEST(test_live_state_without_audio_source_is_valid);
   RUN_TEST(test_automation_is_saved);
   RUN_TEST(test_quiet_policy_does_not_save_the_automation);
+  RUN_TEST(test_switches_survive_a_restart_but_go_off);
+  RUN_TEST(test_switch_edits);
+  RUN_TEST(test_switch_channels_and_order);
+  RUN_TEST(test_switch_replaces_the_function_of_a_channel);
+  RUN_TEST(test_largest_switch_fits);
+  RUN_TEST(test_deleted_switch_has_no_effect);
+  RUN_TEST(test_deleted_fixture_leaves_all_switches);
+  RUN_TEST(test_switch_ignores_channels_that_a_fixture_has_lost);
+  RUN_TEST(test_momentary_switch_goes_off);
+  RUN_TEST(test_blackout_suppresses_switches);
+  RUN_TEST(test_fixture_without_functions_leaves_scenes_and_groups);
+  RUN_TEST(test_rejects_invalid_switches);
   return UNITY_END();
 }

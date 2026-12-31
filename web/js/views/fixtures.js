@@ -11,6 +11,7 @@ import {
 } from '../fixture-model.js';
 import { t } from '../i18n.js';
 import { createGroupList } from './groups.js';
+import { createSwitchList } from './switches.js';
 
 const MAX_FOOTPRINT = 128; // more is possible through the API
 const RANGES = { pan: 'panRange', tilt: 'tiltRange' }; // in degrees
@@ -43,7 +44,8 @@ export function createFixtureList(app) {
       items.length > 0
         ? el('ul', { className: 'list' }, ...items)
         : el('p', { className: 'empty' }, t('fixtures.none')),
-      createGroupList(app)),
+      createGroupList(app),
+      createSwitchList(app)),
   };
 }
 
@@ -127,7 +129,6 @@ export async function createFixtureEditor(app, id) {
     const current = layout();
     const { functions } = current;
     const main = functions.filter((name) => name && name !== FIXED && !name.endsWith('.fine'));
-    if (main.length === 0) problems.push(t('fixtures.noFunction'));
     if (main.length > MAX_FUNCTIONS) problems.push(t('fixtures.tooManyFunctions'));
     for (let section = sectionCount > 1 ? SHARED : 1; section <= sectionCount; ++section) {
       const own = functions.filter((name, i) => name && name !== FIXED && current.sections[i] === section);
@@ -177,6 +178,7 @@ export async function createFixtureEditor(app, id) {
   }));
   const motionHint = el('small', {}, t('fixtures.rangeHint'));
   const fixedHint = el('p', { className: 'muted' }, t('fixtures.fixedHint'));
+  const noFunctionHint = el('p', { className: 'muted' }, t('fixtures.noFunction'));
   const fewerHint = el('p', { className: 'notice', role: 'status' });
   const darkHint = el('p', { className: 'muted', role: 'status' });
 
@@ -337,6 +339,8 @@ export async function createFixtureEditor(app, id) {
     for (const element of motion.children) element.hidden = !functions.includes(element.dataset.function);
     motion.hidden = motionHint.hidden = [...motion.children].every((element) => element.hidden);
     const staysOn = hasFixed && !functions.includes('shutter') && !hasLight(functions);
+    // Such a device is only for switches. Sections always need a function.
+    noFunctionHint.hidden = sectionCount > 1 || functions.some((name) => name && name !== FIXED);
     fewerHint.textContent = sectionCount < savedCount ? t('fixtures.fewerSections') : '';
     darkHint.textContent = staysOn ? t('fixtures.staysOn') : '';
     bar.update({ dirty: isDirty(), valid: problems.length === 0 });
@@ -355,7 +359,10 @@ export async function createFixtureEditor(app, id) {
 
   async function remove() {
     const ids = sectionIds(fixture);
-    const users = [...app.scenes, ...app.groups].filter((user) => user.fixtures.some((used) => ids.includes(used)));
+    const users = [
+      ...[...app.scenes, ...app.groups].filter((user) => user.fixtures.some((used) => ids.includes(used))),
+      ...app.switches.filter(({ channels: used }) => used.some((channel) => channel.fixture === fixture.id)),
+    ];
     const text = users.length > 0
       ? t('fixtures.deleteUsed', { names: users.map((user) => user.name).join(', ') })
       : t('fixtures.deleteUnused');
@@ -388,6 +395,7 @@ export async function createFixtureEditor(app, id) {
       field(t('fixtures.template'), template),
       templateHint,
       channels,
+      noFunctionHint,
       fixedHint,
       darkHint,
       shutter,

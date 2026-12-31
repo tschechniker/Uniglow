@@ -27,6 +27,9 @@ std::string_view scenePartName(ScenePart part);
 std::string_view energyLevelName(EnergyLevel level);
 bool readScenePart(const JsonValue& value, ScenePart& part);
 
+// Name of a switch mode in JSON, for example "toggle".
+std::string_view switchModeName(SwitchMode mode);
+
 // Name of a spread in JSON, for example "center".
 std::string_view spreadName(Spread spread);
 
@@ -47,6 +50,7 @@ bool readParts(const JsonValue& value, PartSet& parts);
 void writeAutomation(JsonWriter& json, const SceneAutomation& automation);
 void writeGroup(JsonWriter& json, const Show& show, const GroupInfo& info,
                 const FixtureGroup& group);
+void writeSwitch(JsonWriter& json, const ShowSwitch& entry);
 void writeSettings(JsonWriter& json, const EngineConfig& config, uint32_t revision);
 
 // The layers of a fixture as three values: the id of a scene, 0 for "off" or
@@ -67,12 +71,14 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
 bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& problem);
 bool readSettings(const JsonValue& value, EngineConfig& config, JsonProblem& problem);
 
-// Scenes and groups refer to others by id. A stored one may refer to something
+// Scenes, groups and switches refer to others by id. A stored one may refer to something
 // that no longer exists. With skipUnknown, that part is ignored.
 bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene& scene,
                JsonProblem& problem);
 bool readGroup(const JsonValue& value, const Show& show, bool skipUnknown, FixtureGroup& group,
                JsonProblem& problem);
+bool readSwitch(const JsonValue& value, const Show& show, bool skipUnknown, ShowSwitch& entry,
+                JsonProblem& problem);
 
 // True if the object has no other members than these.
 bool hasOnlyMembers(const JsonValue& object, std::initializer_list<std::string_view> names);

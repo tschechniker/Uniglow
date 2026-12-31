@@ -57,6 +57,10 @@ class Engine {
   // Turns all light off at once. Movement and effects continue.
   void setBlackout(bool blackout) { blackout_ = blackout; }
 
+  // The switches that are on. If several of them use the same channel, the last
+  // one counts. During a blackout, they have no effect.
+  void setSwitches(const SwitchSet& switchesOn) { switchesOn_ = switchesOn; }
+
   // After a change of the audio source.
   void forgetTempo() { tempoMemory_.forget(); }
 
@@ -87,6 +91,16 @@ class Engine {
 
     bool isFading() const { return elapsedMs < fadeMs; }
   };
+  // The channels of a switch in the universe.
+  struct SwitchOutput {
+    struct Channel {
+      uint16_t index = 0;
+      uint8_t value = 0;
+    };
+    uint32_t id = 0;
+    uint8_t channelCount = 0;
+    std::array<Channel, kMaxSwitchChannels> channels{};
+  };
   using FixtureLayers = std::array<Layer, kScenePartCount>;
 
   Layer& layer(size_t fixture, ScenePart part) {
@@ -97,6 +111,7 @@ class Engine {
   }
 
   void takePatch(const Show& show);
+  void takeSwitches(const Show& show);
   void refreshPlayers(const Show& show);
   void changeLayer(size_t fixture, ScenePart part, uint32_t scene, uint32_t fadeMs);
   void fadeFromFrozen(size_t fixture, ScenePart part, uint32_t fadeMs);
@@ -109,6 +124,7 @@ class Engine {
 
   void advance(uint32_t elapsedMs);
   void renderFixture(size_t fixture);
+  void renderSwitches();
   // The value of a layer without a scene.
   void renderDefault(size_t fixture, ScenePart part, FixtureState& state) const;
 
@@ -128,6 +144,8 @@ class Engine {
   Universe universe_;
   float master_ = 1.0F;
   bool blackout_ = false;
+  std::array<SwitchOutput, kMaxSwitches> switches_{};
+  SwitchSet switchesOn_;
   float baseSpeed_ = 1.0F;
   bool started_ = false;
   uint32_t lastMs_ = 0;

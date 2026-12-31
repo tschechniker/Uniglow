@@ -50,7 +50,8 @@ inline void testContract(const std::function<uniglow::Storage&()>& reopen) {
   // Nothing is there yet.
   uniglow::Storage* storage = &reopen();
   for (const StorageKind kind : {StorageKind::Fixture, StorageKind::Scene, StorageKind::Settings,
-                                 StorageKind::Live, StorageKind::Group}) {
+                                 StorageKind::Live, StorageKind::Group,
+                                 StorageKind::Switch}) {
     CHECK(storage->read({kind, 0}, buffer, sizeof(buffer), size) == ReadResult::Missing);
   }
   CHECK(listAll(*storage, StorageKind::Scene).empty());
@@ -61,6 +62,7 @@ inline void testContract(const std::function<uniglow::Storage&()>& reopen) {
   CHECK(storage->write(scene, "scene"));
   CHECK(storage->write({StorageKind::Fixture, 7}, "fixture"));
   CHECK(storage->write({StorageKind::Group, 7}, "group"));
+  CHECK(storage->write({StorageKind::Switch, 7}, "switch"));
   CHECK(storage->write({StorageKind::Scene, 1000000}, large));
   CHECK(storage->write({StorageKind::Scene, 70}, ""));
   CHECK(storage->write(settings, "settings"));
@@ -77,6 +79,8 @@ inline void testContract(const std::function<uniglow::Storage&()>& reopen) {
     CHECK((listAll(*storage, StorageKind::Scene) == std::vector<uint32_t>{7, 70, 1000000}));
     CHECK((listAll(*storage, StorageKind::Fixture) == std::vector<uint32_t>{7}));
     CHECK((listAll(*storage, StorageKind::Group) == std::vector<uint32_t>{7}));
+    CHECK((listAll(*storage, StorageKind::Switch) == std::vector<uint32_t>{7}));
+    CHECK(readAll(*storage, {StorageKind::Switch, 7}) == "switch");
     storage = &reopen();
   }
 
