@@ -342,7 +342,7 @@ bool readTargets(const JsonValue& value, const Show& show, bool skipUnknown, Sce
       return fail(problem, "targets");
     }
     const size_t index =
-        target.isGroup ? show.findGroup(target.id) : show.findFixture(target.id);
+        target.isGroup ? show.findGroup(target.id) : show.findControllable(target.id);
     if (index == Show::kNotFound) {
       if (skipUnknown) continue;
       return fail(problem, "targets", target.isGroup ? "unknown_group" : "unknown_fixture");
@@ -875,12 +875,85 @@ bool readGroup(const JsonValue& value, const Show& show, bool skipUnknown,
   for (JsonValue v = fixtures.first(); v.exists(); v = v.next()) {
     uint32_t id = 0;
     if (!v.get(id)) return fail(problem, "fixtures");
-    const size_t fixture = show.findFixture(id);
+    const size_t fixture = show.findControllable(id);
     if (fixture == Show::kNotFound) {
       if (skipUnknown) continue;
       return fail(problem, "fixtures", "unknown_fixture");
     }
     if (!group.add(fixture)) return fail(problem, "fixtures");
+  }
+  return true;
+}
+
+// --- Switches ---
+
+std::string_view switchModeName(SwitchMode mode) {
+  return mode == SwitchMode::Toggle ? "toggle" : "momentary";
+}
+
+void writeSwitch(JsonWriter& json, const ShowSwitch& entry) {
+  json.beginObject()
+      .member("id", entry.id)
+      .member("revision", entry.revision)
+      .member("name", entry.name.view())
+      .member("mode", switchModeName(entry.mode))
+      .key("channels")
+      .beginArray();
+  for (size_t i = 0; i < entry.channelCount; ++i) {
+    const SwitchChannel& channel = entry.channels[i];
+    json.beginObject()
+        .member("fixture", channel.fixtureId)
+        .member("channel", static_cast<uint32_t>(channel.offset + 1))
+        .member("value", uint32_t{channel.value})
+        .endObject();
+  }
+  json.endArray().endObject();
+}
+
+namespace {
+
+bool readSwitchMode(const JsonValue& value, SwitchMode& result) {
+  char buffer[16];
+  std::string_view name;
+  if (!value.getText(buffer, sizeof(buffer), name)) return false;
+  for (const SwitchMode mode : {SwitchMode::Toggle, SwitchMode::Momentary}) {
+    if (name != switchModeName(mode)) continue;
+    result = mode;
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
+bool readSwitch(const JsonValue& value, const Show& show, bool skipUnknown, ShowSwitch& entry,
+                JsonProblem& problem) {
+  if (!hasOnlyMembers(value, {"id", "revision", "name", "mode", "channels"})) {
+    return fail(problem, {}, "unknown_field");
+  }
+  if (!readName(value["name"], entry.name)) return fail(problem, "name");
+  if (!readSwitchMode(value["mode"], entry.mode)) return fail(problem, "mode");
+  entry.channelCount = 0;
+  const JsonValue channels = value["channels"];
+  if (!channels.is(JsonType::Array)) return fail(problem, "channels");
+  for (JsonValue v = channels.first(); v.exists(); v = v.next()) {
+    SwitchChannel channel;
+    uint32_t number = 0;
+    uint32_t dmxValue = 0;
+    if (!hasOnlyMembers(v, {"fixture", "channel", "value"}) ||
+        !v["fixture"].get(channel.fixtureId) ||
+        !readWhole(v["channel"], 1, kUniverseSize, number) ||
+        !readWhole(v["value"], 0, 255, dmxValue)) {
+      return fail(problem, "channels");
+    }
+    const size_t fixture = show.findFixture(channel.fixtureId);
+    if (fixture == Show::kNotFound || !show.patch.isFixture(fixture)) {
+      if (skipUnknown) continue;
+      return fail(problem, "channels", "unknown_fixture");
+    }
+    channel.offset = static_cast<uint16_t>(number - 1);
+    channel.value = static_cast<uint8_t>(dmxValue);
+    if (!entry.add(channel)) return fail(problem, "channels");
   }
   return true;
 }

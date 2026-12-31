@@ -63,6 +63,7 @@ void Controller::useSampleShow() {
   live_.master = live_.speed = 1.0F;
   live_.blackout = live_.automatic = false;
   live_.held = {};
+  live_.switchesOn = {};
   useAudioSource({});
   live_.revisions.settings = 1;
   ++live_.revisions.any;
@@ -74,7 +75,10 @@ void Controller::useSampleShow() {
 const Universe& Controller::renderFrame(uint32_t nowMs) {
   const std::unique_lock<std::mutex> lock(mutex_, std::try_to_lock);
   const bool available = lock.owns_lock();
-  if (available) takeChanges();
+  if (available) {
+    releaseSwitches(nowMs);
+    takeChanges();
+  }
   if (isSimulated_) {
     features_ = music_.update(nowMs);
   } else {
@@ -101,10 +105,27 @@ void Controller::takeChanges() {
   engine_.setMaster(live_.master);
   engine_.setBaseSpeed(live_.speed);
   engine_.setBlackout(live_.blackout);
+  engine_.setSwitches(live_.switchesOn);
   music_.setBpm(live_.bpm);
   music_.setLevel(live_.level);
   music_.setSilence(live_.silence);
   isSimulated_ = live_.audioSource.id.isEmpty();
+}
+
+// Ends momentary switches that nobody holds any more. Only this thread knows the
+// time.
+void Controller::releaseSwitches(uint32_t nowMs) {
+  for (size_t i = 0; i < show_.switchCount; ++i) {
+    const ShowSwitch& entry = show_.switches[i];
+    if (entry.mode != SwitchMode::Momentary || !live_.switchesOn.has(entry.id)) continue;
+    SwitchHold& hold = holds_[i];
+    if (hold.isNew) {
+      hold = {false, nowMs};
+    } else if (nowMs - hold.atMs >= kHoldMs) {  // correct across the overflow
+      live_.switchesOn.set(entry.id, false);
+      ++live_.revisions.any;
+    }
+  }
 }
 
 // Without the lock, the automation waits for the next frame.
@@ -208,6 +229,20 @@ void Controller::requestNextLook() {
   nextLook_ = true;
 }
 
+// Does not count as an operation, because the state of switches is not saved.
+EditResult Controller::operateSwitch(uint32_t id, SwitchAction action) {
+  const size_t index = show_.findSwitch(id);
+  if (index == Show::kNotFound) return EditResult::NotFound;
+  const std::lock_guard<std::mutex> lock(mutex_);
+  const bool wasOn = live_.switchesOn.has(id);
+  const bool isOn = action == SwitchAction::On || (action == SwitchAction::Hold && wasOn);
+  if (isOn) holds_[index].isNew = true;
+  if (isOn == wasOn) return EditResult::Ok;
+  live_.switchesOn.set(id, isOn);
+  ++live_.revisions.any;
+  return EditResult::Ok;
+}
+
 EditResult Controller::selectAudioSource(std::string_view id) {
   AudioSource source;
   if (!id.empty()) {
@@ -269,8 +304,10 @@ EditResult Controller::saveFixture(uint32_t& id, uint32_t revision, const Fixtur
   for (size_t i = 0; i < count; ++i) {
     sections[i].id = i < before ? show_.fixtures[show_.patch.section(index, i)].id : nextId++;
   }
+  // Scenes and groups lose what they cannot control any more.
+  const bool hasFunctions = draft.profile.mappingCount > 0;
   IdList removed;
-  for (size_t i = count; i < before; ++i) {
+  for (size_t i = hasFunctions ? count : 0; i < before; ++i) {
     removed.ids[removed.count++] = show_.fixtures[show_.patch.section(index, i)].id;
   }
 
@@ -341,9 +378,10 @@ EditResult Controller::deleteFixture(uint32_t id) {
     removed.ids[removed.count++] = show_.fixtures[show_.patch.section(index, i)].id;
   }
 
-  // Scenes and groups come first. After a crash, they never refer to a missing
-  // fixture.
-  if (!storeScenesWithout(false, removed) || !storeGroupsWithout(removed)) {
+  // Scenes, groups and switches come first. After a crash, they never refer to a
+  // missing fixture.
+  if (!storeScenesWithout(false, removed) || !storeGroupsWithout(removed) ||
+      !storeSwitchesWithout(id)) {
     return EditResult::StorageFailed;
   }
   if (storage_ && !storage_->remove({StorageKind::Fixture, id})) return EditResult::StorageFailed;
@@ -352,6 +390,12 @@ EditResult Controller::deleteFixture(uint32_t id) {
   const std::lock_guard<std::mutex> lock(mutex_);
   removeTargets(false, removed);
   removeMembers(removed);
+  for (size_t i = 0; i < show_.switchCount; ++i) {
+    if (!show_.switches[i].uses(id)) continue;
+    show_.switches[i].removeFixture(id);
+    ++show_.switches[i].revision;
+    ++live_.revisions.switches;
+  }
   show_.patch.remove(index);
   showChanged_ = true;
   LayerTable layers = live_.layers;
@@ -470,6 +514,59 @@ EditResult Controller::deleteGroup(uint32_t id) {
   return EditResult::Ok;
 }
 
+EditResult Controller::saveSwitch(uint32_t& id, uint32_t revision, const ShowSwitch& draft) {
+  const bool isNew = id == 0;
+  const size_t index = isNew ? show_.switchCount : show_.findSwitch(id);
+  if (index == Show::kNotFound) return EditResult::NotFound;
+  if (index >= show_.switches.size()) return EditResult::Full;
+  if (!isNew && show_.switches[index].revision != revision) return EditResult::Conflict;
+
+  for (size_t i = 0; i < draft.channelCount; ++i) {
+    const SwitchChannel& channel = draft.channels[i];
+    const size_t fixture = show_.findFixture(channel.fixtureId);
+    if (fixture == Show::kNotFound || !show_.patch.isFixture(fixture) ||
+        channel.offset >= show_.patch.profile(fixture).footprint) {
+      return EditResult::Invalid;
+    }
+  }
+
+  ShowSwitch entry = draft;
+  entry.id = isNew ? nextId_ : id;
+  entry.revision = isNew ? 1 : revision + 1;
+  if (!storeSwitch(entry)) return EditResult::StorageFailed;
+
+  if (isNew) ++nextId_;
+  id = entry.id;
+  const std::lock_guard<std::mutex> lock(mutex_);
+  if (!isNew && show_.switches[index].mode != entry.mode) live_.switchesOn.set(id, false);
+  show_.switches[index] = entry;
+  if (isNew) {
+    ++show_.switchCount;
+    holds_[index] = {};
+  }
+  showChanged_ = true;
+  ++live_.revisions.switches;
+  ++live_.revisions.any;
+  return EditResult::Ok;
+}
+
+EditResult Controller::deleteSwitch(uint32_t id) {
+  const size_t index = show_.findSwitch(id);
+  if (index == Show::kNotFound) return EditResult::NotFound;
+  if (storage_ && !storage_->remove({StorageKind::Switch, id})) return EditResult::StorageFailed;
+
+  ++operations_;  // saves nextId_, so that the id is not used again
+  const std::lock_guard<std::mutex> lock(mutex_);
+  showChanged_ = true;
+  live_.switchesOn.set(id, false);
+  eraseAt(show_.switches, show_.switchCount, index);
+  eraseAt(holds_, show_.switchCount, index);
+  --show_.switchCount;
+  ++live_.revisions.switches;
+  ++live_.revisions.any;
+  return EditResult::Ok;
+}
+
 EditResult Controller::saveSettings(uint32_t revision, const EngineConfig& config) {
   if (revision != live().revisions.settings) return EditResult::Conflict;
   if (!storeSettings(config, revision + 1)) return EditResult::StorageFailed;
@@ -504,6 +601,23 @@ bool Controller::storeGroup(const GroupInfo& info, const FixtureGroup& group) {
   JsonWriter json = writer();
   writeGroup(json, show_, info, group);
   return store({StorageKind::Group, info.id}, json);
+}
+
+bool Controller::storeSwitchesWithout(uint32_t fixtureId) {
+  for (size_t i = 0; i < show_.switchCount; ++i) {
+    if (!show_.switches[i].uses(fixtureId)) continue;
+    ShowSwitch entry = show_.switches[i];
+    entry.removeFixture(fixtureId);
+    ++entry.revision;
+    if (!storeSwitch(entry)) return false;
+  }
+  return true;
+}
+
+bool Controller::storeSwitch(const ShowSwitch& entry) {
+  JsonWriter json = writer();
+  writeSwitch(json, entry);
+  return store({StorageKind::Switch, entry.id}, json);
 }
 
 bool Controller::storeSettings(const EngineConfig& config, uint32_t revision) {
@@ -674,12 +788,13 @@ StorageState Controller::checkFormat() {
   return StorageState::Ok;
 }
 
-// True if there are no fixtures, groups, scenes and settings.
+// True if there are no fixtures, groups, scenes, switches and settings.
 bool Controller::isEmpty() {
   std::array<uint32_t, 1> ids{};
   size_t count = 0;
   size_t size = 0;
-  for (const StorageKind kind : {StorageKind::Fixture, StorageKind::Scene, StorageKind::Group}) {
+  for (const StorageKind kind : {StorageKind::Fixture, StorageKind::Scene, StorageKind::Group,
+                                 StorageKind::Switch}) {
     // More than one document is "too many" here, but also means "not empty".
     if (!storage_->list(kind, ids.data(), ids.size(), count) || count > 0) return false;
   }
@@ -787,6 +902,7 @@ bool Controller::loadShow() {
   const auto fixture = std::make_unique<FixtureDraft>();
   JsonProblem problem;
   show_.clear();
+  live_.switchesOn = {};
   nextId_ = 1;
 
   if (!storage_->list(StorageKind::Fixture, ids.data(), ids.size(), count)) return false;
@@ -832,7 +948,22 @@ bool Controller::loadShow() {
     nextId_ = std::max(nextId_, ids[i] + 1);
   }
 
-  // Scenes refer to both.
+  if (!storage_->list(StorageKind::Switch, ids.data(), ids.size(), count)) return false;
+  for (size_t i = 0; i < count; ++i) {
+    const auto read = [&](const JsonValue& value) {
+      if (show_.switchCount >= show_.switches.size()) return false;
+      ShowSwitch& entry = show_.switches[show_.switchCount];
+      if (!readSwitch(value, show_, true, entry, problem)) return false;
+      entry.id = ids[i];
+      entry.revision = readRevision(value);
+      ++show_.switchCount;
+      return true;
+    };
+    if (!loadDocument({StorageKind::Switch, ids[i]}, *document, read)) return false;
+    nextId_ = std::max(nextId_, ids[i] + 1);
+  }
+
+  // Scenes refer to fixtures and groups.
   if (!storage_->list(StorageKind::Scene, ids.data(), ids.size(), count)) return false;
   for (size_t i = 0; i < count; ++i) {
     const auto read = [&](const JsonValue& value) {

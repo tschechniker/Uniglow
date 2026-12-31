@@ -2,6 +2,7 @@
 import { createAutomation } from '../automation.js';
 import { button } from '../controls.js';
 import { el } from '../dom.js';
+import { capabilitiesOf } from '../fixture-model.js';
 import { formatNumber, t } from '../i18n.js';
 import { createLayers, PARTS, targetNames } from '../layers.js';
 import { createSlider } from '../slider.js';
@@ -96,7 +97,9 @@ function createGroupChoice(app, onChange) {
 }
 
 export function createLiveView(app) {
-  const { devices, groups } = app;
+  const { groups, switchBar } = app;
+  // Leaves out fog machines and the like, which only have switches.
+  const devices = app.devices.filter((device) => capabilitiesOf(device).length > 0);
   if (!groups.some(({ id }) => id === chosenGroup)) chosenGroup = 0;
   const stage = createStage(devices);
   const source = el('a', { href: '#/audio', className: 'source' });
@@ -124,8 +127,8 @@ export function createLiveView(app) {
   const element = el('div', { className: 'stack' },
     el('h2', { className: 'visually-hidden' }, t('nav.live')),
     ...(devices.length > 0
-      ? [stage.element, ...(groups.length > 0 ? [createGroupChoice(app, pad.render)] : []), pad.element]
-      : [el('p', { className: 'empty' }, t('fixtures.none'))]));
+      ? [stage.element, switchBar.element, ...(groups.length > 0 ? [createGroupChoice(app, pad.render)] : []), pad.element]
+      : [el('p', { className: 'empty' }, t('fixtures.none')), switchBar.element]));
 
   return {
     element,
@@ -133,6 +136,7 @@ export function createLiveView(app) {
     controls: [master.element, speed.element],
     showState(state) {
       pad.update(state);
+      switchBar.showState(state);
       automation.showState(state);
       const { audio } = state;
       source.textContent = t(
@@ -148,5 +152,6 @@ export function createLiveView(app) {
       const note = differs ? t('live.speedNow', { value: formatNumber(frame.speed, 2) }) : '';
       if (speed.note.textContent !== note) speed.note.textContent = note;
     },
+    destroy: switchBar.releaseAll,
   };
 }

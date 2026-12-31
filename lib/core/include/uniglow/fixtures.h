@@ -75,6 +75,7 @@ class CapabilitySet {
  public:
   constexpr void add(Capability capability) { bits_ |= bit(capability); }
   constexpr bool has(Capability capability) const { return (bits_ & bit(capability)) != 0; }
+  constexpr bool isEmpty() const { return bits_ == 0; }
 
  private:
   static constexpr uint32_t bit(Capability capability) {
@@ -118,9 +119,11 @@ struct FixtureProfile {
   uint8_t shutterClosed = 0;
   MotionRange motion{};  // only matters with pan or tilt
 
+  // A fixture without sections may have no function at all, for example a fog
+  // machine that only a switch controls.
+  bool isValid() const;
   // Includes a shared dimmer or shutter if the section has a light.
   CapabilitySet capabilities(size_t section = 0) const;
-  bool isValid() const;
 };
 
 enum class PatchResult : uint8_t { Ok, InvalidProfile, OutOfRange, Overlap, Full };

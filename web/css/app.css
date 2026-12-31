@@ -195,6 +195,12 @@ main { flex: 1; width: 100%; max-width: 70rem; margin: 0 auto; padding: .5rem 1r
 [aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 [aria-pressed='mixed'] { border: 2px dashed var(--accent); }
 
+/* Flatter than the scenes, because they are something else. */
+.switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: .5rem; }
+.switches .scene { min-height: 3.4rem; padding: .3rem .5rem; hyphens: auto; }
+.switches .momentary { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.switches .waiting { background: var(--raised); border: 2px dashed var(--accent); color: var(--text); }
+
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
 .slider output { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .slider input { grid-column: 1 / -1; }
@@ -352,6 +358,15 @@ summary strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .channels label { display: grid; grid-template-columns: 7.5rem 1fr; align-items: center; gap: .5rem; }
 .number { font-variant-numeric: tabular-nums; color: var(--muted); }
 
+/* The channels of a switch: two lines each, one on wide screens. */
+.segments { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem; padding: .25rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--ground); }
+.segments button { min-height: 2.5rem; padding: .25rem .5rem; }
+.segments button:not([aria-pressed='true']) { background: none; border-color: transparent; }
+.switch-channels { display: grid; gap: 1rem; list-style: none; }
+.switch-channels li { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: .5rem; }
+.switch-channels .quiet { grid-area: 1 / 2; justify-self: end; }
+.headings { display: none; }
+
 dialog { width: min(26rem, calc(100vw - 2rem)); padding: 1.25rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--panel); color: var(--text); }
 dialog::backdrop { background: rgb(0 0 0 / .65); }
 dialog p { margin: .75rem 0 1.25rem; }
@@ -424,6 +439,11 @@ dialog p { margin: .75rem 0 1.25rem; }
   .columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stage { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
   .channels { grid-template-columns: 1fr 1fr; column-gap: 2rem; }
+  .switches { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .headings, .switch-channels li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 7rem 3rem; gap: .75rem; }
+  .headings { color: var(--muted); }
+  .switch-channels { gap: .5rem; }
+  .switch-channels .quiet { grid-area: auto; }
   body { display: grid; grid-template: auto auto 1fr auto / 13rem minmax(0, 1fr); }
   header, #lost { grid-column: 1 / -1; }
   main { grid-area: 3 / 2; }

@@ -25,6 +25,7 @@ struct Revisions {
   uint32_t scenes = 1;
   uint32_t fixtures = 1;
   uint32_t groups = 1;
+  uint32_t switches = 1;
   uint32_t settings = 1;
 };
 
@@ -35,6 +36,8 @@ struct LiveState {
   float master = 1.0F;
   float speed = 1.0F;
   bool blackout = false;
+  // Not saved: after a restart, all switches are off.
+  SwitchSet switchesOn;
   // Whether Uniglow changes scenes on its own, and which parts it leaves alone.
   bool automatic = false;
   PartSet held{};
@@ -71,6 +74,12 @@ struct FrameSnapshot {
   Universe universe;
 };
 
+enum class SwitchAction : uint8_t {
+  On,
+  Hold,  // still held, see Controller::kHoldMs
+  Off,
+};
+
 enum class EditResult : uint8_t {
   Ok,
   NotFound,
@@ -86,12 +95,12 @@ enum class EditResult : uint8_t {
 // new members. The document "format" contains {"format": <version>} and is the
 // first one that is written. Uniglow leaves shows in versions that it cannot
 // read alone.
-constexpr uint32_t kStorageFormat = 10;
+constexpr uint32_t kStorageFormat = 11;
 // The oldest version that is valid in the current one without a conversion.
 // Version 5 only added channels with a fixed value, sections of fixtures and
 // effects for whole fixtures, version 6 the source of the
 // music, version 7 the automation, version 8 its limit for the
-// sound, version 10 the degrees of fixtures and movements.
+// sound, version 10 the degrees of fixtures and movements, version 11 switches.
 constexpr uint32_t kOldestStorageFormat = 4;
 
 enum class StorageState : uint8_t {
@@ -121,6 +130,9 @@ class Controller {
  public:
   static constexpr float kMinBpm = 40.0F;
   static constexpr float kMaxBpm = 240.0F;
+  // A momentary switch goes off if nobody has confirmed for this long that it
+  // is still held, so that fog does not continue after a lost connection.
+  static constexpr uint32_t kHoldMs = 1500;
 
   // Starts with the sample show. Without storage, nothing is saved.
   Controller();
@@ -165,6 +177,9 @@ class Controller {
   // chooses the scenes with the next frame.
   void requestNextLook();
 
+  // Operates a switch. Hold never turns on a switch that has gone off.
+  EditResult operateSwitch(uint32_t id, SwitchAction action);
+
   // Listens to one of the audio sources or, without an id, to the simulation.
   // The current source can be chosen again, even if it is missing.
   EditResult selectAudioSource(std::string_view id);
@@ -188,12 +203,16 @@ class Controller {
   // returned in id. Scenes that are running show the changes at once.
   // New sections of a fixture join the groups of the first one.
   EditResult saveFixture(uint32_t& id, uint32_t revision, const FixtureDraft& draft);
-  EditResult deleteFixture(uint32_t id);  // also from scenes and groups
+  EditResult deleteFixture(uint32_t id);  // also from scenes, groups and switches
   EditResult saveScene(uint32_t& id, uint32_t revision, const Scene& scene);
   EditResult duplicateScene(uint32_t& id);
   EditResult deleteScene(uint32_t id);
   EditResult saveGroup(uint32_t& id, uint32_t revision, const FixtureGroup& group);
   EditResult deleteGroup(uint32_t id);  // also from scenes
+  // Ignores the id and the revision in the draft. A switch with another mode than
+  // before goes off.
+  EditResult saveSwitch(uint32_t& id, uint32_t revision, const ShowSwitch& draft);
+  EditResult deleteSwitch(uint32_t id);
   EditResult saveSettings(uint32_t revision, const EngineConfig& config);
 
   // Saves the live state if it has changed and the policy allows it. Call
@@ -202,6 +221,7 @@ class Controller {
 
  private:
   void takeChanges();
+  void releaseSwitches(uint32_t nowMs);
   void runAutomation(uint32_t nowMs);
   void publish();
 
@@ -229,6 +249,8 @@ class Controller {
   };
   bool storeScenesWithout(bool isGroup, const IdList& removed);
   bool storeGroupsWithout(const IdList& removed);
+  bool storeSwitchesWithout(uint32_t fixtureId);
+  bool storeSwitch(const ShowSwitch& entry);
   EditResult addSectionsToGroups(size_t fixture, size_t firstNew);
   bool storeSettings(const EngineConfig& config, uint32_t revision);
   bool storeLiveState(const LiveState& live);
@@ -244,6 +266,12 @@ class Controller {
   // Shared, only with the lock.
   mutable std::mutex mutex_;
   LiveState live_;
+  // When a momentary switch was last held, in the order of the show.
+  struct SwitchHold {
+    bool isNew = false;  // since the last frame
+    uint32_t atMs = 0;
+  };
+  std::array<SwitchHold, kMaxSwitches> holds_{};
   bool layersChanged_ = false;
   bool showChanged_ = false;
   bool configChanged_ = false;

@@ -34,6 +34,8 @@ char prefixOf(StorageKind kind) {
       return 'l';
     case StorageKind::Group:
       return 'g';
+    case StorageKind::Switch:
+      return 'w';
     case StorageKind::Format:
       break;
   }

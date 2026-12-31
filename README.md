@@ -16,6 +16,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Fixtures: dimmer, RGB, white/amber/UV, 8/16-bit pan/tilt, color wheel, gobo, shutter | works |
 | Fixtures with up to 16 sections, for example LED bars | works |
 | Channels with a fixed value, for example to choose the mode of a fixture | works |
+| Up to five switches for fog, strobes and other special functions, see [Switches](#switches) | works; not tested with real devices |
 | Groups of fixtures, in an order of your choice | works |
 | Effects: color gradient; brightness as sine, triangle, ramp, pulse or chase; movements as circle, line, figure eight, rectangle, star, random path or through your own points | works |
 | Scenes that control color, brightness, movement or several of them, for one or more groups. Several scenes run at the same time, see [Combine scenes](#combine-scenes). | works |
@@ -26,7 +27,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Listening to real music: level, bands, beats and tempo | works on Linux through PulseAudio, PipeWire or directly with the sound card; the ESP32 is planned |
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
-| Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
+| Saving scenes, fixtures, groups, switches and settings | works on Linux and the ESP32 |
 | DMX output through a uDMX USB adapter | works on Linux: checked with real lights and one adapter for about ten minutes, see [Connect lights to Linux](#connect-lights-to-linux) |
 | Linux | works |
 | Raspberry Pi and Docker | planned |
@@ -97,6 +98,26 @@ Some lights have parts that can be controlled separately, for example the four s
 - **Channels:** choose the section for each channel, or let a template fill them in. Sections can differ from each other and have names.
 - **Shared dimmer or shutter:** choose **All together** as the section. The dimmer follows the brightest section, and the others get darker with their own color channels. A section without a dimmer or colors of its own, for example a lamp with a color wheel, cannot do that: it lights up with the brightest one.
 - **Effects:** choose for each effect whether every section counts separately or the whole fixture moves as one.
+
+## Switches
+
+Switches trigger special functions by hand, for example a fog machine or the strobe program of a light. You can create up to five of them. Their buttons are in the live view, right below the preview of the lights.
+
+1. Add the device under **Fixtures** if it is not there yet. A fog machine needs no function: just enter its address and the number of its channels, and leave them unused.
+2. Create a switch under **Fixtures** and choose its type:
+   - **On/off switch:** stays on until you press it again.
+   - **Push button:** is only on while you hold it.
+3. Add the channels that it controls: choose the fixture and the channel, and enter the value that is sent while the switch is on. For several equal lights, **Add channel** suggests the same channel of the next one.
+
+- **While it is off,** the channel does what it usually does. A channel without a function then sends 0. If the device needs another value, choose **Fixed value** for this channel in the fixture.
+- **Several channels:** a switch can control up to 32 channels, also of different fixtures. If several switches use the same channel, the one that was switched on last counts.
+- **Only switches:** scenes and groups do not list a fixture without functions.
+- **Blackout** suppresses all switches. Those that are still on work again when it ends. The master dimmer does not affect them.
+- **Only by hand:** scenes, the music and the automation never operate a switch.
+- **Lost connection:** a push button goes off after about 1.5 seconds if the browser no longer reports that you hold it. An on/off switch stays on.
+- **After a restart,** all switches are off.
+
+> **Strobes:** the flash limit of Uniglow does not cover switches, see [Safety](#safety).
 
 ## Channels with a fixed value
 
@@ -234,7 +255,7 @@ Then plug the adapter in again. The rule allows all users of the computer to use
 
 | What | When |
 |---|---|
-| Scenes, fixtures, groups and settings | at once, before the browser shows "Saved" |
+| Scenes, fixtures, groups, switches and settings | at once, before the browser shows "Saved" |
 | Running scenes, master dimmer, speed, blackout and the automatic mode | 10 seconds after somebody last changed one of them. Scenes that the automation has chosen do not count. |
 
 If the power fails while Uniglow saves, you find either the old or the new version of a scene after the restart, never a damaged one.
@@ -360,7 +381,7 @@ audio input -> analysis -> features -> reaction rules
 
 ### Safety
 
-Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Fixture strobe channels are not supported until the same limit covers them. Channels with a [fixed value](#channels-with-a-fixed-value) are not checked: they can start a strobe program in the light. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
+Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Effects never use the strobe channels of fixtures, because the limit does not cover them. Two things are not checked and can start a strobe program in the light: channels with a [fixed value](#channels-with-a-fixed-value) and [switches](#switches). Switches are a deliberate exception, because only a person can operate them, and a blackout stops them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
 
 ## Development
 

@@ -59,7 +59,9 @@ static void test_profile_validation() {
   TEST_ASSERT_TRUE(makeProfile(512, {{Capability::Dimmer, 511}}).isValid());
 
   TEST_ASSERT_FALSE(FixtureProfile{}.isValid());
-  TEST_ASSERT_FALSE(makeProfile(3, {}).isValid());
+  TEST_ASSERT_TRUE(makeProfile(3, {}).isValid());  // only for switches
+  TEST_ASSERT_TRUE(makeProfile(3, {}).capabilities().isEmpty());
+  TEST_ASSERT_FALSE(kRgb.capabilities().isEmpty());
   TEST_ASSERT_FALSE(makeProfile(513, {{Capability::Dimmer, 0}}).isValid());
   TEST_ASSERT_FALSE(makeProfile(1, {{Capability::Dimmer, 1}}).isValid());
   TEST_ASSERT_FALSE(makeProfile(2, {{Capability::Pan, 0, 2}}).isValid());
@@ -205,7 +207,7 @@ static void test_fixed_channel_validation() {
   TEST_ASSERT_FALSE(withFixed(base, {{2, 1}}).isValid());          // same as pan fine
   TEST_ASSERT_FALSE(withFixed(base, {{3, 1}, {3, 1}}).isValid());  // twice
   // Without a function, there is nothing to control.
-  TEST_ASSERT_FALSE(withFixed(makeProfile(1, {}), {{0, 1}}).isValid());
+  TEST_ASSERT_TRUE(withFixed(makeProfile(1, {}), {{0, 1}}).isValid());
 
   FixtureProfile full = makeProfile(512, {{Capability::Dimmer, 511}});
   for (uint16_t i = 0; i < kMaxFixedChannels; ++i) full = withFixed(full, {{i, 1}});

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { createSender, LiveEvents, request } from './api.js';
 import { ask } from './controls.js';
-import { splitIntoSections } from './fixture-model.js';
+import { capabilitiesOf, splitIntoSections } from './fixture-model.js';
 import { language, setLanguage, t } from './i18n.js';
 import { savePreference } from './storage.js';
+import { createSwitchBar } from './switch-bar.js';
 import { createAudioView } from './views/audio.js';
 import { createDmxView } from './views/dmx.js';
 import { createFixtureEditor, createFixtureList } from './views/fixtures.js';
 import { createGroupEditor } from './views/groups.js';
 import { createLiveView } from './views/live.js';
 import { createSceneEditor, createSceneList } from './views/scenes.js';
+import { createSwitchEditor } from './views/switches.js';
 
 const MESSAGE_MS = 5000;
 const page = Object.fromEntries(
@@ -23,8 +25,9 @@ const views = {
   live: createLiveView,
   scenes: (context, id) => (id ? createSceneEditor(context, id) : createSceneList(context)),
   fixtures: (context, id) => (id ? createFixtureEditor(context, id) : createFixtureList(context)),
-  // The list of groups is part of the fixture list.
+  // The lists of groups and switches are part of the fixture list.
   groups: (context, id) => (id ? createGroupEditor(context, id) : createFixtureList(context)),
+  switches: (context, id) => (id ? createSwitchEditor(context, id) : createFixtureList(context)),
   audio: createAudioView,
   dmx: createDmxView,
 };
@@ -44,8 +47,10 @@ const app = {
   state: null,
   scenes: [],
   devices: [], // as they are patched
-  fixtures: [], // the same, but with an entry for each section
+  fixtures: [], // what scenes and groups can use, with an entry for each section
   groups: [],
+  switches: [],
+  switchBar: null,
   change: createSender((change) => request('PATCH', 'api/state', change).then(showState), showError),
   // Starts a scene or clears a part.
   changeLayers(change) {
@@ -76,6 +81,12 @@ const app = {
   },
 };
 
+const switchBar = app.switchBar = createSwitchBar(async (id, state) => {
+  const result = await request('PUT', `api/switches/${id}/state`, { state });
+  showState(result);
+  return result;
+}, showError);
+
 // --- Messages and connection ---
 
 function showMessage(text, isError = false) {
@@ -104,6 +115,7 @@ function showConnection() {
   page.tools.inert = !online;
   page.controls.inert = !online;
   page.blackout.disabled = !online;
+  if (!online) switchBar.releaseAll();
 }
 
 // --- State and show ---
@@ -135,12 +147,14 @@ function showState(state) {
 }
 
 async function loadShow() {
-  const [scenes, fixtures, groups, state] = await Promise.all(
-    ['api/scenes', 'api/fixtures', 'api/groups', 'api/state'].map((path) => request('GET', path)));
+  const [scenes, fixtures, groups, switches, state] = await Promise.all(
+    ['api/scenes', 'api/fixtures', 'api/groups', 'api/switches', 'api/state'].map((path) => request('GET', path)));
   app.scenes = scenes;
   app.devices = fixtures;
-  app.fixtures = splitIntoSections(fixtures);
+  app.fixtures = splitIntoSections(fixtures).filter((fixture) => capabilitiesOf(fixture).length > 0);
   app.groups = groups;
+  app.switches = switches;
+  switchBar.setSwitches(switches);
   loadedRevisions = JSON.stringify(state.revisions);
   showState(state);
 }
@@ -203,7 +217,7 @@ async function openView(isRefresh = false) {
   page.sliders.hidden = !view.controls;
   if (app.state) view.showState?.(app.state);
   for (const link of page.navigation.querySelectorAll('a')) {
-    if (link.hash === `#/${name === 'groups' ? 'fixtures' : name}`) link.setAttribute('aria-current', 'page');
+    if (link.hash === `#/${['groups', 'switches'].includes(name) ? 'fixtures' : name}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   document.title = `${t(`nav.${name}`)} · Uniglow`;

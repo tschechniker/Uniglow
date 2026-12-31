@@ -24,10 +24,23 @@ size_t Show::findGroup(uint32_t id) const {
   return kNotFound;
 }
 
+size_t Show::findSwitch(uint32_t id) const {
+  for (size_t i = 0; i < switchCount; ++i) {
+    if (switches[i].id == id) return i;
+  }
+  return kNotFound;
+}
+
+size_t Show::findControllable(uint32_t id) const {
+  const size_t index = findFixture(id);
+  return index == kNotFound || patch.capabilities(index).isEmpty() ? kNotFound : index;
+}
+
 void Show::clear() {
   while (patch.size() > 0) patch.remove(patch.size() - 1);
   sceneCount = 0;
   groupCount = 0;
+  switchCount = 0;
 }
 
 }  // namespace uniglow

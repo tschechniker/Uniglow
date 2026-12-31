@@ -237,6 +237,7 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   if (path == "/api/scenes") return handleScenes(request, body);
   if (path == "/api/fixtures") return handleFixtures(request, body);
   if (path == "/api/groups") return handleGroups(request, body);
+  if (path == "/api/switches") return handleSwitches(request, body);
   if (path == "/api/effects") {
     return request.method == HttpMethod::Get ? showEffects() : error(405, "method_not_allowed");
   }
@@ -248,6 +249,10 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   }
   if (readId(path, "/api/groups/", id, rest) && rest.empty()) {
     return handleGroup(request, body, id);
+  }
+  if (readId(path, "/api/switches/", id, rest)) {
+    if (rest.empty()) return handleSwitch(request, body, id);
+    if (rest == "/state") return handleSwitchState(request, body, id);
   }
   if (readId(path, "/api/scenes/", id, rest)) {
     if (rest.empty()) return handleScene(request, body, id);
@@ -661,6 +666,84 @@ ApiResponse Api::listGroups() {
   return finish(json);
 }
 
+// --- Switches ---
+
+ApiResponse Api::handleSwitches(const HttpRequest& request, std::string_view body) {
+  if (request.method == HttpMethod::Get) return listSwitches();
+  if (request.method == HttpMethod::Post) return saveSwitch(request, body, 0);
+  return error(405, "method_not_allowed");
+}
+
+ApiResponse Api::handleSwitch(const HttpRequest& request, std::string_view body, uint32_t id) {
+  if (request.method == HttpMethod::Get) return showSwitch(id);
+  if (request.method == HttpMethod::Put) return saveSwitch(request, body, id);
+  if (request.method != HttpMethod::Delete) return error(405, "method_not_allowed");
+  const EditResult result = controller_.deleteSwitch(id);
+  return result == EditResult::Ok ? done() : editError(result);
+}
+
+// Operates a switch. While a momentary one is held, "hold" must arrive more
+// often than Controller::kHoldMs.
+ApiResponse Api::handleSwitchState(const HttpRequest& request, std::string_view body,
+                                   uint32_t id) {
+  if (request.method != HttpMethod::Put) return error(405, "method_not_allowed");
+  ApiResponse problem;
+  if (!parseBody(request, body, problem)) return problem;
+  const JsonValue root = document_.root();
+  if (!hasOnlyMembers(root, {"state"})) return error(400, "unknown_field");
+  char buffer[8];
+  std::string_view state;
+  SwitchAction action = SwitchAction::Off;
+  if (!root["state"].getText(buffer, sizeof(buffer), state)) {
+    return error(400, "invalid_value", "state");
+  }
+  if (state == "on") {
+    action = SwitchAction::On;
+  } else if (state == "hold") {
+    action = SwitchAction::Hold;
+  } else if (state != "off") {
+    return error(400, "invalid_value", "state");
+  }
+  const EditResult result = controller_.operateSwitch(id, action);
+  return result == EditResult::Ok ? showState() : editError(result);
+}
+
+ApiResponse Api::saveSwitch(const HttpRequest& request, std::string_view body, uint32_t id) {
+  ApiResponse failed;
+  if (!parseBody(request, body, failed)) return failed;
+  const JsonValue root = document_.root();
+  if (id != 0 && controller_.show().findSwitch(id) == Show::kNotFound) {
+    return error(404, "not_found");
+  }
+  ShowSwitch entry;
+  JsonProblem problem;
+  if (!readSwitch(root, controller_.show(), false, entry, problem)) return error(400, problem.code, problem.field);
+  uint32_t revision = 0;
+  const bool isNew = id == 0;
+  if (!isNew && !root["revision"].get(revision)) return error(400, "invalid_value", "revision");
+  const EditResult result = controller_.saveSwitch(id, revision, entry);
+  if (result != EditResult::Ok) return editError(result);
+  return showSwitch(id, isNew ? kCreated : kOk);
+}
+
+ApiResponse Api::showSwitch(uint32_t id, uint16_t status) {
+  const Show& show = controller_.show();
+  const size_t index = show.findSwitch(id);
+  if (index == Show::kNotFound) return error(404, "not_found");
+  JsonWriter json = writer();
+  writeSwitch(json, show.switches[index]);
+  return finish(json, status);
+}
+
+ApiResponse Api::listSwitches() {
+  const Show& show = controller_.show();
+  JsonWriter json = writer();
+  json.beginArray();
+  for (size_t i = 0; i < show.switchCount; ++i) writeSwitch(json, show.switches[i]);
+  json.endArray();
+  return finish(json);
+}
+
 // --- Live events ---
 
 // Layers have one array for each fixture: the id, then the scenes for color,
@@ -678,6 +761,7 @@ void Api::writeState(JsonWriter& json) const {
       .member("scenes", live.revisions.scenes)
       .member("fixtures", live.revisions.fixtures)
       .member("groups", live.revisions.groups)
+      .member("switches", live.revisions.switches)
       .member("settings", live.revisions.settings)
       .endObject()
       .key("layers")
@@ -696,6 +780,11 @@ void Api::writeState(JsonWriter& json) const {
       .member("automatic", live.automatic)
       .key("held");
   writeParts(json, live.held);
+  json.key("switchesOn").beginArray();
+  for (size_t i = 0; i < show.switchCount; ++i) {
+    if (live.switchesOn.has(show.switches[i].id)) json.value(show.switches[i].id);
+  }
+  json.endArray();
   json.key("simulation")
       .beginObject()
       .member("bpm", live.bpm)
