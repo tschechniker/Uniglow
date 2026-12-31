@@ -6,8 +6,10 @@
 
 | File | For |
 |---|---|
-| `uniglow-@VERSION@-linux-x86_64.tar.gz` | Linux on PCs and servers |
-| `uniglow-@VERSION@-linux-arm64.tar.gz` | Linux on 64-bit ARM, for example Raspberry Pi 3 and later with a 64-bit system |
+| `uniglow_@VERSION@_amd64.deb` | Debian and Ubuntu on PCs and servers |
+| `uniglow_@VERSION@_arm64.deb` | Debian, Ubuntu and Raspberry Pi OS on 64-bit ARM, for example Raspberry Pi 3 and later |
+| `uniglow-@VERSION@-linux-x86_64.tar.gz` | other Linux systems on PCs and servers |
+| `uniglow-@VERSION@-linux-arm64.tar.gz` | other Linux systems on 64-bit ARM |
 | `uniglow-@VERSION@-esp32s3_n16r8-full.bin` | ESP32-S3-DevKitC-1 N16R8 |
 | `uniglow-@VERSION@-lolin_s3-full.bin` | LOLIN S3 (not tested on a real board) |
 | `uniglow-@VERSION@-arduino_nano_esp32-full.bin` | Arduino Nano ESP32 (not tested on a real board) |

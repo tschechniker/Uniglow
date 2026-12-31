@@ -112,6 +112,10 @@ jobs:
       - run: test/integration/run.py
         env:
           UNIGLOW_BINARY: .pio/build/linux_release/uniglow
+      # Installs, updates and removes the Debian package on this machine.
+      - run: test/debian/run.py
+        env:
+          UNIGLOW_TEST_INSTALL: "1"
       - name: Pack the program
         if: inputs.version
         env:
@@ -123,11 +127,14 @@ jobs:
           strip "dist/$name/uniglow"
           "dist/$name/uniglow" --demo --fast --seconds 1 | grep -F "Uniglow $VERSION "
           tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"
+          scripts/build_deb.py .pio/build/linux_release/uniglow dist
       - if: inputs.version
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-linux-${{ matrix.arch }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.deb
           if-no-files-found: error
 
   esp32:

@@ -1,0 +1,14 @@
+Package: uniglow
+Version: @VERSION@
+Architecture: @ARCHITECTURE@
+Maintainer: Tobias Tschech <tschechniker@users.noreply.github.com>
+Installed-Size: @SIZE@
+Section: sound
+Priority: optional
+Homepage: https://github.com/tschechniker/Uniglow
+Description: controller for DMX lighting that reacts to music
+ Uniglow computes light and movement effects for DMX lights, including moving
+ heads, and adapts them to music. It is operated in the browser and sends
+ through a uDMX USB adapter.
+ .
+ Each user starts it with: systemctl --user enable --now uniglow

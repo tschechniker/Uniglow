@@ -131,7 +131,14 @@ Uniglow always sends the value, even without a scene and during a blackout. Scen
 
 Download the files from the [releases page](https://github.com/tschechniker/Uniglow/releases). `SHA256SUMS` contains the checksums: `sha256sum --check --ignore-missing SHA256SUMS`.
 
-**Linux:** choose `x86_64` for PCs or `arm64` for 64-bit ARM, for example a Raspberry Pi 3 or later with a 64-bit system. The program needs no other packages.
+**Debian, Ubuntu and Raspberry Pi OS:** choose `amd64` for PCs or `arm64` for a Raspberry Pi 3 or later with a 64-bit system. See [Run as a service](#run-as-a-service).
+
+```sh
+sudo apt install ./uniglow_*_amd64.deb
+systemctl --user enable --now uniglow
+```
+
+**Other Linux systems:** choose `x86_64` for PCs or `arm64` for 64-bit ARM, for example a Raspberry Pi 3 or later with a 64-bit system. The program needs no other packages.
 
 ```sh
 tar -xzf uniglow-*-linux-x86_64.tar.gz
@@ -142,7 +149,27 @@ Then open <http://localhost:8080>.
 
 To control real lights, see [Connect lights to Linux](#connect-lights-to-linux).
 
-**ESP32:** three boards are supported. All have an ESP32-S3, 16 MB of flash and 8 MB of PSRAM.
+### Run as a service
+
+The Debian package installs Uniglow as a service of the user, not of the system. Only this way it can listen to the sound of your desktop. `systemctl --user enable --now uniglow` starts it now and at every login. Do this as the user who controls the lights, without `sudo`.
+
+| What | Where |
+|---|---|
+| [Settings](#configuration-file) for all users | `/etc/uniglow/uniglow.conf`, at first without any effect |
+| Your show | `~/.local/share/uniglow` |
+| Messages | `journalctl --user -u uniglow` |
+| Restart, for example after changing the settings | `systemctl --user restart uniglow` |
+
+- **Without a desktop,** for example on a Raspberry Pi, Uniglow should start without a login: `sudo loginctl enable-linger $USER`. To [listen to a sound card](#without-a-sound-service), your user must also be in the group `audio`.
+- **From other devices:** at first, only the computer itself can open the web interface. Set `listen = 0.0.0.0` in the settings to change that. Everyone in the network can then control Uniglow without a password.
+- **Updates** never restart Uniglow, so that the lights stay on during a show. The new version runs after the next restart.
+- **Removing the package** stops Uniglow. The shows of all users stay, even with `apt purge`.
+
+The installation was only tested on Ubuntu 24.04, not on a Raspberry Pi.
+
+### Install on the ESP32
+
+Three boards are supported. All have an ESP32-S3, 16 MB of flash and 8 MB of PSRAM.
 
 | Board | `<board>` | Tested |
 |---|---|---|
@@ -230,7 +257,7 @@ You need a uDMX adapter by anyma or a clone. Uniglow finds these, and only on Li
 | `16c0:05dc` | with the product name `uDMX`, because many other devices use the same numbers |
 | `03eb:8888` | the clone D512 by AVLdiy, not tested |
 
-Allow Uniglow once to use the adapter. The file is next to the program in the release, and in `scripts` in this repository:
+The Debian package allows Uniglow to use the adapter. With the archive or your own build, do it once yourself. The file is next to the program in the release, and in `scripts` in this repository:
 
 ```sh
 sudo cp 60-uniglow-udmx.rules /etc/udev/rules.d/
@@ -308,7 +335,7 @@ On Linux, Uniglow reads its options from a file at the start. It takes the first
 1. `~/.config/uniglow/uniglow.conf`, or `$XDG_CONFIG_HOME/uniglow/uniglow.conf` if that variable is set
 2. `/etc/uniglow/uniglow.conf`, for all users of the computer
 
-The two are never combined: with a file of your own, the one in `/etc` has no effect. With `--config`, Uniglow reads only the file you name. You create the files yourself, Uniglow never changes them. Without a file, the defaults apply.
+The two are never combined: with a file of your own, the one in `/etc` has no effect. With `--config`, Uniglow reads only the file you name. You create the files yourself, or the Debian package installs the one in `/etc`. Uniglow never changes them. Without a file, the defaults apply.
 
 ```ini
 # Everyone in the network can control Uniglow without a password.
@@ -367,7 +394,7 @@ Use `--fast` to skip the waiting and `--seconds N` to change the length.
 
 ## Build the firmware
 
-Use the name of your board: `esp32s3_n16r8`, `lolin_s3` or `arduino_nano_esp32`. The Arduino Nano ESP32 needs the [preparation above](#install-a-release) before the first upload.
+Use the name of your board: `esp32s3_n16r8`, `lolin_s3` or `arduino_nano_esp32`. The Arduino Nano ESP32 needs the [preparation above](#install-on-the-esp32) before the first upload.
 
 ```sh
 pio run -e esp32s3_n16r8
@@ -418,6 +445,7 @@ test/integration/run.py             # tests of the running program
 test/embed_web/run.py               # tests of the script that embeds the web files
 test/storage/run.py                 # tests of the storage, with ESP-IDF also for the ESP32
 test/udmx/run.py                    # tests of the uDMX adapter, with a simulated kernel
+test/debian/run.py                  # tests of the Debian package, needs "pio run -e linux_release"
 test/commit-msg/run.sh              # tests of the commit message check
 test/hardware/run.py                # compares the wiring diagrams with the pins of the firmware
 test/release/run.py                 # tests of the version rules, needs git-cliff for all of them
