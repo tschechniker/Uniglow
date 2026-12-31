@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -40,10 +41,10 @@ class Adapter {
   void close();
   bool isOpen() const { return file_ >= 0; }
 
-  // Waits until the adapter has all channels, at most half a second. There is no
-  // way to send only some of them on purpose: adapters crash after many short
-  // transfers.
-  Problem send(const Universe& universe);
+  // Sends the first channels, the adapter keeps the others. Waits until it has
+  // them, at most half a second. Always use the same number while the lights stay
+  // the same: an adapter crashed after many short transfers of different lengths.
+  Problem send(const Universe& universe, size_t channelCount = kUniverseSize);
 
  private:
   Kernel& kernel_;

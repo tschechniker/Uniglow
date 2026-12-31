@@ -6,7 +6,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 
 > **Experiment:** Uniglow was created as an experiment with [Claude Code](https://claude.com/claude-code). Use it at your own risk.
 
-> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. The ESP32 cannot listen to real music yet. Linux can send through a uDMX USB adapter, also not tried with a real light yet.
+> **Early development:** the ESP32 sends a DMX signal, but **nobody has tried it with a real light yet**. The ESP32 cannot listen to real music yet. Linux can send through a uDMX USB adapter, tried with real lights and one adapter for about ten minutes.
 
 ## Status
 
@@ -27,7 +27,7 @@ Uniglow is an open-source controller for DMX lighting, including moving heads. I
 | Web interface: live view, scenes, fixtures, audio, DMX monitor | works on Linux and the ESP32 |
 | ESP32 with its own Wi-Fi network | works, tested briefly on one board |
 | Saving scenes, fixtures, groups and settings | works on Linux and the ESP32 |
-| DMX output through a uDMX USB adapter | works on Linux: checked briefly with one adapter without a light, see [Connect lights to Linux](#connect-lights-to-linux) |
+| DMX output through a uDMX USB adapter | works on Linux: checked with real lights and one adapter for about ten minutes, see [Connect lights to Linux](#connect-lights-to-linux) |
 | Linux | works |
 | Raspberry Pi and Docker | planned |
 | Art-Net, sACN and other USB adapters | planned |
@@ -209,7 +209,7 @@ Then plug the adapter in again. The rule allows all users of the computer to use
 | `simulated` | never sends to real lights |
 
 - **Unplugged:** Uniglow reports a fault and continues when the adapter is back.
-- **Speed:** the adapter needs about 40 ms for a frame, so the lights receive up to 25 frames per second. The ESP32 sends 40.
+- **Speed:** the adapter needs at least 40 ms for all 512 channels, and sometimes several times as long. Uniglow only sends the channels up to the last light, in blocks of 32. So give your lights low addresses without big gaps, then the light fades smoothly.
 - **At the end,** Uniglow sets all channels to 0. If it crashes or is killed, the adapter keeps repeating the last values: unplug it to stop them.
 - **One program at a time:** Uniglow reports a fault while another program uses the adapter.
 - **Short break:** according to its source code, the firmware sends a break of 88 µs. The standard asks for at least 92 µs, so a few lights may not react.

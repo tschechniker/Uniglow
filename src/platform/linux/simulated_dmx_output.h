@@ -5,12 +5,13 @@
 #include <cstdint>
 #include <cstdio>
 
+#include "platform/linux/paced_dmx_output.h"
 #include "uniglow/dmx.h"
 
 namespace uniglow {
 
 // Prints channel values instead of sending them.
-class SimulatedDmxOutput : public DmxOutput {
+class SimulatedDmxOutput : public PacedDmxOutput {
  public:
   // Prints the first channelCount channels of every nth frame, or nothing
   // without a file.

@@ -31,7 +31,10 @@ class DmxAddress {
 // The 512 channel values of one DMX universe, indexed from 0.
 class Universe {
  public:
-  void clear() { channels_.fill(0); }
+  void clear() {
+    channels_.fill(0);
+    usedSize_ = 0;
+  }
 
   // Returns false and changes nothing if the index is outside the universe.
   bool set(size_t index, uint8_t value);
@@ -42,8 +45,13 @@ class Universe {
   const uint8_t* data() const { return channels_.data(); }
   static constexpr size_t size() { return kUniverseSize; }
 
+  // One more than the highest index that was set since the last clear(), whatever
+  // its value is. All channels from there on are 0.
+  size_t usedSize() const { return usedSize_; }
+
  private:
   std::array<uint8_t, kUniverseSize> channels_{};
+  size_t usedSize_ = 0;
 };
 
 enum class DmxState : uint8_t {

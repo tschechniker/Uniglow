@@ -28,7 +28,8 @@ int fail(const std::string& problem) {
   return 1;
 }
 
-std::unique_ptr<uniglow::DmxOutput> openDmx(uniglow::DmxChoice choice, uniglow::Kernel& kernel) {
+std::unique_ptr<uniglow::PacedDmxOutput> openDmx(uniglow::DmxChoice choice,
+                                                 uniglow::Kernel& kernel) {
   if (choice == uniglow::DmxChoice::Simulated) {
     return std::make_unique<uniglow::SimulatedDmxOutput>(nullptr, 0, 1);
   }
@@ -93,7 +94,10 @@ int serve(const uniglow::Options& options) {
   ::sigaction(SIGTERM, &action, nullptr);
 
   const auto output = openDmx(options.dmx, kernel);
-  const uniglow::RenderThread render(*controller, *output);
+  const uniglow::RenderThread render(*output, [&](uint32_t nowMs) -> const uniglow::Universe& {
+    controller->setDmxState(output->state());
+    return controller->renderFrame(nowMs);
+  });
 
   std::printf("Uniglow %s\n", uniglow::version());
   std::printf("DMX output: %s\n", describe(options.dmx));

@@ -62,6 +62,19 @@ static void test_universe_clear() {
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(511));
 }
 
+static void test_universe_knows_how_far_it_is_used() {
+  Universe universe;
+  TEST_ASSERT_EQUAL(0, universe.usedSize());
+  universe.set(0, 0);  // the value does not matter
+  TEST_ASSERT_EQUAL(1, universe.usedSize());
+  universe.set(511, 0);
+  universe.set(3, 1);
+  universe.set(512, 1);
+  TEST_ASSERT_EQUAL(512, universe.usedSize());
+  universe.clear();
+  TEST_ASSERT_EQUAL(0, universe.usedSize());
+}
+
 static void test_timing_fits_into_40_frames_per_second() {
   TEST_ASSERT_EQUAL_UINT32(4, DmxTiming::kBitUs);
   TEST_ASSERT_EQUAL_UINT32(200, DmxTiming::kBreakUs);
@@ -177,6 +190,7 @@ int main() {
   RUN_TEST(test_universe_stores_first_and_last_channel);
   RUN_TEST(test_universe_ignores_indexes_outside);
   RUN_TEST(test_universe_clear);
+  RUN_TEST(test_universe_knows_how_far_it_is_used);
   RUN_TEST(test_timing_fits_into_40_frames_per_second);
   RUN_TEST(test_frame_has_start_code_and_all_channels);
   RUN_TEST(test_buffer_sends_nothing_before_the_first_frame);
