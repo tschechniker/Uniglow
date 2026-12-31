@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 
+#include "platform/linux/config_file.h"
 #include "platform/linux/console_demo.h"
 #include "platform/linux/file_storage.h"
 #include "platform/linux/kernel.h"
@@ -100,6 +101,9 @@ int serve(const uniglow::Options& options) {
   });
 
   std::printf("Uniglow %s\n", uniglow::version());
+  if (!options.configFile.empty()) {
+    std::printf("Configuration: %s\n", options.configFile.c_str());
+  }
   std::printf("DMX output: %s\n", describe(options.dmx));
   std::printf("Data directory: %s\n", data.c_str());
   if (!isLocal) {
@@ -111,6 +115,28 @@ int serve(const uniglow::Options& options) {
   std::fflush(stdout);
   server->run(stopRequested);
   return controller->saveLiveState(0, true) ? 0 : 1;
+}
+
+// Returns the options of the configuration file and, above them, of the command line.
+bool addConfigFile(int argc, char** argv, uniglow::Options& options, std::string& problem) {
+  const bool required = !options.configFile.empty();
+  const std::string path = required ? options.configFile : uniglow::defaultConfigFile();
+  if (path.empty()) return true;
+  uniglow::Options merged;
+  switch (uniglow::loadConfigFile(path, merged, problem)) {
+    case uniglow::ConfigResult::Loaded:
+      break;
+    case uniglow::ConfigResult::Missing:
+      return !required;
+    case uniglow::ConfigResult::Invalid:
+      return false;
+  }
+  // Host names on the command line replace those of the file, like any other option.
+  if (!options.allowedHosts.empty()) merged.allowedHosts.clear();
+  if (!uniglow::parseOptions(argc, argv, merged, problem)) return false;
+  merged.configFile = path;
+  options = merged;
+  return true;
 }
 
 }  // namespace
@@ -127,5 +153,7 @@ int main(int argc, char** argv) {
     uniglow::printUsage(stdout);
     return 0;
   }
-  return options.demo ? uniglow::runConsoleDemo(options.seconds, options.fast) : serve(options);
+  if (options.demo) return uniglow::runConsoleDemo(options.seconds, options.fast);
+  if (!addConfigFile(argc, argv, options, problem)) return fail(problem);
+  return serve(options);
 }

@@ -29,6 +29,8 @@ from pulse_server import PulseServer  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = os.environ.get("UNIGLOW_BINARY", str(ROOT / ".pio/build/native/uniglow"))
 TIMEOUT = 5
+# Never reads the configuration of the person who runs the tests.
+os.environ["XDG_CONFIG_HOME"] = "/does/not/exist"
 
 
 class Program:
@@ -760,7 +762,7 @@ class CommandLineTest(unittest.TestCase):
     def test_invalid_options(self):
         for arguments in (["--dmx"], ["--dmx", "x"], ["--port"], ["--port", "x"], ["--port", "65536"], ["--port", "-1"],
                           ["--listen", "example"], ["--listen", "::"], ["--allow-host", "a:1"],
-                          ["--web", ""], ["--data", ""], ["--other"], ["extra"]):
+                          ["--web", ""], ["--data", ""], ["--config"], ["--config", ""], ["--other"], ["extra"]):
             result = self.run_program(*arguments)
             self.assertEqual(2, result.returncode, arguments)
             self.assertIn("Usage:", result.stderr)
@@ -780,6 +782,85 @@ class CommandLineTest(unittest.TestCase):
     def test_help_and_demo(self):
         self.assertIn("--port", self.run_program("--help").stdout)
         self.assertIn("41 frames", self.run_program("--demo", "--fast", "--seconds", "1").stdout)
+
+
+class ConfigFileTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = pathlib.Path(directory.name)
+        self.file = self.root / "uniglow" / "uniglow.conf"
+        self.file.parent.mkdir()
+
+    def run_program(self, *arguments):
+        return subprocess.run([BINARY, *arguments], capture_output=True, text=True, timeout=TIMEOUT,
+                              env={**os.environ, "XDG_CONFIG_HOME": str(self.root)})
+
+    def start(self, *arguments):
+        # Program() sets the port, the data and the DMX output on the command line.
+        program = Program(self.root / "data", *arguments)
+        self.addCleanup(program.stop)
+        return program
+
+    def host_status(self, program, host):
+        connection = http.client.HTTPConnection("127.0.0.1", program.port, timeout=TIMEOUT)
+        try:
+            connection.request("GET", "/api/state", headers={"Host": f"{host}:{program.port}"})
+            return connection.getresponse().status
+        finally:
+            connection.close()
+
+    def test_settings_and_precedence(self):
+        self.file.write_bytes(b"# A comment\r\n\r\n  allow-host=one.example \r\n"
+                              b"allow-host = two.example\n\tport\t=\t1\ndmx = udmx\n"
+                              b"data = /dev/null/data")
+        program = self.start("--config", str(self.file))
+        self.assertIn(f"Configuration: {self.file}", program.output)
+        self.assertIn("DMX output: simulated", program.output)
+        for host, status in (("one.example", 200), ("two.example", 200), ("three.example", 403)):
+            self.assertEqual(status, self.host_status(program, host), host)
+
+    def test_host_names_on_the_command_line_replace_those_of_the_file(self):
+        self.file.write_text("allow-host = one.example\nallow-host = two.example\n")
+        program = self.start("--config", str(self.file), "--allow-host", "three.example",
+                             "--allow-host", "four.example")
+        for host, status in (("one.example", 403), ("two.example", 403),
+                             ("three.example", 200), ("four.example", 200)):
+            self.assertEqual(status, self.host_status(program, host), host)
+
+    def test_default_file(self):
+        self.file.write_text("data = /dev/null/data\n")
+        result = self.run_program("--dmx", "simulated", "--port", "0")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("/dev/null/data", result.stderr)
+
+    def test_missing_file(self):
+        self.assertNotIn("Configuration:", self.start().output)
+        result = self.run_program("--config", str(self.root / "missing"))
+        self.assertEqual(1, result.returncode)
+        self.assertIn("cannot open", result.stderr)
+
+    def test_invalid_files(self):
+        for line in (b"port", b"= 1", b"port =", b"port = 65536", b"port = 80 # web", b"Port = 80",
+                     b"other = 1", b"--port = 80", b"seconds = 1", b"config = /a", b"listen = ::",
+                     b"dmx = x", b"allow-host = a:1", b"data = ~/show", b"data =", b"web = web",
+                     b"data = /tmp\0x", b"\xff\xfe"):
+            self.file.write_bytes(b"# first\n" + line + b"\n")
+            result = self.run_program()
+            self.assertEqual(1, result.returncode, line)
+            self.assertIn(f"{self.file}, line 2: ", result.stderr)
+
+    def test_unreadable_files(self):
+        self.file.write_bytes(b"#" * (64 * 1024 + 1))
+        for path in (self.file, self.root, "/dev/zero"):
+            result = self.run_program("--config", str(path))
+            self.assertEqual(1, result.returncode, path)
+            self.assertIn(str(path), result.stderr)
+
+    def test_help_and_demo_ignore_the_file(self):
+        self.file.write_text("broken")
+        self.assertEqual(0, self.run_program("--help").returncode)
+        self.assertEqual(0, self.run_program("--demo", "--fast", "--seconds", "1").returncode)
 
 
 if __name__ == "__main__":

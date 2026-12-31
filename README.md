@@ -296,9 +296,29 @@ Uniglow saves everything you change in `~/.local/share/uniglow`, or in `$XDG_DAT
 | `--dmx OUTPUT` | `auto`, `udmx` or `simulated`, see [Connect lights to Linux](#connect-lights-to-linux) |
 | `--listen ADDRESS` | also reachable from the network, for example `0.0.0.0` |
 | `--allow-host NAME` | also answer to this host name, for example behind a DNS name |
+| `--config FILE` | another [configuration file](#configuration-file) |
 | `--help` | all options |
 
 > **No password:** by default, only your own computer can reach Uniglow. With `--listen`, everyone in the network can control it. Never make it reachable from the internet.
+
+### Configuration file
+
+On Linux, Uniglow reads its options from `~/.config/uniglow/uniglow.conf` at the start, or from `$XDG_CONFIG_HOME/uniglow/uniglow.conf` if that variable is set. You create the file yourself, Uniglow never changes it. Without the file, the defaults apply.
+
+```ini
+# Everyone in the network can control Uniglow without a password.
+listen = 0.0.0.0
+port = 8080
+allow-host = stage.example
+allow-host = light.example
+dmx = udmx
+data = /srv/uniglow
+```
+
+- **Names:** the same as the options above without `--`: `port`, `data`, `dmx`, `listen`, `allow-host` and, for development, `web`.
+- **Format:** one setting per line, without quotation marks. Comments need a line of their own that starts with `#`. Directories need a full path, `~` does not work.
+- **Command line:** options there replace those in the file. A single `--allow-host` replaces all host names in the file.
+- **Mistakes:** Uniglow does not start and names the line.
 
 ### Listen to music
 
