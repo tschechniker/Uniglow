@@ -31,6 +31,7 @@ BINARY = os.environ.get("UNIGLOW_BINARY", str(ROOT / ".pio/build/native/uniglow"
 TIMEOUT = 5
 # Never reads the configuration of the person who runs the tests.
 os.environ["XDG_CONFIG_HOME"] = "/does/not/exist"
+os.environ["UNIGLOW_SYSTEM_CONFIG"] = "/does/not/exist"
 
 
 class Program:
@@ -791,10 +792,12 @@ class ConfigFileTest(unittest.TestCase):
         self.root = pathlib.Path(directory.name)
         self.file = self.root / "uniglow" / "uniglow.conf"
         self.file.parent.mkdir()
+        self.system_file = self.root / "system.conf"
 
     def run_program(self, *arguments):
         return subprocess.run([BINARY, *arguments], capture_output=True, text=True, timeout=TIMEOUT,
-                              env={**os.environ, "XDG_CONFIG_HOME": str(self.root)})
+                              env={**os.environ, "XDG_CONFIG_HOME": str(self.root),
+                                   "UNIGLOW_SYSTEM_CONFIG": str(self.system_file)})
 
     def start(self, *arguments):
         # Program() sets the port, the data and the DMX output on the command line.
@@ -833,6 +836,42 @@ class ConfigFileTest(unittest.TestCase):
         result = self.run_program("--dmx", "simulated", "--port", "0")
         self.assertEqual(1, result.returncode)
         self.assertIn("/dev/null/data", result.stderr)
+
+    def test_file_of_the_computer(self):
+        self.system_file.write_text("data = /dev/null/system\n")
+        result = self.run_program("--dmx", "simulated", "--port", "0")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("/dev/null/system", result.stderr)
+
+        self.system_file.write_text("broken\n")
+        result = self.run_program()
+        self.assertEqual(1, result.returncode)
+        self.assertIn(f"{self.system_file}, line 1: ", result.stderr)
+
+    def test_file_of_the_user_replaces_the_one_of_the_computer(self):
+        # Not even read, so its mistakes do not matter.
+        self.system_file.write_text("broken\n")
+        self.file.write_text("data = /dev/null/user\n")
+        result = self.run_program("--dmx", "simulated", "--port", "0")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("/dev/null/user", result.stderr)
+
+        # A mistake is reported instead of silently using the other file.
+        self.system_file.write_text("data = /dev/null/system\n")
+        self.file.write_text("broken\n")
+        self.assertIn(f"{self.file}, line 1: ", self.run_program().stderr)
+
+    def test_chosen_file_replaces_the_others(self):
+        self.file.write_text("broken\n")
+        self.system_file.write_text("broken\n")
+        chosen = self.root / "chosen.conf"
+        chosen.write_text("data = /dev/null/chosen\n")
+        result = self.run_program("--config", str(chosen), "--dmx", "simulated", "--port", "0")
+        self.assertIn("/dev/null/chosen", result.stderr)
+        # A missing one is a mistake, even if there are others.
+        result = self.run_program("--config", str(self.root / "missing"))
+        self.assertEqual(1, result.returncode)
+        self.assertIn("cannot open", result.stderr)
 
     def test_missing_file(self):
         self.assertNotIn("Configuration:", self.start().output)

@@ -303,7 +303,12 @@ Uniglow saves everything you change in `~/.local/share/uniglow`, or in `$XDG_DAT
 
 ### Configuration file
 
-On Linux, Uniglow reads its options from `~/.config/uniglow/uniglow.conf` at the start, or from `$XDG_CONFIG_HOME/uniglow/uniglow.conf` if that variable is set. You create the file yourself, Uniglow never changes it. Without the file, the defaults apply.
+On Linux, Uniglow reads its options from a file at the start. It takes the first one that exists:
+
+1. `~/.config/uniglow/uniglow.conf`, or `$XDG_CONFIG_HOME/uniglow/uniglow.conf` if that variable is set
+2. `/etc/uniglow/uniglow.conf`, for all users of the computer
+
+The two are never combined: with a file of your own, the one in `/etc` has no effect. With `--config`, Uniglow reads only the file you name. You create the files yourself, Uniglow never changes them. Without a file, the defaults apply.
 
 ```ini
 # Everyone in the network can control Uniglow without a password.
