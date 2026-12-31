@@ -3,7 +3,6 @@
 
 #include <cerrno>
 #include <cstdlib>
-#include <string_view>
 
 #include "uniglow/http.h"
 
@@ -36,12 +35,49 @@ bool parseDmxChoice(std::string_view text, DmxChoice& choice) {
 
 }  // namespace
 
-std::string defaultDataDirectory() {
-  const char* data = std::getenv("XDG_DATA_HOME");
-  if (data && data[0] == '/') return std::string(data) + "/uniglow";
+std::string xdgDirectory(const char* variable, const char* fallback) {
+  const char* directory = std::getenv(variable);
+  if (directory && directory[0] == '/') return directory;
   const char* home = std::getenv("HOME");
-  if (home && home[0] == '/') return std::string(home) + "/.local/share/uniglow";
+  if (home && home[0] == '/') return std::string(home) + "/" + fallback;
   return {};
+}
+
+std::string defaultDataDirectory() {
+  const std::string directory = xdgDirectory("XDG_DATA_HOME", ".local/share");
+  return directory.empty() ? directory : directory + "/uniglow";
+}
+
+bool isSetting(std::string_view name) {
+  return name == "port" || name == "listen" || name == "allow-host" || name == "web" ||
+         name == "data" || name == "dmx";
+}
+
+bool applySetting(std::string_view name, const std::string& value, Options& options) {
+  if (name == "port") {
+    unsigned long number = 0;
+    if (!parseNumber(value.c_str(), 0, 65535, number)) return false;
+    options.port = static_cast<uint16_t>(number);
+    return true;
+  }
+  if (name == "listen") {
+    options.listenAddress = value;
+    return isIpv4Address(value);
+  }
+  if (name == "allow-host") {
+    options.allowedHosts.push_back(value);
+    return HostPolicy(0).allow(value);
+  }
+  if (name == "dmx") return parseDmxChoice(value, options.dmx);
+  if (name == "data") {
+    options.dataDirectory = value;
+    return !value.empty();
+  }
+  if (name == "web") {
+    options.webDirectory = value;
+    return !value.empty();
+  }
+  return false;
 }
 
 void printUsage(std::FILE* file) {
@@ -63,6 +99,9 @@ void printUsage(std::FILE* file) {
       "                     everyone in the network can control Uniglow without a password\n"
       "  --allow-host NAME  also answer to this host name, can be repeated\n"
       "  --web DIR          development: read the web files from this directory\n"
+      "  --config FILE      read these options from a file, with lines like port = 8080\n"
+      "                     (default: ~/.config/uniglow/uniglow.conf, if it exists).\n"
+      "                     Options on the command line take precedence\n"
       "  --help             show this help\n"
       "\n"
       "  --demo             print a demo show to the console instead\n"
@@ -86,9 +125,8 @@ bool parseOptions(int argc, const char* const* argv, Options& options, std::stri
       options.fast = true;
       continue;
     }
-    const bool known = name == "--port" || name == "--listen" || name == "--allow-host" ||
-                       name == "--web" || name == "--data" || name == "--seconds" ||
-                       name == "--dmx";
+    const bool setting = name.substr(0, 2) == "--" && isSetting(name.substr(2));
+    const bool known = setting || name == "--config" || name == "--seconds";
     if (!known) {
       problem = "unknown option " + std::string(name);
       return false;
@@ -98,28 +136,16 @@ bool parseOptions(int argc, const char* const* argv, Options& options, std::stri
       return false;
     }
     const char* value = argv[++i];
-    unsigned long number = 0;
     bool valid = true;
-    if (name == "--port") {
-      valid = parseNumber(value, 0, 65535, number);
-      options.port = static_cast<uint16_t>(number);
-    } else if (name == "--seconds") {
+    if (setting) {
+      valid = applySetting(name.substr(2), value, options);
+    } else if (name == "--config") {
+      valid = value[0] != '\0';
+      options.configFile = value;
+    } else {
+      unsigned long number = 0;
       valid = parseNumber(value, 1, kMaxSeconds, number);
       options.seconds = static_cast<uint32_t>(number);
-    } else if (name == "--listen") {
-      valid = isIpv4Address(value);
-      options.listenAddress = value;
-    } else if (name == "--allow-host") {
-      valid = HostPolicy(0).allow(value);
-      options.allowedHosts.emplace_back(value);
-    } else if (name == "--dmx") {
-      valid = parseDmxChoice(value, options.dmx);
-    } else if (name == "--data") {
-      valid = value[0] != '\0';
-      options.dataDirectory = value;
-    } else {
-      valid = value[0] != '\0';
-      options.webDirectory = value;
     }
     if (!valid) {
       problem = "invalid value for " + std::string(name) + ": " + value;
