@@ -1,0 +1,60 @@
+name: APT repository
+
+# Runs at the end of every release. Can also be started by hand, for example if
+# only this part of a release has failed. See packaging/apt/README.md.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apt-repository
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and sign
+    runs-on: ubuntu-24.04
+    # Holds the signing key and is only available to main.
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # GitHub Pages replaces everything, so older versions have to be added again.
+      - name: Download the packages of the last five releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          # Releases up to 0.3.0 have no packages.
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
+            [.[] | select((.draft or .prerelease | not)
+              and any(.assets[]; .name | endswith(".deb"))) | .tag_name] | .[:5][]')
+          for tag in $tags; do
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.deb' \
+              --dir "$RUNNER_TEMP/packages"
+          done
+          ls -l "$RUNNER_TEMP/packages"
+      - name: Build the repository
+        env:
+          UNIGLOW_APT_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          mkdir "$RUNNER_TEMP/site"
+          scripts/build_apt_repository.py "$RUNNER_TEMP/packages" "$RUNNER_TEMP/site/apt"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

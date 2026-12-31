@@ -129,16 +129,27 @@ Uniglow always sends the value, even without a scene and during a blackout. Scen
 
 ## Install a release
 
-Download the files from the [releases page](https://github.com/tschechniker/Uniglow/releases). `SHA256SUMS` contains the checksums: `sha256sum --check --ignore-missing SHA256SUMS`.
+### Debian, Ubuntu and Raspberry Pi OS
 
-**Debian, Ubuntu and Raspberry Pi OS:** choose `amd64` for PCs or `arm64` for a Raspberry Pi 3 or later with a 64-bit system. See [Run as a service](#run-as-a-service).
+You need a PC, or a Raspberry Pi 3 or later with a 64-bit system. Add the repository of Uniglow once, then updates arrive with those of your system:
 
 ```sh
-sudo apt install ./uniglow_*_amd64.deb
+sudo wget -O /etc/apt/keyrings/uniglow.asc https://tschechniker.github.io/Uniglow/apt/uniglow.asc
+sudo wget -O /etc/apt/sources.list.d/uniglow.sources https://tschechniker.github.io/Uniglow/apt/uniglow.sources
+sudo apt update
+sudo apt install uniglow
 systemctl --user enable --now uniglow
 ```
 
-**Other Linux systems:** choose `x86_64` for PCs or `arm64` for 64-bit ARM, for example a Raspberry Pi 3 or later with a 64-bit system. The program needs no other packages.
+Then open <http://localhost:8080>. See [Run as a service](#run-as-a-service) for the settings and for computers without a desktop.
+
+The repository starts with the first release after 0.3.0 and offers the last five releases. To remove it, delete the two files.
+
+### Other Linux systems
+
+Download the files from the [releases page](https://github.com/tschechniker/Uniglow/releases). `SHA256SUMS` contains the checksums: `sha256sum --check --ignore-missing SHA256SUMS`.
+
+Choose `x86_64` for PCs or `arm64` for 64-bit ARM, for example a Raspberry Pi 3 or later with a 64-bit system. The program needs no other packages.
 
 ```sh
 tar -xzf uniglow-*-linux-x86_64.tar.gz
@@ -179,7 +190,7 @@ Three boards are supported. All have an ESP32-S3, 16 MB of flash and 8 MB of PSR
 
 > **PSRAM is required:** the ESP32-S3-DevKitC-1 is sold in several variants. Only the one with N16R8 works, the firmware does not start on boards without PSRAM.
 
-Write the complete image for your board with [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/).
+Download the complete image for your board from the [releases page](https://github.com/tschechniker/Uniglow/releases) and write it with [esptool](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/).
 
 ```sh
 esptool --chip esp32s3 write-flash 0x0 uniglow-*-<board>-full.bin
@@ -445,6 +456,7 @@ test/integration/run.py             # tests of the running program
 test/embed_web/run.py               # tests of the script that embeds the web files
 test/storage/run.py                 # tests of the storage, with ESP-IDF also for the ESP32
 test/udmx/run.py                    # tests of the uDMX adapter, with a simulated kernel
+test/apt/run.py                     # tests of the APT repository, with a key made for the test
 test/debian/run.py                  # tests of the Debian package, needs "pio run -e linux_release"
 test/commit-msg/run.sh              # tests of the commit message check
 test/hardware/run.py                # compares the wiring diagrams with the pins of the firmware

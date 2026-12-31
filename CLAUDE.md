@@ -81,6 +81,7 @@ web/                 Weboberfläche
 test/                Unit-Tests
 scripts/             Hilfsskripte
 packaging/debian/    Dateien des Debian-Pakets (Benutzerdienst, Konfiguration, Paketskripte)
+packaging/apt/       Schlüssel, Quellendatei und Anleitung für das APT-Repository
 docs/hardware/       Bauanleitung, Verdrahtungspläne und Tabellen (erzeugt aus wiring.json)
 ```
 
@@ -167,6 +168,7 @@ Die CI prüft Commits mit demselben Skript.
 
 - Ein Release startet nur der Maintainer von Hand über den Workflow `Release` in GitHub Actions.
 - Die Version ergibt sich aus den Conventional Commits, die Regeln stehen in `cliff.toml`. Version nie von Hand ändern, keine Tags oder Releases von Hand anlegen.
+- Das APT-Repository auf GitHub Pages entsteht am Ende des Releases aus den Paketen der letzten fünf Releases, siehe `packaging/apt/README.md`. Der Signaturschlüssel wird nie ohne Zustimmung des Maintainers gewechselt, sonst bekommen Nutzer keine Updates mehr.
 - Kommt eine weitere Stelle mit der Version dazu, wird sie in `scripts/set_version.py` ergänzt.
 - CVE-Funde in der Firmware blockieren das Release. Ausnahmen stehen mit Begründung in `.github/cve-exceptions.json` und brauchen die Zustimmung des Maintainers.
 
@@ -180,6 +182,7 @@ test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
 test/alsa/run.py       # Tests für Soundkarten ohne Audiodienst, mit simuliertem Kernel
 test/udmx/run.py       # Tests für den uDMX-Adapter, mit simuliertem Kernel
 test/debian/run.py     # Tests für das Debian-Paket, braucht linux_release; installiert nur in der CI
+test/apt/run.py        # Tests für das APT-Repository, mit echtem apt und Testschlüssel
 test/hardware/run.py   # vergleicht Verdrahtungspläne und Tabellen mit board_pins.h
 test/release/run.py    # Tests für Versionsregeln und Changelog, vollständig nur mit git-cliff
 pio run -e linux_release # statisch gelinktes Linux-Programm für Releases

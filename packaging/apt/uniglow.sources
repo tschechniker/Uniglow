@@ -1,0 +1,6 @@
+# Updates of Uniglow, see https://github.com/tschechniker/Uniglow
+Types: deb
+URIs: https://tschechniker.github.io/Uniglow/apt
+Suites: stable
+Components: main
+Signed-By: /etc/apt/keyrings/uniglow.asc
