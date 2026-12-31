@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "platform/linux/options.h"
 
@@ -15,7 +16,9 @@ enum class ConfigResult : uint8_t { Loaded, Missing, Invalid };
 // complete if the result is Loaded.
 ConfigResult loadConfigFile(const std::string& path, Options& options, std::string& problem);
 
-// Where the file belongs according to the XDG rules, or empty if there is no home.
-std::string defaultConfigFile();
+// Where the file may be, the most important place first: the one of the user
+// according to the XDG rules, then the one of the computer. Only the first file
+// that exists counts.
+std::vector<std::string> defaultConfigFiles();
 
 }  // namespace uniglow

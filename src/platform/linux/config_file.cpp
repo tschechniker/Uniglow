@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string_view>
@@ -51,11 +52,20 @@ bool applyLine(std::string_view line, Options& options, std::string& problem) {
   return true;
 }
 
+// Tests use another file, so that they never depend on the computer.
+std::string systemConfigFile() {
+  const char* const path = std::getenv("UNIGLOW_SYSTEM_CONFIG");
+  return path && path[0] != '\0' ? path : "/etc/uniglow/uniglow.conf";
+}
+
 }  // namespace
 
-std::string defaultConfigFile() {
+std::vector<std::string> defaultConfigFiles() {
+  std::vector<std::string> files;
   const std::string directory = xdgDirectory("XDG_CONFIG_HOME", ".config");
-  return directory.empty() ? directory : directory + "/uniglow/uniglow.conf";
+  if (!directory.empty()) files.push_back(directory + "/uniglow/uniglow.conf");
+  files.push_back(systemConfigFile());
+  return files;
 }
 
 ConfigResult loadConfigFile(const std::string& path, Options& options, std::string& problem) {

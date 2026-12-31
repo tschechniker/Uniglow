@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "platform/linux/config_file.h"
 #include "platform/linux/console_demo.h"
@@ -120,21 +121,20 @@ int serve(const uniglow::Options& options) {
 // Returns the options of the configuration file and, above them, of the command line.
 bool addConfigFile(int argc, char** argv, uniglow::Options& options, std::string& problem) {
   const bool required = !options.configFile.empty();
-  const std::string path = required ? options.configFile : uniglow::defaultConfigFile();
-  if (path.empty()) return true;
+  const std::vector<std::string> paths =
+      required ? std::vector<std::string>{options.configFile} : uniglow::defaultConfigFiles();
   uniglow::Options merged;
-  switch (uniglow::loadConfigFile(path, merged, problem)) {
-    case uniglow::ConfigResult::Loaded:
-      break;
-    case uniglow::ConfigResult::Missing:
-      return !required;
-    case uniglow::ConfigResult::Invalid:
-      return false;
+  for (const std::string& path : paths) {
+    const uniglow::ConfigResult result = uniglow::loadConfigFile(path, merged, problem);
+    if (result == uniglow::ConfigResult::Invalid) return false;
+    if (result == uniglow::ConfigResult::Missing) continue;
+    merged.configFile = path;
+    break;
   }
+  if (merged.configFile.empty()) return !required;
   // Host names on the command line replace those of the file, like any other option.
   if (!options.allowedHosts.empty()) merged.allowedHosts.clear();
   if (!uniglow::parseOptions(argc, argv, merged, problem)) return false;
-  merged.configFile = path;
   options = merged;
   return true;
 }
