@@ -16,7 +16,7 @@ This guide shows how to build a Uniglow device with a DMX output and one central
 
 | Part | Amount | Note |
 |---|---|---|
-| Supported ESP32 board | 1 | With 16 MB of flash and 8 MB of PSRAM, see the [README](../../README.md#install-a-release) |
+| Supported ESP32 board | 1 | With 16 MB of flash and 8 MB of PSRAM, see the [README](../../README.md#install-on-the-esp32) |
 | RS485 module with MAX485, 5 V | 1 | With the pins DI, DE, RE and RO |
 | XLR socket, 3 pins, female, for a panel | 1 | |
 | USB-C socket for a panel, 2 wires | 1 | Better: one with **5.1 kΩ resistors on CC1 and CC2**. It also works with C-to-C cables. |
@@ -127,7 +127,7 @@ The ESP32 board is **not** inserted. On the Nano, the internal USB-C plug is not
 ### 7. Flash the firmware
 
 1. Unplug the 5 V supply and the DMX cable. On the Nano, also pull the internal USB-C plug.
-2. Connect the computer to the USB port of the board and follow [Install a release](../../README.md#install-a-release). The preparation of the Nano is described there as well.
+2. Connect the computer to the USB port of the board and follow [Install on the ESP32](../../README.md#install-on-the-esp32). The preparation of the Nano is described there as well.
 3. Unplug the computer. On the Nano, connect the internal USB-C plug again.
 
 The MAX485 module has no power during flashing on the Nano and on most clones of the DevKitC-1. This is expected.

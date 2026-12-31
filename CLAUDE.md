@@ -80,6 +80,7 @@ src/platform/sockets/ Servercode für Linux und ESP32 (POSIX-Sockets, dort über
 web/                 Weboberfläche
 test/                Unit-Tests
 scripts/             Hilfsskripte
+packaging/debian/    Dateien des Debian-Pakets (Benutzerdienst, Konfiguration, Paketskripte)
 docs/hardware/       Bauanleitung, Verdrahtungspläne und Tabellen (erzeugt aus wiring.json)
 ```
 
@@ -178,6 +179,7 @@ test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
 test/alsa/run.py       # Tests für Soundkarten ohne Audiodienst, mit simuliertem Kernel
 test/udmx/run.py       # Tests für den uDMX-Adapter, mit simuliertem Kernel
+test/debian/run.py     # Tests für das Debian-Paket, braucht linux_release; installiert nur in der CI
 test/hardware/run.py   # vergleicht Verdrahtungspläne und Tabellen mit board_pins.h
 test/release/run.py    # Tests für Versionsregeln und Changelog, vollständig nur mit git-cliff
 pio run -e linux_release # statisch gelinktes Linux-Programm für Releases

@@ -1,0 +1,17 @@
+# Runs as the user who enables it, so that it can listen to the sound of the desktop:
+#   systemctl --user enable --now uniglow
+[Unit]
+Description=Uniglow DMX light controller
+Documentation=https://github.com/tschechniker/Uniglow
+After=pipewire-pulse.socket pulseaudio.socket
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/bin/uniglow
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

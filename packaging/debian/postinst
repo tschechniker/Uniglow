@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+
+if [ "$1" = configure ]; then
+  # There is no udev in containers.
+  if [ -S /run/udev/control ] && command -v udevadm > /dev/null; then
+    udevadm control --reload || true
+    # The second argument is the installed version, so this is a new installation.
+    # Adapters that are connected already get the new permissions.
+    if [ -z "$2" ]; then
+      udevadm trigger --subsystem-match=usb --attr-match=idVendor=16c0 --attr-match=idProduct=05dc || true
+      udevadm trigger --subsystem-match=usb --attr-match=idVendor=03eb --attr-match=idProduct=8888 || true
+    fi
+  fi
+  # Never restarts Uniglow: an update must not switch off the lights in a show.
+  if [ -d /run/systemd/system ]; then
+    deb-systemd-invoke --user daemon-reload > /dev/null 2>&1 || true
+  fi
+fi
