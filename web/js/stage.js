@@ -2,7 +2,7 @@
 // The stage preview: shows color, brightness and position of all fixtures.
 import { el } from './dom.js';
 import { CAPABILITIES, capabilitiesOf, EMITTERS, hasLight, lastChannel } from './fixture-model.js';
-import { formatNumber, t } from './i18n.js';
+import { t } from './i18n.js';
 import { fromAbove } from './movement.js';
 
 // Approximate screen colors of the light sources, 0..1.
@@ -59,7 +59,6 @@ function createField(device, capabilities, section) {
   const field = el('div', { className: moves ? 'field moving' : 'field', ariaHidden: 'true' }, lamp);
   return {
     field,
-    // Returns the brightness.
     update(values) {
       const { color, level: brightness } = mixLight(capabilities, values);
       lamp.style.setProperty('--light', `rgb(${color.join(' ')})`);
@@ -70,7 +69,6 @@ function createField(device, capabilities, section) {
         lamp.style.setProperty('--x', x.toFixed(4));
         lamp.style.setProperty('--y', y.toFixed(4));
       }
-      return brightness;
     },
   };
 }
@@ -79,24 +77,23 @@ function createTile(device) {
   const sections = device.sections ?? [{ id: device.id, capabilities: capabilitiesOf(device) }];
   const fields = new Map(sections.map(
     ({ id, capabilities }, i) => [id, createField(device, capabilities, i + 1)]));
-  const level = el('span', { className: 'level' });
+  // The preview cannot show the color of a wheel, so its value is written out.
+  const wheel = !device.sections && device.channels.includes('colorWheel')
+    ? el('span', { className: 'wheel' }) : null;
   const range = t('fixtures.channels', { first: device.address, last: lastChannel(device) });
   const elements = [...fields.values()].map(({ field }) => field);
   const tile = el('li', { title: range },
     device.sections ? el('div', { className: 'sections' }, ...elements) : elements[0],
-    el('span', { className: 'name' }, device.name), level);
-  const levels = new Map();
+    el('span', { className: 'name' }, device.name), ...(wheel ? [wheel] : []));
 
   return {
     tile,
     ids: [...fields.keys()],
     update(id, values) {
-      levels.set(id, fields.get(id).update(values));
-      let text = `${formatNumber(Math.max(...levels.values()) * 100)} %`;
-      if (!device.sections && device.channels.includes('colorWheel')) {
-        text += ` · ${t('live.colorWheel', { value: values.colorWheel })}`;
-      }
-      if (level.textContent !== text) level.textContent = text;
+      fields.get(id).update(values);
+      if (!wheel) return;
+      const text = t('live.colorWheel', { value: values.colorWheel });
+      if (wheel.textContent !== text) wheel.textContent = text;
     },
   };
 }
