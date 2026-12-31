@@ -159,7 +159,7 @@ static void test_lists_scenes_and_fixtures() {
   const std::string fixtures(send(HttpMethod::Get, "/api/fixtures").body);
   TEST_ASSERT_TRUE(
       fixtures.find(R"({"id":2,"name":"Spot 2","address":5,"footprint":4,)"
-                    R"("channels":["dimmer","red","green","blue"]})") != std::string::npos);
+                    R"("panRange":540,"tiltRange":270,"channels":["dimmer","red","green","blue"]})") != std::string::npos);
   TEST_ASSERT_TRUE(fixtures.find(R"("channels":["pan","pan.fine","tilt","tilt.fine","dimmer",)") !=
                    std::string::npos);
 }
@@ -296,7 +296,7 @@ static void test_fixed_channels() {
       201);
   TEST_ASSERT_TRUE(saved.find(channels) != std::string::npos);
   TEST_ASSERT_TRUE(bodyOf(send(HttpMethod::Get, "/api/fixtures"))
-                       .find(R"("footprint":3,"channels":["dimmer",null,"fixed"]})") !=
+                       .find(R"("footprint":3,"panRange":540,"tiltRange":270,"channels":["dimmer",null,"fixed"]})") !=
                    std::string::npos);
 }
 
@@ -310,7 +310,8 @@ static void test_sections() {
                    std::string::npos);
   TEST_ASSERT_TRUE(
       bodyOf(send(HttpMethod::Get, "/api/fixtures"))
-          .find(R"("footprint":4,"channels":["dimmer","red","pan","pan.fine"],"sections":[)"
+          .find(R"("footprint":4,"panRange":540,"tiltRange":270,)"
+                R"("channels":["dimmer","red","pan","pan.fine"],"sections":[)"
                 R"({"id":19,"name":"","capabilities":["dimmer","red"]},)"
                 R"({"id":20,"name":"Ring","capabilities":["pan"]}],)"
                 R"("channelSections":[0,1,2,2]})") != std::string::npos);
@@ -474,6 +475,7 @@ static void test_effects_list_all_movement_shapes() {
   const std::string effects = bodyOf(send(HttpMethod::Get, "/api/effects"));
   TEST_ASSERT_TRUE(effects.find("\"shapes\":[\"circle\",\"line\",\"eight\",\"rectangle\","
                                 "\"star\",\"random\",\"points\"]") != std::string::npos);
+  TEST_ASSERT_TRUE(effects.find(R"("centerPan":[-180,180],"centerTilt":[0,135],"size":[0,60])") != std::string::npos);
 }
 
 class OneAudioSource : public AudioSources {

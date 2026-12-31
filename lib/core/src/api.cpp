@@ -511,8 +511,9 @@ ApiResponse Api::showEffects() {
       .member("minPoints", static_cast<uint32_t>(kMinMovementPoints))
       .member("maxPoints", static_cast<uint32_t>(kMaxMovementPoints));
   range(json, "hold", 0.0F, 0.9F);
-  range(json, "center", 0.0F, 1.0F);
-  range(json, "radius", 0.0F, 1.0F);
+  range(json, "centerPan", -Movement::kMaxPan, Movement::kMaxPan);
+  range(json, "centerTilt", 0.0F, Movement::kMaxTilt);
+  range(json, "size", 0.0F, Movement::kMaxSize);
   range(json, "cyclesPerSecond", -5.0F, 5.0F);
   spreads(json);
   json.endObject();
@@ -590,6 +591,8 @@ ApiResponse Api::listFixtures() {
         .member("name", show.fixtures[i].name.view())
         .member("address", uint32_t{show.patch.address(i).number()})
         .member("footprint", uint32_t{profile.footprint})
+        .member("panRange", uint32_t{profile.motion.pan})
+        .member("tiltRange", uint32_t{profile.motion.tilt})
         .key("channels")
         .beginArray();
     for (size_t k = 0; k < profile.footprint; ++k) writeChannelFunction(json, profile, k);

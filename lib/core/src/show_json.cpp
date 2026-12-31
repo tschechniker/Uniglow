@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace uniglow {
 
@@ -131,6 +132,37 @@ bool readPair(const JsonValue& value, uint16_t& pan, uint16_t& tilt) {
   return readFraction(value.first(), pan) && readFraction(value.first().next(), tilt);
 }
 
+// Hundredths of a degree are finer than any head.
+float roundedDegrees(float value) { return std::round(value * 100.0F) / 100.0F; }
+
+void writeDegrees(JsonWriter& json, float first, float second) {
+  json.beginArray().value(roundedDegrees(first)).value(roundedDegrees(second)).endArray();
+}
+
+bool isPair(const JsonValue& value) { return value.is(JsonType::Array) && value.size() == 2; }
+
+bool readCenter(const JsonValue& value, Direction& center) {
+  return isPair(value) &&
+         readFloat(value.first(), -Movement::kMaxPan, Movement::kMaxPan, center.pan) &&
+         readFloat(value.first().next(), 0.0F, Movement::kMaxTilt, center.tilt);
+}
+
+bool readSize(const JsonValue& value, Movement& movement) {
+  return isPair(value) && readFloat(value.first(), 0.0F, Movement::kMaxSize, movement.width) &&
+         readFloat(value.first().next(), 0.0F, Movement::kMaxSize, movement.height);
+}
+
+// Up to version 9, center and radius were shares of the movement range. Nobody
+// knows how many degrees that were, so these movements get the usual ones.
+bool readPlace(const JsonValue& value, Movement& movement) {
+  if (value["radius"].exists()) {
+    PanTilt ignored;
+    return !value["size"].exists() && readPair(value["center"], ignored.pan, ignored.tilt) &&
+           readPair(value["radius"], ignored.pan, ignored.tilt);
+  }
+  return readCenter(value["center"], movement.center) && readSize(value["size"], movement);
+}
+
 // Finds the value whose name is the text.
 template <typename T>
 bool readNamed(const JsonValue& value, size_t count, std::string_view (*nameOf)(T), T& result) {
@@ -189,8 +221,8 @@ bool readPoints(const JsonValue& value, Movement& movement) {
 }
 
 bool readMovement(const JsonValue& value, Movement& movement) {
-  if (!hasOnlyMembers(value, {"shape", "center", "radius", "rotation", "seed", "hold", "points",
-                              "cyclesPerSecond", "beatsPerCycle", "followsTempo", "spread",
+  if (!hasOnlyMembers(value, {"shape", "center", "radius", "size", "rotation", "seed", "hold",
+                              "points", "cyclesPerSecond", "beatsPerCycle", "followsTempo", "spread",
                               "wholeFixtures"})) {
     return false;
   }
@@ -205,8 +237,7 @@ bool readMovement(const JsonValue& value, Movement& movement) {
   }
   movement.seed = static_cast<uint16_t>(seed);
   return movement.isValid() &&
-         readPair(value["center"], movement.center.pan, movement.center.tilt) &&
-         readPair(value["radius"], movement.panRadius, movement.tiltRadius) &&
+         readPlace(value, movement) &&
          readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond, kMaxCyclesPerSecond,
                    movement.cyclesPerSecond) &&
          readBeats(value["beatsPerCycle"], kMaxBeatsPerCycle, movement.beatsPerCycle) &&
@@ -469,7 +500,9 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
       .member("address", uint32_t{address.number()})
       .member("footprint", uint32_t{profile.footprint})
       .member("shutterOpen", uint32_t{profile.shutterOpen})
-      .member("shutterClosed", uint32_t{profile.shutterClosed});
+      .member("shutterClosed", uint32_t{profile.shutterClosed})
+      .member("panRange", uint32_t{profile.motion.pan})
+      .member("tiltRange", uint32_t{profile.motion.tilt});
   if (hasSections) {
     json.key("sections").beginArray();
     for (size_t i = 0; i < profile.sectionCount; ++i) {
@@ -532,7 +565,8 @@ bool readSections(const JsonValue& value, FixtureDraft& draft) {
 
 bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& problem) {
   if (!hasOnlyMembers(value, {"id", "revision", "name", "address", "footprint", "shutterOpen",
-                              "shutterClosed", "sections", "channels"})) {
+                              "shutterClosed", "panRange", "tiltRange", "sections",
+                              "channels"})) {
     return fail(problem, {}, "unknown_field");
   }
   if (!readName(value["name"], draft.name)) return fail(problem, "name");
@@ -551,6 +585,17 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
   profile.shutterOpen = static_cast<uint8_t>(number);
   if (!readWhole(value["shutterClosed"], 0, 255, number)) return fail(problem, "shutterClosed");
   profile.shutterClosed = static_cast<uint8_t>(number);
+
+  // Fixtures from version 9 do not have them.
+  const std::pair<std::string_view, uint16_t*> ranges[] = {{"panRange", &profile.motion.pan},
+                                                           {"tiltRange", &profile.motion.tilt}};
+  for (const auto& [name, range] : ranges) {
+    if (!value[name].exists()) continue;
+    if (!readWhole(value[name], MotionRange::kMin, MotionRange::kMax, number)) {
+      return fail(problem, name);
+    }
+    *range = static_cast<uint16_t>(number);
+  }
 
   if (!readSections(value["sections"], draft)) return fail(problem, "sections");
   const bool hasSections = profile.sectionCount > 1;
@@ -653,8 +698,8 @@ void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
   for (size_t i = 0; i < scene.movementCount; ++i) {
     const Movement& movement = scene.movements[i];
     json.beginObject().member("shape", movementShapeName(movement.shape));
-    writePair(json.key("center"), movement.center.pan, movement.center.tilt);
-    writePair(json.key("radius"), movement.panRadius, movement.tiltRadius);
+    writeDegrees(json.key("center"), movement.center.pan, movement.center.tilt);
+    writeDegrees(json.key("size"), movement.width, movement.height);
     json.member("rotation", rounded(static_cast<double>(movement.rotation) / kCycle))
         .member("seed", uint32_t{movement.seed})
         .member("hold", toFraction(movement.hold))

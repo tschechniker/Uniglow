@@ -86,12 +86,12 @@ enum class EditResult : uint8_t {
 // new members. The document "format" contains {"format": <version>} and is the
 // first one that is written. Uniglow leaves shows in versions that it cannot
 // read alone.
-constexpr uint32_t kStorageFormat = 9;
+constexpr uint32_t kStorageFormat = 10;
 // The oldest version that is valid in the current one without a conversion.
 // Version 5 only added channels with a fixed value, sections of fixtures and
 // effects for whole fixtures, version 6 the source of the
 // music, version 7 the automation, version 8 its limit for the
-// sound.
+// sound, version 10 the degrees of fixtures and movements.
 constexpr uint32_t kOldestStorageFormat = 4;
 
 enum class StorageState : uint8_t {

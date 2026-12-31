@@ -77,11 +77,11 @@ void addColors(Scene& scene, Rgb first, Rgb second, uint16_t wheelSlot) {
   scene.targets[1].gradient = 0;
 }
 
-void addMovement(Scene& scene, MovementShape shape, uint16_t radius) {
+void addMovement(Scene& scene, MovementShape shape, float width) {
   scene.movementCount = 1;
   scene.movements[0].shape = shape;
-  scene.movements[0].panRadius = radius;
-  scene.movements[0].tiltRadius = static_cast<uint16_t>(radius / 2);
+  scene.movements[0].width = width;
+  scene.movements[0].height = 15.0F;
   scene.movements[0].spread = Spread::Alternate;
   scene.targets[0].movement = 0;
 }
@@ -101,9 +101,9 @@ DemoShow::DemoShow() {
   breathe.dimmers[0].low = kFullValue / 5;
   breathe.targets[0].dimmer = breathe.targets[1].dimmer = 0;
   addMovement(addScene(show_, "Circle", ScenePart::Movement, heads, pars), MovementShape::Circle,
-              6000);
+              15.0F);
   addMovement(addScene(show_, "Eight", ScenePart::Movement, heads, pars), MovementShape::Eight,
-              12000);
+              30.0F);
 }
 
 const char* DemoShow::sceneName(ScenePart part) const {

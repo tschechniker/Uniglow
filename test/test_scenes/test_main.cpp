@@ -94,6 +94,9 @@ static Scene movingScene(float cyclesPerSecond) {
   Scene scene = staticScene(kFullValue);
   scene.movementCount = 1;
   scene.movements[0].cyclesPerSecond = cyclesPerSecond;
+  scene.movements[0].center = {0.0F, 90.0F};
+  scene.movements[0].width = 27.0F;   // 5 % of 540 degrees
+  scene.movements[0].height = 27.0F;  // 10 % of 270 degrees
   scene.targets[0].movement = 0;
   scene.gradientCount = 1;
   scene.gradients[0].colors = {Rgb{65535, 0, 0}, Rgb{0, 65535, 0}};
@@ -151,7 +154,7 @@ static void test_player_combines_base_values_and_effects() {
   TEST_ASSERT_EQUAL_UINT16(kFullValue, player.state(0).get(Capability::Dimmer));
   TEST_ASSERT_EQUAL_UINT16(0, player.state(0).get(Capability::Red));
   TEST_ASSERT_EQUAL_UINT16(65535, player.state(0).get(Capability::Green));
-  TEST_ASSERT_UINT16_WITHIN(1, 32768 - 8192, player.state(0).get(Capability::Pan));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768 - 3277, player.state(0).get(Capability::Pan));
   TEST_ASSERT_EQUAL_UINT16(0, player.state(1).get(Capability::Dimmer));  // not assigned
 }
 
@@ -167,7 +170,40 @@ static void test_player_applies_speed_and_offsets() {
   player.advance(250, 2.0F, kFlashHz);  // half a cycle
   TEST_ASSERT_EQUAL_UINT16(65535, player.state(0).get(Capability::Green));
   TEST_ASSERT_EQUAL_UINT16(65535, player.state(1).get(Capability::Red));
-  TEST_ASSERT_UINT16_WITHIN(1, 32768 + 8192, player.state(1).get(Capability::Pan));
+  TEST_ASSERT_UINT16_WITHIN(1, 32768 + 3277, player.state(1).get(Capability::Pan));
+}
+
+// Two heads show the same shape, although one of them turns less far.
+static void test_player_uses_the_range_of_each_head() {
+  FixtureProfile profile = show->patch.profile(1);
+  profile.motion = {360, 180};
+  TEST_ASSERT_TRUE(show->patch.set(1, profile, show->patch.address(1)) == PatchResult::Ok);
+  Scene scene = movingScene(1.0F);
+  scene.movements[0].center.tilt = 45.0F;
+  scene.targetCount = 2;
+  scene.targets[1] = scene.targets[0];
+  scene.targets[1].id = 2;
+  SceneUses uses;
+  uses.resolve(*show, scene);
+  Player player;
+  player.start(scene);
+  player.advance(100, 1.0F, kFlashHz);
+  const auto degrees = [&](size_t fixture, Capability capability, float range) {
+    const auto value = static_cast<float>(player.state(fixture).get(capability));
+    return (value / 65535.0F - 0.5F) * range;
+  };
+  TEST_ASSERT_GREATER_THAN_FLOAT(10.0F, degrees(0, Capability::Pan, 540.0F));
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, degrees(0, Capability::Pan, 540.0F),
+                           degrees(1, Capability::Pan, 360.0F));
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, degrees(0, Capability::Tilt, 270.0F),
+                           degrees(1, Capability::Tilt, 180.0F));
+
+  // A running scene notices another range.
+  SceneUses changed;
+  profile.motion = {540, 180};
+  TEST_ASSERT_TRUE(show->patch.set(1, profile, show->patch.address(1)) == PatchResult::Ok);
+  changed.resolve(*show, scene);
+  TEST_ASSERT_FALSE(uses == changed);
 }
 
 static void test_player_limits_flashes() {
@@ -539,7 +575,8 @@ static void test_tempo_only_affects_effects_that_follow_it() {
   player.render(0, ScenePart::Color, state);
   player.render(0, ScenePart::Movement, state);
   TEST_ASSERT_EQUAL_UINT16(65535, state.get(Capability::Green));      // half a cycle
-  TEST_ASSERT_UINT16_WITHIN(1, 32768 + 8192, state.get(Capability::Tilt));  // a quarter
+  // A quarter: 90 + 27 degrees.
+  TEST_ASSERT_UINT16_WITHIN(1, 61166, state.get(Capability::Tilt));
 }
 
 // Two bars with three sections each, after the four heads.
@@ -593,6 +630,7 @@ int main() {
   RUN_TEST(test_scene_validation);
   RUN_TEST(test_player_combines_base_values_and_effects);
   RUN_TEST(test_player_applies_speed_and_offsets);
+  RUN_TEST(test_player_uses_the_range_of_each_head);
   RUN_TEST(test_player_limits_flashes);
   RUN_TEST(test_points_are_reached_on_beats);
   RUN_TEST(test_dimmer_validation);

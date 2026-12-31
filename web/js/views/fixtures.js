@@ -13,6 +13,9 @@ import { t } from '../i18n.js';
 import { createGroupList } from './groups.js';
 
 const MAX_FOOTPRINT = 128; // more is possible through the API
+const RANGES = { pan: 'panRange', tilt: 'tiltRange' }; // in degrees
+const MIN_RANGE = 10;
+const MAX_RANGE = 1080;
 
 export function functionName(name) {
   if (!name) return t('function.unused');
@@ -47,7 +50,7 @@ export function createFixtureList(app) {
 export async function createFixtureEditor(app, id) {
   const isNew = id === 'new';
   const fixture = isNew
-    ? { name: '', address: 1, footprint: 4, shutterOpen: 255, shutterClosed: 0, channels: [] }
+    ? { name: '', address: 1, footprint: 4, shutterOpen: 255, shutterClosed: 0, panRange: 540, tiltRange: 270, channels: [] }
     : await request('GET', `api/fixtures/${id}`);
   const model = {
     name: fixture.name,
@@ -58,6 +61,8 @@ export async function createFixtureEditor(app, id) {
     fixedValues: toFixedValues(fixture),
     shutterOpen: fixture.shutterOpen,
     shutterClosed: fixture.shutterClosed,
+    panRange: fixture.panRange,
+    tiltRange: fixture.tiltRange,
   };
   let { revision } = fixture;
   let sectionCount = model.sectionNames.length;
@@ -89,6 +94,8 @@ export async function createFixtureEditor(app, id) {
       footprint: model.functions.length,
       shutterOpen: model.shutterOpen,
       shutterClosed: model.shutterClosed,
+      ...Object.fromEntries(Object.values(RANGES).map(
+        (key) => [key, Number.isInteger(model[key]) ? model[key] : fixture[key]])),
       ...(sectionCount > 1 && { sections: current.sectionNames.map((name) => ({ name })) }),
       channels: fromFunctions(current),
     };
@@ -149,6 +156,10 @@ export async function createFixtureEditor(app, id) {
         && !(Number.isInteger(model.shutterOpen) && Number.isInteger(model.shutterClosed))) {
       problems.push(t('fixtures.shutterInvalid'));
     }
+    // An invalid number is only a problem while its field is visible.
+    if (Object.entries(RANGES).some(([name, key]) => functions.includes(name) && !Number.isInteger(model[key]))) {
+      problems.push(t('fixtures.rangeInvalid', { min: MIN_RANGE, max: MAX_RANGE }));
+    }
     return problems;
   }
 
@@ -156,6 +167,15 @@ export async function createFixtureEditor(app, id) {
   const range = el('p', { className: 'muted' });
   const channels = el('ol', { className: 'channels' });
   const shutter = el('div', { className: 'columns' });
+  const motion = el('div', { className: 'columns' }, ...Object.entries(RANGES).map(([name, key]) => {
+    const input = numberInput({
+      value: model[key], min: MIN_RANGE, max: MAX_RANGE, onChange: (value) => { model[key] = value; update(); },
+    });
+    const element = field(t(`fixtures.${key}`), input);
+    element.dataset.function = name;
+    return element;
+  }));
+  const motionHint = el('small', {}, t('fixtures.rangeHint'));
   const fixedHint = el('p', { className: 'muted' }, t('fixtures.fixedHint'));
   const fewerHint = el('p', { className: 'notice', role: 'status' });
   const darkHint = el('p', { className: 'muted', role: 'status' });
@@ -314,6 +334,8 @@ export async function createFixtureEditor(app, id) {
     fixedHint.hidden = !hasFixed;
     // Without a light source or a shutter, nothing is left that could turn it off.
     const { functions } = layout();
+    for (const element of motion.children) element.hidden = !functions.includes(element.dataset.function);
+    motion.hidden = motionHint.hidden = [...motion.children].every((element) => element.hidden);
     const staysOn = hasFixed && !functions.includes('shutter') && !hasLight(functions);
     fewerHint.textContent = sectionCount < savedCount ? t('fixtures.fewerSections') : '';
     darkHint.textContent = staysOn ? t('fixtures.staysOn') : '';
@@ -368,7 +390,9 @@ export async function createFixtureEditor(app, id) {
       channels,
       fixedHint,
       darkHint,
-      shutter),
+      shutter,
+      motion,
+      motionHint),
     ...(isNew ? [] : [button(t('form.delete'), remove, 'danger')]));
   renderSectionNames();
   renderChannels();

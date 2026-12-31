@@ -66,7 +66,7 @@ bool FixtureUse::operator==(const FixtureUse& other) const {
   return base == other.base && gradient == other.gradient && movement == other.movement &&
          dimmer == other.dimmer && chasePosition == other.chasePosition &&
          gradientOffset == other.gradientOffset && movementOffset == other.movementOffset &&
-         dimmerOffset == other.dimmerOffset;
+         dimmerOffset == other.dimmerOffset && motion == other.motion;
 }
 
 void SceneUses::resolve(const Show& show, const Scene& scene) {
@@ -122,6 +122,7 @@ void SceneUses::resolve(const Show& show, const Scene& scene) {
       if (isUsed(ScenePart::Movement, target.movement)) {
         const auto effect = static_cast<size_t>(target.movement);
         use.movement = target.movement;
+        use.motion = patch.profile(fixture).motion;
         const Movement& movement = scene.movements[effect];
         const uint8_t position =
             place(fixture, &Places::movement, use.movement, movement.wholeFixtures,
@@ -204,8 +205,9 @@ void ScenePlayer::advance(uint32_t elapsedMs, const EffectSpeed& speed, float ma
                                 std::numeric_limits<float>::infinity());
       movementPhases_[i] = phaseOf(movementBeats_[i], movement.cyclesPerSecond);
     } else {
-      movementPhases_[i].advance(
-          elapsedMs, movement.cyclesPerSecond * speedOf(speed, movement.followsTempo));
+      const float rounds = movement.cyclesPerSecond * speedOf(speed, movement.followsTempo);
+      movementPhases_[i].advance(elapsedMs,
+                                 rounds / static_cast<float>(movement.roundsPerCycle()));
     }
   }
   for (size_t i = 0; i < dimmerCount_; ++i) {
@@ -239,7 +241,7 @@ void ScenePlayer::render(size_t fixture, ScenePart part, FixtureState& state) co
   if (part == ScenePart::Movement && use.movement != kNone) {
     const auto index = static_cast<size_t>(use.movement);
     const PanTilt position =
-        movements_[index].sample(movementPhases_[index].shifted(use.movementOffset));
+        movements_[index].sample(movementPhases_[index].shifted(use.movementOffset), use.motion);
     state.set(Capability::Pan, position.pan).set(Capability::Tilt, position.tilt);
   }
   if (part == ScenePart::Brightness && use.dimmer != kNone) {
