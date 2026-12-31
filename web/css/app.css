@@ -314,6 +314,16 @@ nav a[aria-current] { color: var(--accent); font-weight: 600; background: var(--
 .member { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) repeat(3, 3rem); align-items: center; overflow-wrap: anywhere; }
 .badge { padding: .15rem .6rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent); font-size: .85rem; font-weight: 600; }
 .field-row { display: grid; gap: .3rem; align-content: start; }
+/* The DIP switches for the start address. What the last one does depends on the device. */
+.dip { display: flex; align-items: center; gap: .75rem; color: var(--muted); font-size: .85rem; line-height: 1.3; }
+.switch-row { flex: none; display: flex; gap: 2px; }
+.switch-row span { display: grid; justify-items: center; width: 13px; color: var(--text); font-size: 10px; line-height: 12px; }
+.switch-row i { width: 11px; height: 22px; padding: 1px; border: 1px solid var(--line); border-radius: 3px; background: var(--ground); }
+.switch-row i::before { content: ''; display: block; height: 9px; margin-top: 9px; border-radius: 1.5px; background: var(--muted); }
+.switch-row .on i::before { margin-top: 0; background: var(--accent); }
+.switch-row span:last-child { opacity: .6; }
+.switch-row span:last-child i { border-style: dashed; }
+.unknown .switch-row { opacity: .4; }
 input:is([type='text'], [type='number']), select {
   width: 100%;
   min-width: 0;

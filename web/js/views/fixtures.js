@@ -3,6 +3,7 @@ import { request } from '../api.js';
 import {
   ask, button, checkbox, editorBar, field, isNameValid, nameInput, numberInput, select,
 } from '../controls.js';
+import { createDipSwitches } from '../dip-switches.js';
 import { el } from '../dom.js';
 import {
   findOverlaps, FIXED, fromFunctions, FUNCTIONS, hasLight, lastChannel, MAX_FUNCTIONS, MAX_SECTIONS,
@@ -188,6 +189,7 @@ export async function createFixtureEditor(app, id) {
     max: UNIVERSE,
     onChange: (value) => { model.address = value; update(); },
   });
+  const dip = createDipSwitches();
   const footprint = numberInput({
     value: model.functions.length,
     min: 1,
@@ -326,6 +328,7 @@ export async function createFixtureEditor(app, id) {
         })
         : el('p', {}, t('fixtures.noSpace')));
     }
+    dip.update(start);
     range.textContent = Number.isInteger(start)
       ? t('fixtures.channels', { first: start, last: start + size - 1 }) : '';
     [...channels.children].forEach((row, i) => {
@@ -383,7 +386,9 @@ export async function createFixtureEditor(app, id) {
     el('section', { className: 'panel' },
       field(t('form.name'), nameInput(model.name, (name) => { model.name = name; update(); })),
       el('div', { className: 'columns' },
-        field(t('fixtures.address'), address, t('fixtures.addressHint')),
+        el('div', { className: 'field-row' },
+          field(t('fixtures.address'), address, t('fixtures.addressHint')),
+          dip.element),
         field(t('fixtures.footprint'), footprint),
         field(t('fixtures.sections'), sections, t('fixtures.sectionsHint'))),
       range,
