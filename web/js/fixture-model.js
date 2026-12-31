@@ -59,6 +59,17 @@ export function lastChannel(fixture) {
   return fixture.address + fixture.footprint - 1;
 }
 
+// Most devices have ten switches. The first nine set the address in binary.
+export const DIP_SWITCHES = 10;
+const ADDRESS_SWITCHES = 9;
+
+// The numbers of the switches that are on for this address. Empty if they cannot set it, as for 512.
+export function addressSwitches(address) {
+  if (!Number.isInteger(address) || address < 1 || address >= 2 ** ADDRESS_SWITCHES) return [];
+  return Array.from({ length: ADDRESS_SWITCHES }, (_, i) => i + 1)
+    .filter((number) => address & (1 << (number - 1)));
+}
+
 // Finds all fixtures that share channels with this one.
 export function findOverlaps(fixtures, candidate) {
   return fixtures.filter((other) => other.id !== candidate.id
