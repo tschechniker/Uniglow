@@ -54,6 +54,7 @@ struct Fixture {
       scene.targets[0].base.set(Capability::Dimmer, static_cast<uint16_t>((i + 1) * 0x4000));
       scene.targets[0].movement = 0;
       scene.movementCount = 1;
+      scene.movements[0].center.tilt = 45.0F;  // one round per cycle
       scene.fadeMs = 1000;
     }
     show->sceneCount = 3;
@@ -487,6 +488,8 @@ struct BeatFixture : Fixture {
       scene.gradients[0].beatsPerColor = 1;
       scene.targets[0].gradient = 0;
       scene.movements[0].beatsPerCycle = 4;
+      scene.movements[0].center = {0.0F, 90.0F};
+      scene.movements[0].width = 54.0F;  // 10 % of 540 degrees
     }
   }
   void run(TestEngine& engine, uint32_t durationMs) {
@@ -530,9 +533,9 @@ static void test_movement_takes_the_chosen_number_of_beats() {
     engine.selectScene(0);
     const auto roundMs = static_cast<uint32_t>(4.0F * 60000.0F / bpm);
     f.run(engine, roundMs / 2 + 5);
-    TEST_ASSERT_INT_WITHIN(100, 32768 - 8192, pan(engine));
+    TEST_ASSERT_INT_WITHIN(100, 32768 - 6554, pan(engine));
     f.run(engine, roundMs / 2);
-    TEST_ASSERT_INT_WITHIN(100, 32768 + 8192, pan(engine));
+    TEST_ASSERT_INT_WITHIN(100, 32768 + 6554, pan(engine));
   }
 }
 
@@ -543,7 +546,7 @@ static void test_effects_on_beats_continue_in_silence() {
   engine.setBaseSpeed(2.0F);  // 2 * 120 BPM: a round takes one second
   engine.selectScene(0);
   f.run(engine, 505);
-  TEST_ASSERT_INT_WITHIN(200, 32768 - 8192, pan(engine));
+  TEST_ASSERT_INT_WITHIN(200, 32768 - 6554, pan(engine));
 }
 
 static void test_uncertain_music_keeps_the_last_tempo() {
@@ -746,7 +749,7 @@ static void test_scene_changes_never_jump() {
   }
   f.scenes[1].control(ScenePart::Color, false);
   f.scenes[2].control(ScenePart::Brightness, false);
-  f.scenes[2].movements[0].center = {50000, 10000};
+  f.scenes[2].movements[0].center = {120.0F, 70.0F};
   TestEngine engine(f);
   engine.selectScene(0);
   engine.update(0);
@@ -1074,12 +1077,12 @@ static void test_edits_only_affect_their_own_layers() {
   }
   for (uint32_t now = 0; now <= 6000; now += 25) {
     if (now == 2000) {
-      f.scenes[F::kCircle].movements[0].panRadius = 500;
+      f.scenes[F::kCircle].movements[0].width = 1.0F;
       engine.edited(F::kCircle);
     }
     if (now == 2100) engine.selectScene(F::kLine);
     if (now == 2500) {  // it is still visible during the fade
-      f.scenes[F::kCircle].movements[0].panRadius = 20000;
+      f.scenes[F::kCircle].movements[0].width = 35.0F;
       engine.edited(F::kCircle);
     }
     if (now == 2600) {  // the fade continues from the deleted scene

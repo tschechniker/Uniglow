@@ -76,13 +76,36 @@ struct PanTilt {
   uint16_t tilt = 0;
 };
 
+// How far a head turns between the lowest and the highest DMX value, in
+// degrees. In the middle of the tilt range, the light points along the pan axis.
+struct MotionRange {
+  static constexpr uint16_t kMin = 10;
+  static constexpr uint16_t kMax = 1080;
+
+  uint16_t pan = 540;
+  uint16_t tilt = 270;
+
+  constexpr bool isValid() const {
+    return pan >= kMin && pan <= kMax && tilt >= kMin && tilt <= kMax;
+  }
+  constexpr bool operator==(const MotionRange& other) const {
+    return pan == other.pan && tilt == other.tilt;
+  }
+};
+
+// A direction of the light in degrees, the same for all heads.
+struct Direction {
+  float pan = 0.0F;    // from the middle of the pan range
+  float tilt = 0.0F;  // from the pan axis
+};
+
 // The path of a movement. The values are not stored, only the names are.
 enum class MovementShape : uint8_t {
   Circle,     // or an ellipse if the radii differ
-  Line,       // back and forth along the pan radius, slower at the ends
+  Line,       // back and forth along the width, slower at the ends
   Eight,      // lying on its side
   Rectangle,  // each edge takes a quarter of the cycle
-  Star,       // five points, drawn in one go
+  Star,       // the outline, with five tips
   Random,     // smoothly past kRandomPoints random positions
   Points,     // from one chosen position to the next
 };
@@ -92,14 +115,29 @@ constexpr size_t kMinMovementPoints = 2;
 constexpr size_t kMaxMovementPoints = 8;
 constexpr uint32_t kRandomPoints = 16;
 
-// Moves pan and tilt along a closed path. Parts outside the movement range are
-// cut off at the limit.
+// Moves the light along a closed path. Its shape is computed as seen from the
+// head and then turned into pan and tilt, so it looks the same with every head.
+// Parts outside the movement range are cut off at the limit.
+//
+// Close to the pan axis, pan would have to jump. So there are three ways:
+//  - Around the axis, if the shape encloses it. No head can turn on forever, so
+//    it goes one round forwards and one back.
+//  - Through the axis, if the center is there and the shape is open or crosses
+//    its center. Then tilt goes on to the other side instead of turning pan.
+//  - Beside the axis. The shape gets smaller if it would come too close.
 struct Movement {
   static constexpr uint16_t kMaxHold = 58982;  // 90 %
+  static constexpr float kMaxPan = 180.0F;     // of the center, to both sides
+  static constexpr float kMaxTilt = 135.0F;    // of the center
+  static constexpr float kMaxSize = 60.0F;
+  static constexpr float kAxisDistance = 5.0F;
+  // Small shapes with a center closer than this move onto the axis.
+  static constexpr float kNearAxis = 10.0F;
 
-  PanTilt center{32768, 32768};
-  uint16_t panRadius = 8192;
-  uint16_t tiltRadius = 8192;
+  Direction center{};
+  // In degrees from the center to the edge.
+  float width = 15.0F;   // around the pan axis
+  float height = 15.0F;  // away from the pan axis
   float cyclesPerSecond = 0.1F;
   // Not 0: follows the music, and only the sign of cyclesPerSecond matters.
   // With MovementShape::Points, each point takes this many beats.
@@ -109,7 +147,8 @@ struct Movement {
   uint32_t rotation = 0;  // counterclockwise, the full range is one turn
   uint16_t seed = 0;      // only for Random: the same seed gives the same path
 
-  // Only for Points, which uses neither center, radius nor rotation.
+  // Only for Points, which uses neither center, size nor rotation.
+  // These are shares of the movement range, not degrees.
   uint8_t pointCount = 0;
   uint16_t hold = 0;  // share of the time to rest at each point, 65536 is all of it
   std::array<PanTilt, kMaxMovementPoints> points{};
@@ -120,7 +159,10 @@ struct Movement {
   bool wholeFixtures = false;  // all sections of a fixture do the same
 
   bool isValid() const;
-  PanTilt sample(Phase phase) const;
+  PanTilt sample(Phase phase, const MotionRange& range) const;
+
+  // Two if the light goes around the pan axis and back, otherwise one.
+  uint32_t roundsPerCycle() const;
 
   // The parts of a cycle that take beatsPerCycle beats each.
   uint32_t beatSteps() const;

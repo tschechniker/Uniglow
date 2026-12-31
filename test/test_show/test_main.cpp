@@ -146,7 +146,7 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
     scene->gradients[i].colorCount = kMaxGradientColors;
     scene->gradients[i].cyclesPerSecond = -0.12345678F;
     scene->gradients[i].beatsPerColor = 64;
-    scene->movements[i] = {{12345, 54321}, 23456, 34567, -0.12345678F, 256};
+    scene->movements[i] = {{-123.45F, 123.45F}, 12.345F, 23.456F, -0.12345678F, 256};
     scene->movements[i].shape = MovementShape::Points;
     scene->movements[i].rotation = 0x1F9ADD37U;
     scene->movements[i].seed = 54321;
@@ -262,6 +262,11 @@ static void test_rejects_invalid_fixtures() {
       {"\"footprint\":10", "\"footprint\":9"},
       {"\"footprint\":10", "\"footprint\":513"},
       {"\"shutterOpen\":255", "\"shutterOpen\":256"},
+      {"\"panRange\":540", "\"panRange\":9"},
+      {"\"panRange\":540", "\"panRange\":1081"},
+      {"\"panRange\":540", "\"panRange\":180.5"},
+      {"\"tiltRange\":270", "\"tiltRange\":0"},
+      {"\"tiltRange\":270", "\"tiltRange\":null"},
       {"\"type\":\"pan\"", "\"type\":\"tilt\""},
       {"\"type\":\"pan\"", "\"type\":\"strobe\""},
       {"\"channel\":1,", "\"channel\":0,"},
@@ -272,6 +277,27 @@ static void test_rejects_invalid_fixtures() {
   for (const auto& [from, to] : changes) {
     TEST_ASSERT_FALSE_MESSAGE(readsFixture(replaced(good, from, to)), to);
   }
+}
+
+static void test_motion_range_survives_a_restart() {
+  const std::string old = replaced(storage.fixture(3), ",\"panRange\":540,\"tiltRange\":270", "");
+  storage.fixture(3) = old;  // from version 9
+  restart();
+  const Show& show = controller->show();
+  const size_t head = show.findFixture(3);
+  TEST_ASSERT_TRUE(show.patch.profile(head).motion == (MotionRange{540, 270}));
+
+  FixtureDraft draft;
+  draft.name = show.fixtures[head].name;
+  draft.address = show.patch.address(head);
+  draft.profile = show.patch.profile(head);
+  draft.profile.motion = {1080, 180};
+  uint32_t id = 3;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 1, draft) == EditResult::Ok);
+  restart();
+  TEST_ASSERT_TRUE(controller->show().patch.profile(head).motion == (MotionRange{1080, 180}));
+  draft.profile.motion.tilt = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 2, draft) == EditResult::Invalid);
 }
 
 static void test_fixed_channels_survive_a_restart() {
@@ -487,7 +513,7 @@ static const char* const kScene =
     R"("fadeMs":2000,"fadeBeats":4,"automation":{"enabled":true,"energy":["calm","strong"]},)"
     R"("gradients":[{"colors":["#ff1800","#ff8400"],)"
     R"("cyclesPerSecond":0.1,"beatsPerColor":4,"followsTempo":true,"spread":"alternate"}],)"
-    R"("movements":[{"shape":"circle","center":[0.50001,0.50001],"radius":[0.10001,0.05],"rotation":0,)"
+    R"("movements":[{"shape":"circle","center":[-12.5,45],"size":[15.25,10],"rotation":0,)"
     R"("seed":0,"hold":0,"points":[],"cyclesPerSecond":0.2,"beatsPerCycle":16,)"
     R"("followsTempo":false,"spread":"row"}],"dimmers":[{"shape":"chase","low":0,"high":1,)"
     R"("hold":0.50001,"fade":0.25,"pattern":"bounce","width":2,"cyclesPerSecond":1.5,)"
@@ -590,6 +616,19 @@ static void test_rejects_invalid_scenes() {
       {"\"#ff1800\"", "\"#000000\",\"#000000\",\"#000000\",\"#000000\""},
       {"\"cyclesPerSecond\":0.1", "\"cyclesPerSecond\":5.1"},
       {"\"center\":[", "\"center\":[0.5,"},
+      {"\"center\":[-12.5,45]", "\"center\":[-180.1,45]"},
+      {"\"center\":[-12.5,45]", "\"center\":[180.1,45]"},
+      {"\"center\":[-12.5,45]", "\"center\":[0,-0.1]"},
+      {"\"center\":[-12.5,45]", "\"center\":[0,135.1]"},
+      {"\"center\":[-12.5,45]", "\"center\":[0,null]"},
+      {"\"center\":[-12.5,45],", ""},
+      {"\"size\":[15.25,10]", "\"size\":[60.1,10]"},
+      {"\"size\":[15.25,10]", "\"size\":[15,-0.1]"},
+      {"\"size\":[15.25,10]", "\"size\":[15]"},
+      {"\"size\":[15.25,10]", "\"size\":15"},
+      {"\"size\":[15.25,10],", ""},
+      {"\"size\":[15.25,10]", "\"radius\":[0.1,0.1]"},
+      {"\"size\":", "\"radius\":[0.1,0.1],\"size\":"},
       {"\"dimmer\":1", "\"dimmer\":1.1"},
       {"\"dimmer\":1", "\"gobo\":0.5"},
       {"\"dimmer\":1", "\"shutter\":2"},
@@ -997,13 +1036,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":10}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":11}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":9,\"later\":true}";
+  format = "{\"format\":10,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1025,6 +1064,25 @@ static void test_older_format_is_not_touched() {
   }
 }
 
+// Nobody knows how many degrees the shares of the movement range were.
+static void test_movements_from_format_9_get_the_usual_place() {
+  static Scene scene;
+  const std::string old = replaced(replaced(kScene, "\"center\":[-12.5,45]", "\"center\":[0.3,0.7]"),
+                                   "\"size\":[15.25,10]", "\"radius\":[0.1,0.05]");
+  TEST_ASSERT_TRUE(readsScene(old, scene));
+  const Movement& movement = scene.movements[0];
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, movement.center.pan);
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, movement.center.tilt);
+  TEST_ASSERT_EQUAL_FLOAT(15.0F, movement.width);
+  TEST_ASSERT_EQUAL_FLOAT(15.0F, movement.height);
+  // Everything else stays.
+  TEST_ASSERT_TRUE(movement.spread == Spread::Row);
+  TEST_ASSERT_EQUAL_UINT16(16, movement.beatsPerCycle);
+  for (const char* bad : {"\"radius\":[0.1]", "\"radius\":[0.1,1.1]", "\"radius\":null"}) {
+    TEST_ASSERT_FALSE_MESSAGE(readsScene(replaced(old, "\"radius\":[0.1,0.05]", bad), scene), bad);
+  }
+}
+
 static void test_format_4_is_still_read() {
   uint32_t id = 4;
   TEST_ASSERT_TRUE(controller->duplicateScene(id) == EditResult::Ok);
@@ -1037,7 +1095,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":9}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":10}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -1511,6 +1569,7 @@ int main() {
   RUN_TEST(test_largest_scene_fits_and_survives_a_round_trip);
   RUN_TEST(test_every_16_bit_value_survives);
   RUN_TEST(test_rejects_invalid_fixtures);
+  RUN_TEST(test_motion_range_survives_a_restart);
   RUN_TEST(test_fixed_channels_survive_a_restart);
   RUN_TEST(test_largest_fixture_fits);
   RUN_TEST(test_sections_survive_a_restart);
@@ -1534,6 +1593,7 @@ int main() {
   RUN_TEST(test_newer_format_is_not_touched);
   RUN_TEST(test_older_format_is_not_touched);
   RUN_TEST(test_format_4_is_still_read);
+  RUN_TEST(test_movements_from_format_9_get_the_usual_place);
   RUN_TEST(test_interrupted_first_start_is_completed);
   RUN_TEST(test_show_without_settings_is_not_replaced);
   RUN_TEST(test_live_state_waits_until_nobody_operates);

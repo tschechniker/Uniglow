@@ -9,7 +9,7 @@ import { formatNumber, t } from '../i18n.js';
 import {
   capabilitiesOfAll, createLayers, fixturesOfGroups, PART_CAPABILITIES, PARTS, suits, targetNames,
 } from '../layers.js';
-import { createPreview } from '../movement.js';
+import { createPreview, routeOf } from '../movement.js';
 import { createSlider } from '../slider.js';
 
 const USUAL_MAX_SPEED = 2; // cycles per second
@@ -30,6 +30,8 @@ const letter = (index) => String.fromCharCode(65 + index);
 const energyText = ({ energy }) => (energy.length === ENERGY_LEVELS.length
   ? t('energy.all') : energy.map((level) => t(`energy.${level}`)).join(', '));
 const percentText = (value) => `${formatNumber(value)} %`;
+const degreeText = (value) => `${formatNumber(value)}°`;
+const sizeText = (value) => `±${degreeText(value)}`;
 
 export function createSceneList(app) {
   const layers = createLayers(app);
@@ -78,8 +80,8 @@ const newDimmer = () => ({
 });
 const newMovement = () => ({
   shape: 'circle',
-  center: [0.5, 0.5],
-  radius: [0.15, 0.1],
+  center: [0, 0],
+  size: [15, 15],
   rotation: 0,
   seed: 1,
   hold: 0,
@@ -145,6 +147,13 @@ function fractionSlider(label, value, onInput) {
     label, min: 0, max: 100, format: percentText, onInput: (percent) => onInput(percent / 100),
   });
   slider.set(Math.round(value * 100));
+  return slider.element;
+}
+
+// A slider that directly changes a value in degrees.
+function degreeSlider(label, value, [min, max], format, onInput) {
+  const slider = createSlider({ label, min, max, format, onInput });
+  slider.set(Math.round(value));
   return slider.element;
 }
 
@@ -377,8 +386,25 @@ export async function createSceneEditor(app, id) {
       changed();
     });
     previews.push(preview);
-    const update = () => {
+    const previewHint = el('small');
+    const routeHint = el('p', { className: 'notice', role: 'status' });
+    const showRoute = () => {
+      previewHint.textContent = movement.shape === 'points' ? '' : t('scenes.previewHint');
+      routeHint.textContent = '';
+      if (movement.shape === 'points') return;
+      const { way, tilt, scale = 1 } = routeOf(movement);
+      const hints = [];
+      if (tilt !== movement.center[1]) hints.push(t('scenes.movedToAxis'));
+      if (way === 'around') hints.push(t('scenes.aroundAxis'));
+      if (scale < 1) hints.push(t('scenes.shapeSmaller', { percent: percentText(Math.round(scale * 100)) }));
+      routeHint.textContent = hints.join(' ');
+    };
+    const draw = () => {
       preview.draw(selectedPoints.get(movement));
+      showRoute();
+    };
+    const update = () => {
+      draw();
       changed();
     };
     const part = (values, axis, text) => fractionSlider(t(text), values[axis], (value) => {
@@ -417,9 +443,15 @@ export async function createSceneEditor(app, id) {
           el('div', { className: 'columns' },
             part(point, 0, 'function.pan'), part(point, 1, 'function.tilt'), hold.element)];
       }
-      const controls = [part(movement.center, 0, 'scenes.centerPan'), part(movement.center, 1, 'scenes.centerTilt'),
-        part(movement.radius, 0, 'scenes.radiusPan')];
-      if (movement.shape !== 'line') controls.push(part(movement.radius, 1, 'scenes.radiusTilt'));
+      const degrees = (key, axis, text, range, format) => degreeSlider(t(text), movement[key][axis], range, format,
+        (value) => { movement[key][axis] = value; update(); });
+      const controls = [
+        degrees('center', 0, 'scenes.centerPan', movementLimits.centerPan, degreeText),
+        degrees('center', 1, 'scenes.centerTilt', movementLimits.centerTilt, degreeText),
+        degrees('size', 0, 'scenes.shapeWidth', movementLimits.size, sizeText)];
+      if (movement.shape !== 'line') {
+        controls.push(degrees('size', 1, 'scenes.shapeHeight', movementLimits.size, sizeText));
+      }
       if (movement.shape === 'random') {
         return [button(t('scenes.shuffle'), () => {
           movement.seed = Math.floor(Math.random() * 65536);
@@ -431,7 +463,7 @@ export async function createSceneEditor(app, id) {
         min: 0,
         max: 355,
         step: 5,
-        format: (value) => `${formatNumber(value)}°`,
+        format: degreeText,
         onInput: (degrees) => { movement.rotation = degrees / 360; update(); },
       });
       rotation.set(Math.round(movement.rotation * 360));
@@ -448,12 +480,12 @@ export async function createSceneEditor(app, id) {
         choices: CYCLE_BEATS,
         usual: movement.shape === 'points' ? 4 : 16,
       }, update));
-      preview.draw(selectedPoints.get(movement));
+      draw();
       if (focusKey) content.querySelector(`[data-key="${focusKey}"]`)?.focus();
     }
     render();
     return effectCard(title, () => removeEffect('movements', 'movement', index),
-      field(t('scenes.shape'), choice), preview.element, content, spreadControl(movement, movementLimits),
+      field(t('scenes.shape'), choice), preview.element, previewHint, routeHint, content, spreadControl(movement, movementLimits),
       ...unitControl(movement));
   }
 

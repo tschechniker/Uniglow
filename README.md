@@ -74,6 +74,22 @@ Scenes that you made before this feature existed are not used automatically unti
 
 Uniglow can store 64 scenes, 64 fixtures and 16 groups. Each [section](#fixtures-with-sections) counts as a fixture.
 
+## Movements
+
+You choose the center and the size of a movement in degrees, and Uniglow computes pan and tilt for each head. So a circle looks like a circle, and different heads draw the same shape.
+
+- **Range of the head:** enter in the fixture how far pan and tilt turn in total, for example 540° and 270°. The manual of the light says it. Without the right values, shapes are distorted.
+- **Center pan** counts from the middle of the pan range, **center tilt** from the pan axis: 0° points straight away from the base, 90° at a right angle to it. Uniglow assumes that the light points along the pan axis in the middle of the tilt range.
+- **Around the pan axis:** a circle with a center tilt of 0° goes around the point straight above the base. Pan cannot turn on forever, so such a shape goes one round forwards and one back. This needs a pan range of 360° or more, a rectangle or an off-center shape up to 540°.
+- **Next to the pan axis,** pan would have to turn around at once. Shapes that come too close get smaller, and small ones move onto the axis. The editor says so.
+- **On a wall or ceiling,** a circle only looks round if the light hits it straight on. With a slanted center, it gets oval, like with a flashlight.
+- **At the end of the range,** a head stops. With 180° of tilt, it does not get beyond 90°.
+- **Your own points** are shares of the pan and tilt range instead, so they depend on the head.
+
+Earlier versions stored the center and size of movements as shares of the range. These cannot be converted: such movements now start with a center tilt of 0° and a size of ±15°. Everything else stays.
+
+The live view shows where each head points, seen along the pan axis: in the center, the light points straight away from the base, and the ring is the end of the tilt range. It is computed only from the pan and tilt values that are sent. Uniglow does not know where the head really is, for example while it still turns.
+
 ## Fixtures with sections
 
 Some lights have parts that can be controlled separately, for example the four sections of an LED bar or the ring around a moving head. Patch such a light once and enter the number of its sections. Groups, scenes and effects then treat each section like a fixture, so a chase can run through the bar.
@@ -337,6 +353,7 @@ audio input -> analysis -> features -> reaction rules
 - `web` is the interface in plain HTML, CSS and JavaScript. `scripts/embed_web.py` compresses it, checks that it stays below 100 KB, and builds it into the program.
 - `src/platform` connects the core to the ESP32 and to Linux. Both use the same web server in `src/platform/sockets`.
 - Effects work with capabilities such as "RGB" or "pan/tilt" instead of channel numbers.
+- Movements are computed as directions in degrees, and turned into pan and tilt with the range of each head.
 - Effects run on a continuous phase. The speed can change at any time without a jump in light or movement.
 - Effects can also follow the beat: each color, brightness wave, step of a chase, round of a movement or fade takes a chosen number of beats and ends on one. With your own points, the head reaches each point on a beat.
 - An effect can be spread across the fixtures, for example in a row or from the center. Spreads and chases use the order of the groups and of the fixtures in them.

@@ -96,12 +96,12 @@ DimmerEffect& addDimmer(Scene& scene, DimmerShape shape, uint16_t beats) {
   return dimmer;
 }
 
-Movement& addMovement(Scene& scene, MovementShape shape, uint16_t panRadius, uint16_t tiltRadius) {
+Movement& addMovement(Scene& scene, MovementShape shape, float width, float height) {
   Movement& movement = scene.movements[0];
   scene.movementCount = 1;
   movement.shape = shape;
-  movement.panRadius = panRadius;
-  movement.tiltRadius = tiltRadius;
+  movement.width = width;
+  movement.height = height;
   movement.beatsPerCycle = 16;
   movement.spread = Spread::Alternate;
   for (size_t i = 0; i < scene.targetCount; ++i) scene.targets[i].movement = 0;
@@ -148,9 +148,9 @@ void fillSampleShow(Show& show) {
   addDimmer(addScene("Chase", ScenePart::Brightness, strong), DimmerShape::Chase, 1).fade =
       kFullValue / 2;
 
-  addMovement(addScene("Circle", ScenePart::Movement, normal), MovementShape::Circle, 8000, 4000);
-  addMovement(addScene("Eight", ScenePart::Movement, normal), MovementShape::Eight, 14000, 6000);
-  addMovement(addScene("Sway", ScenePart::Movement, calm), MovementShape::Line, 12000, 0)
+  addMovement(addScene("Circle", ScenePart::Movement, normal), MovementShape::Circle, 15.0F, 15.0F);
+  addMovement(addScene("Eight", ScenePart::Movement, normal), MovementShape::Eight, 30.0F, 15.0F);
+  addMovement(addScene("Sway", ScenePart::Movement, calm), MovementShape::Line, 30.0F, 0.0F)
       .beatsPerCycle = 0;
 
   addGradient(addScene("Dusk", ScenePart::Color, calm), color(0x2800A0), color(0x90206C))
@@ -175,11 +175,11 @@ void fillSampleShow(Show& show) {
   addDimmer(addScene("Pulse", ScenePart::Brightness, strong), DimmerShape::RampDown, 1).low =
       kFullValue / 10;
 
-  addMovement(addScene("Drift", ScenePart::Movement, calm), MovementShape::Circle, 4000, 3000)
+  addMovement(addScene("Drift", ScenePart::Movement, calm), MovementShape::Circle, 10.0F, 10.0F)
       .beatsPerCycle = 64;
-  addMovement(addScene("Star", ScenePart::Movement, strong), MovementShape::Star, 14000, 9000)
+  addMovement(addScene("Star", ScenePart::Movement, strong), MovementShape::Star, 25.0F, 25.0F)
       .beatsPerCycle = 8;
-  addMovement(addScene("Sweep", ScenePart::Movement, strong), MovementShape::Line, 16000, 0)
+  addMovement(addScene("Sweep", ScenePart::Movement, strong), MovementShape::Line, 35.0F, 0.0F)
       .beatsPerCycle = 4;
 }
 

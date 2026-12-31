@@ -33,6 +33,7 @@ struct FixtureUse {
   uint32_t gradientOffset = 0;
   uint32_t movementOffset = 0;
   uint32_t dimmerOffset = 0;
+  MotionRange motion{};  // of the fixture, if it has a movement
 
   bool operator==(const FixtureUse& other) const;
 };

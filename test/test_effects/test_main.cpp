@@ -2,6 +2,7 @@
 #include <unity.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -128,47 +129,42 @@ static void test_gradient_speed_respects_the_flash_limit() {
 
 // --- Movement ---
 
-static void test_circle_quarter_points() {
-  Movement circle;
-  circle.panRadius = 10000;
-  circle.tiltRadius = 5000;
-  const PanTilt right = circle.sample(Phase(0));
-  const PanTilt top = circle.sample(Phase(kQuarter));
-  const PanTilt left = circle.sample(Phase(kHalf));
-  TEST_ASSERT_UINT16_WITHIN(1, 42768, right.pan);
-  TEST_ASSERT_UINT16_WITHIN(1, 32768, right.tilt);
-  TEST_ASSERT_UINT16_WITHIN(1, 32768, top.pan);
-  TEST_ASSERT_UINT16_WITHIN(1, 37768, top.tilt);
-  TEST_ASSERT_UINT16_WITHIN(1, 22768, left.pan);
+constexpr MotionRange kRange{540, 270};
+
+static float panOf(const PanTilt& position, const MotionRange& range = kRange) {
+  return (static_cast<float>(position.pan) / 65535.0F - 0.5F) * static_cast<float>(range.pan);
 }
 
-static void test_circle_stays_inside_the_16_bit_range() {
-  Movement circle;
-  circle.center = {65535, 0};
-  circle.panRadius = 65535;
-  circle.tiltRadius = 65535;
-  const PanTilt right = circle.sample(Phase(0));
-  const PanTilt bottom = circle.sample(Phase(0xC0000000U));
-  TEST_ASSERT_EQUAL_UINT16(65535, right.pan);
-  TEST_ASSERT_EQUAL_UINT16(0, bottom.tilt);
-  circle.shape = MovementShape::Rectangle;
-  const PanTilt corner = circle.sample(Phase(0));
-  TEST_ASSERT_EQUAL_UINT16(65535, corner.pan);
-  TEST_ASSERT_EQUAL_UINT16(65535, corner.tilt);
+static float tiltOf(const PanTilt& position, const MotionRange& range = kRange) {
+  return (static_cast<float>(position.tilt) / 65535.0F - 0.5F) * static_cast<float>(range.tilt);
 }
 
-static void test_circle_validation() {
-  Movement circle;
-  TEST_ASSERT_TRUE(circle.isValid());
-  circle.cyclesPerSecond = NAN;
-  TEST_ASSERT_FALSE(circle.isValid());
+using Vector = std::array<float, 3>;
+
+// Where a light with this pan and tilt really points.
+static Vector beamOf(float panDegrees, float tiltDegrees) {
+  constexpr float kRadians = 3.14159265F / 180.0F;
+  const float pan = panDegrees * kRadians;
+  const float tilt = tiltDegrees * kRadians;
+  return {std::sin(tilt) * std::cos(pan), std::sin(tilt) * std::sin(pan), std::cos(tilt)};
+}
+
+static Vector beamOf(const PanTilt& position, const MotionRange& range = kRange) {
+  return beamOf(panOf(position, range), tiltOf(position, range));
+}
+
+static float degreesBetween(const Vector& a, const Vector& b) {
+  float square = 0.0F;
+  for (size_t i = 0; i < 3; ++i) square += (a[i] - b[i]) * (a[i] - b[i]);
+  return 2.0F * std::asin(std::min(std::sqrt(square) / 2.0F, 1.0F)) * 180.0F / 3.14159265F;
 }
 
 static Movement shaped(MovementShape shape) {
   Movement movement;
   movement.shape = shape;
-  movement.panRadius = 20000;
-  movement.tiltRadius = 10000;
+  movement.center = {30.0F, 90.0F};
+  movement.width = 20.0F;
+  movement.height = 10.0F;
   movement.seed = 7;
   if (shape == MovementShape::Points) {
     movement.pointCount = 3;
@@ -177,52 +173,290 @@ static Movement shaped(MovementShape shape) {
   return movement;
 }
 
+static void test_circle_is_round_with_every_head() {
+  constexpr MotionRange kRanges[] = {{540, 270}, {540, 180}, {360, 180}, {630, 240}};
+  for (const float tilt : {30.0F, 45.0F, 70.0F}) {
+    Movement circle;
+    circle.center = {20.0F, tilt};
+    const Vector center = beamOf(20.0F, tilt);
+    for (uint32_t i = 0; i < 64; ++i) {
+      const Phase phase(i << 26);
+      const Vector first = beamOf(circle.sample(phase, kRange));
+      for (const MotionRange& range : kRanges) {
+        const Vector beam = beamOf(circle.sample(phase, range), range);
+        TEST_ASSERT_FLOAT_WITHIN(0.05F, 15.0F, degreesBetween(center, beam));
+        TEST_ASSERT_FLOAT_WITHIN(0.05F, 0.0F, degreesBetween(first, beam));
+      }
+    }
+  }
+}
+
+static void test_circle_quarter_points() {
+  Movement circle;
+  circle.center = {0.0F, 45.0F};
+  const PanTilt outer = circle.sample(Phase(kQuarter), kRange);
+  const PanTilt inner = circle.sample(Phase(kHalf + kQuarter), kRange);
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, 0.0F, panOf(outer));
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, 60.0F, tiltOf(outer));
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, 0.0F, panOf(inner));
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, 30.0F, tiltOf(inner));
+  const PanTilt right = circle.sample(Phase(0), kRange);
+  const PanTilt left = circle.sample(Phase(kHalf), kRange);
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, 20.75F, panOf(right));  // atan(tan 15° / sin 45°)
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, -20.75F, panOf(left));
+}
+
+// 180 degrees of tilt end at 90, although this circle goes on to 110.
+static void test_movement_stays_inside_the_range_of_the_head() {
+  Movement circle;
+  circle.center = {180.0F, 90.0F};
+  circle.width = circle.height = 20.0F;
+  constexpr MotionRange kSmall{360, 180};
+  const PanTilt outer = circle.sample(Phase(kQuarter), kSmall);
+  TEST_ASSERT_EQUAL_UINT16(65535, outer.tilt);
+  const PanTilt right = circle.sample(Phase(0), kSmall);
+  TEST_ASSERT_EQUAL_UINT16(65535, right.pan);
+  const PanTilt left = circle.sample(Phase(kHalf), kSmall);
+  TEST_ASSERT_FLOAT_WITHIN(0.02F, 160.0F, panOf(left, kSmall));
+}
+
+static void test_circle_validation() {
+  const Movement good;
+  TEST_ASSERT_TRUE(good.isValid());
+  const auto rejects = [&](float value, auto member) {
+    Movement movement = good;
+    member(movement) = value;
+    TEST_ASSERT_FALSE(movement.isValid());
+  };
+  rejects(NAN, [](Movement& m) -> float& { return m.cyclesPerSecond; });
+  for (const float value : {NAN, INFINITY, -180.1F, 180.1F}) {
+    rejects(value, [](Movement& m) -> float& { return m.center.pan; });
+  }
+  for (const float value : {NAN, -0.1F, 135.1F}) {
+    rejects(value, [](Movement& m) -> float& { return m.center.tilt; });
+  }
+  for (const float value : {NAN, -0.1F, 60.1F}) {
+    rejects(value, [](Movement& m) -> float& { return m.width; });
+    rejects(value, [](Movement& m) -> float& { return m.height; });
+  }
+}
+
+// No matter where the center is, how large the shape is or how it is turned:
+// pan never has to turn faster than a head may follow, and stays in its range.
+static void test_no_shape_needs_a_jump_near_the_pan_axis() {
+  constexpr uint32_t kSteps = 2048;
+  for (size_t i = 0; i < kMovementShapeCount; ++i) {
+    Movement movement = shaped(static_cast<MovementShape>(i));
+    if (movement.shape == MovementShape::Points) continue;
+    for (const float tilt : {0.0F, 3.0F, 9.9F, 10.0F, 20.0F, 45.0F, 90.0F, 135.0F}) {
+      for (const float width : {0.0F, 1.0F, 5.0F, 25.0F, 60.0F}) {
+        for (const float height : {0.0F, 1.0F, 5.0F, 25.0F, 60.0F}) {
+          for (const uint32_t rotation : {0U, 0x15555555U, kQuarter, 0xE0000000U}) {
+            movement.center = {movement.rotation == 0 ? 0.0F : 40.0F, tilt};
+            movement.width = width;
+            movement.height = height;
+            movement.rotation = rotation;
+            constexpr MotionRange kWide{1080, 360};
+            PanTilt last = movement.sample(Phase(0U - (0xFFFFFFFFU / kSteps)), kWide);
+            for (uint32_t step = 0; step <= kSteps; ++step) {
+              const PanTilt next = movement.sample(Phase(step * (0xFFFFFFFFU / kSteps)), kWide);
+              // The fastest one takes 5.8 degrees per step, a jump up to 180.
+              TEST_ASSERT_FLOAT_WITHIN(6.0F, panOf(last, kWide), panOf(next, kWide));
+              TEST_ASSERT_FLOAT_WITHIN(2.5F, tiltOf(last, kWide), tiltOf(next, kWide));
+              TEST_ASSERT_FLOAT_WITHIN(270.0F, 0.0F, panOf(next, kWide));
+              last = next;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// One round forwards and one back, because pan cannot turn on forever.
+static void test_circle_around_the_pan_axis() {
+  Movement circle;
+  TEST_ASSERT_EQUAL_FLOAT(0.0F, circle.center.tilt);
+  TEST_ASSERT_EQUAL_UINT32(2, circle.roundsPerCycle());
+  TEST_ASSERT_EQUAL_UINT32(2, circle.beatSteps());
+  for (const float pan : {0.0F, 100.0F, -180.0F}) {
+    circle.center.pan = pan;
+    float last = 1000.0F;
+    for (uint32_t i = 0; i <= 64; ++i) {
+      const PanTilt there = circle.sample(Phase(i << 25), kRange);
+      const PanTilt back = circle.sample(Phase(0U - (i << 25)), kRange);
+      TEST_ASSERT_FLOAT_WITHIN(0.02F, 15.0F, tiltOf(there));
+      TEST_ASSERT_UINT16_WITHIN(2, there.pan, back.pan);
+      TEST_ASSERT_TRUE(panOf(there) < last);  // never stops on the way
+      last = panOf(there);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(0.05F, 180.0F, panOf(circle.sample(Phase(0), kRange)));
+    TEST_ASSERT_FLOAT_WITHIN(0.05F, 0.0F, panOf(circle.sample(Phase(kQuarter), kRange)));
+    TEST_ASSERT_FLOAT_WITHIN(0.05F, -180.0F, panOf(circle.sample(Phase(kHalf), kRange)));
+  }
+  circle.center.tilt = 45.0F;
+  TEST_ASSERT_EQUAL_UINT32(1, circle.roundsPerCycle());
+}
+
+// The axis is inside the shape, but not in its center.
+static void test_circle_with_the_pan_axis_inside_is_still_round() {
+  Movement circle;
+  circle.center = {30.0F, 20.0F};
+  circle.width = circle.height = 40.0F;
+  TEST_ASSERT_EQUAL_UINT32(2, circle.roundsPerCycle());
+  const Vector center = beamOf(30.0F, 20.0F);
+  for (uint32_t i = 0; i < 64; ++i) {
+    const Vector beam = beamOf(circle.sample(Phase(i << 26), kRange));
+    TEST_ASSERT_FLOAT_WITHIN(0.05F, 40.0F, degreesBetween(center, beam));
+  }
+}
+
+// Pan rests and tilt goes on to the other side.
+static void test_line_goes_through_the_pan_axis() {
+  Movement line;
+  line.shape = MovementShape::Line;
+  line.width = 30.0F;
+  for (const uint32_t rotation : {0U, kQuarter, kHalf, 0xC0000000U}) {
+    line.rotation = rotation;
+    const float pan = panOf(line.sample(Phase(0), kRange));
+    const Vector start = beamOf(line.sample(Phase(0), kRange));
+    const Vector end = beamOf(line.sample(Phase(kHalf), kRange));
+    TEST_ASSERT_FLOAT_WITHIN(0.05F, 60.0F, degreesBetween(start, end));
+    TEST_ASSERT_FLOAT_WITHIN(0.02F, 0.0F, tiltOf(line.sample(Phase(kQuarter), kRange)));
+    for (uint32_t i = 0; i < 64; ++i) {
+      TEST_ASSERT_FLOAT_WITHIN(0.02F, pan, panOf(line.sample(Phase(i << 26), kRange)));
+    }
+  }
+  // Without rotation, it starts where pan turns to 90 degrees.
+  line.rotation = 0;
+  TEST_ASSERT_FLOAT_WITHIN(0.05F, 0.0F, degreesBetween(beamOf(90.0F, 30.0F),
+                                                      beamOf(line.sample(Phase(0), kRange))));
+}
+
+// The shapes seen along the pan axis, with pan 0 at the top.
+static void test_shapes_around_the_pan_axis_keep_their_form() {
+  const auto expectSeen = [](const Movement& movement, uint32_t phase, float x, float y) {
+    const PanTilt position = movement.sample(Phase(phase), kRange);
+    const float pan = panOf(position) * 3.14159265F / 180.0F;
+    TEST_ASSERT_FLOAT_WITHIN(0.1F, x, tiltOf(position) * std::sin(pan));
+    TEST_ASSERT_FLOAT_WITHIN(0.1F, y, tiltOf(position) * std::cos(pan));
+  };
+  Movement eight;
+  eight.shape = MovementShape::Eight;
+  eight.width = 20.0F;
+  eight.height = 10.0F;
+  expectSeen(eight, 0, 0.0F, 0.0F);
+  expectSeen(eight, kQuarter / 2, 14.142F, 10.0F);
+  expectSeen(eight, kQuarter, 20.0F, 0.0F);
+  expectSeen(eight, kQuarter + kQuarter / 2, 14.142F, -10.0F);
+  expectSeen(eight, kHalf + kQuarter / 2, -14.142F, 10.0F);
+  expectSeen(eight, kHalf + kQuarter, -20.0F, 0.0F);
+  eight.rotation = kQuarter;
+  expectSeen(eight, kQuarter, 0.0F, 20.0F);
+
+  // All points are on the edges, and it reaches the corners.
+  Movement rectangle;
+  rectangle.shape = MovementShape::Rectangle;
+  rectangle.width = 20.0F;
+  rectangle.height = 10.0F;
+  float farthest = 0.0F;
+  for (uint32_t i = 0; i < 1024; ++i) {
+    const PanTilt position = rectangle.sample(Phase(i << 22), kRange);
+    const float pan = panOf(position) * 3.14159265F / 180.0F;
+    const float x = std::abs(tiltOf(position) * std::sin(pan));
+    const float y = std::abs(tiltOf(position) * std::cos(pan));
+    TEST_ASSERT_FLOAT_WITHIN(0.1F, 1.0F, std::max(x / 20.0F, y / 10.0F));
+    farthest = std::max(farthest, tiltOf(position));
+  }
+  TEST_ASSERT_FLOAT_WITHIN(0.3F, 22.36F, farthest);
+
+  Movement random = eight;
+  random.shape = MovementShape::Random;
+  random.rotation = 0;
+  for (uint32_t i = 0; i < 1024; ++i) {
+    const PanTilt position = random.sample(Phase(i << 22), kRange);
+    const float pan = panOf(position) * 3.14159265F / 180.0F;
+    const float x = tiltOf(position) * std::sin(pan) / 20.0F;
+    const float y = tiltOf(position) * std::cos(pan) / 10.0F;
+    TEST_ASSERT_LESS_OR_EQUAL_FLOAT(1.01F, std::hypot(x, y));
+  }
+}
+
+static void test_too_large_shapes_keep_their_proportions() {
+  Movement circle;
+  circle.center = {0.0F, 45.0F};
+  circle.width = circle.height = 44.0F;
+  const Vector center = beamOf(0.0F, 45.0F);
+  for (uint32_t i = 0; i < 16; ++i) {
+    TEST_ASSERT_FLOAT_WITHIN(
+        0.05F, 40.0F, degreesBetween(center, beamOf(circle.sample(Phase(i << 28), kRange))));
+  }
+}
+
 static void expectAt(const Movement& movement, uint32_t phase, int pan, int tilt) {
-  const PanTilt position = movement.sample(Phase(phase));
+  const PanTilt position = movement.sample(Phase(phase), kRange);
   TEST_ASSERT_INT_WITHIN(3, pan, position.pan);
   TEST_ASSERT_INT_WITHIN(3, tilt, position.tilt);
 }
 
+// Expects the light in this direction and distance from the center, in degrees.
+static void expectOffset(const Movement& movement, uint32_t phase, float sideways, float outwards) {
+  const Vector beam = beamOf(movement.sample(Phase(phase), kRange));
+  // With the center at a right angle to the pan axis, sideways and outwards are
+  // plain directions in space.
+  const Vector center = beamOf(30.0F, 90.0F);
+  const Vector side = beamOf(120.0F, 90.0F);
+  const auto dot = [&](const Vector& other) {
+    return beam[0] * other[0] + beam[1] * other[1] + beam[2] * other[2];
+  };
+  const float distance = degreesBetween(center, beam);
+  TEST_ASSERT_FLOAT_WITHIN(0.05F, std::hypot(sideways, outwards), distance);
+  const float length = std::hypot(dot(side), -beam[2]);
+  if (length < 0.001F) return;
+  TEST_ASSERT_FLOAT_WITHIN(0.05F, sideways, dot(side) / length * distance);
+  TEST_ASSERT_FLOAT_WITHIN(0.05F, outwards, -beam[2] / length * distance);
+}
+
 static void test_line_swings_back_and_forth() {
   Movement line = shaped(MovementShape::Line);
-  expectAt(line, 0, 52768, 32768);
-  expectAt(line, kQuarter, 32768, 32768);
-  expectAt(line, kHalf, 12768, 32768);
-  line.rotation = kQuarter;  // upright, still with the pan radius
-  expectAt(line, 0, 32768, 52768);
+  expectOffset(line, 0, 20.0F, 0.0F);
+  expectOffset(line, kQuarter, 0.0F, 0.0F);
+  expectOffset(line, kHalf, -20.0F, 0.0F);
+  line.rotation = kQuarter;  // upright, still with the width
+  expectOffset(line, 0, 0.0F, 20.0F);
   line.rotation = kQuarter / 2;
-  expectAt(line, 0, 32768 + 14142, 32768 + 14142);
+  expectOffset(line, 0, 14.142F, 14.142F);
 }
 
 static void test_eight_crosses_the_center() {
   Movement eight = shaped(MovementShape::Eight);
-  expectAt(eight, 0, 32768, 32768);
-  expectAt(eight, kQuarter / 2, 32768 + 14142, 42768);
-  expectAt(eight, kQuarter, 52768, 32768);
-  expectAt(eight, kHalf, 32768, 32768);
-  expectAt(eight, kHalf + kQuarter / 2, 32768 - 14142, 42768);
+  expectOffset(eight, 0, 0.0F, 0.0F);
+  expectOffset(eight, kQuarter / 2, 14.142F, 10.0F);
+  expectOffset(eight, kQuarter, 20.0F, 0.0F);
+  expectOffset(eight, kHalf, 0.0F, 0.0F);
+  expectOffset(eight, kHalf + kQuarter / 2, -14.142F, 10.0F);
   eight.rotation = kQuarter;
-  expectAt(eight, kQuarter, 32768, 52768);
+  expectOffset(eight, kQuarter, 0.0F, 20.0F);
 }
 
 static void test_rectangle_reaches_its_corners() {
   const Movement rectangle = shaped(MovementShape::Rectangle);
-  expectAt(rectangle, 0, 52768, 42768);
-  expectAt(rectangle, kQuarter / 2, 32768, 42768);
-  expectAt(rectangle, kQuarter, 12768, 42768);
-  expectAt(rectangle, kHalf, 12768, 22768);
-  expectAt(rectangle, kHalf + kQuarter, 52768, 22768);
+  expectOffset(rectangle, 0, 20.0F, 10.0F);
+  expectOffset(rectangle, kQuarter / 2, 0.0F, 10.0F);
+  expectOffset(rectangle, kQuarter, -20.0F, 10.0F);
+  expectOffset(rectangle, kHalf, -20.0F, -10.0F);
+  expectOffset(rectangle, kHalf + kQuarter, 20.0F, -10.0F);
 }
 
 static void test_star_has_five_tips_at_the_same_distance() {
   Movement star = shaped(MovementShape::Star);
-  star.tiltRadius = star.panRadius;
-  expectAt(star, 0, 32768, 52768);
+  star.height = star.width;
+  expectOffset(star, 0, 0.0F, 20.0F);
+  const Vector center = beamOf(30.0F, 90.0F);
   for (uint32_t tip = 0; tip < 5; ++tip) {
-    const PanTilt position = star.sample(Phase(858993459U * tip + (tip > 0 ? 1U : 0U)));
-    TEST_ASSERT_FLOAT_WITHIN(5.0F, 20000.0F,
-                             std::hypot(static_cast<float>(position.pan) - 32768.0F,
-                                        static_cast<float>(position.tilt) - 32768.0F));
+    const Phase phase(858993459U * tip + (tip > 0 ? 1U : 0U));
+    TEST_ASSERT_FLOAT_WITHIN(0.05F, 20.0F,
+                             degreesBetween(center, beamOf(star.sample(phase, kRange))));
   }
 }
 
@@ -231,22 +465,22 @@ static void test_random_depends_only_on_the_seed() {
   Movement other = random;
   other.seed = 8;
   int differences = 0;
-  int minPan = 65535;
-  int maxPan = 0;
+  float minPan = 360.0F;
+  float maxPan = -360.0F;
   for (uint32_t i = 0; i < 160; ++i) {
     const Phase phase(i * 26843545U);
-    const PanTilt a = random.sample(phase);
-    const PanTilt b = Movement(random).sample(phase);
+    const PanTilt a = random.sample(phase, kRange);
+    const PanTilt b = Movement(random).sample(phase, kRange);
     TEST_ASSERT_EQUAL_UINT16(a.pan, b.pan);
     TEST_ASSERT_EQUAL_UINT16(a.tilt, b.tilt);
-    TEST_ASSERT_INT_WITHIN(20001, 32768, a.pan);
-    TEST_ASSERT_INT_WITHIN(10001, 32768, a.tilt);
-    minPan = std::min<int>(minPan, a.pan);
-    maxPan = std::max<int>(maxPan, a.pan);
-    if (std::abs(a.pan - other.sample(phase).pan) > 500) ++differences;
+    TEST_ASSERT_FLOAT_WITHIN(20.5F, 30.0F, panOf(a));
+    TEST_ASSERT_FLOAT_WITHIN(10.1F, 90.0F, tiltOf(a));
+    minPan = std::min(minPan, panOf(a));
+    maxPan = std::max(maxPan, panOf(a));
+    if (std::abs(panOf(a) - panOf(other.sample(phase, kRange))) > 0.5F) ++differences;
   }
   TEST_ASSERT_GREATER_THAN_INT(80, differences);
-  TEST_ASSERT_GREATER_THAN_INT(20000, maxPan - minPan);  // uses the size
+  TEST_ASSERT_GREATER_THAN_FLOAT(20.0F, maxPan - minPan);  // uses the size
 }
 
 static void test_points_are_reached_and_held() {
@@ -302,9 +536,9 @@ static void test_no_shape_jumps() {
   for (size_t i = 0; i < kMovementShapeCount; ++i) {
     Movement movement = shaped(static_cast<MovementShape>(i));
     movement.rotation = 123456789U;
-    PanTilt last = movement.sample(Phase(0xFFFFFFFFU));
+    PanTilt last = movement.sample(Phase(0xFFFFFFFFU), kRange);
     for (uint32_t step = 0; step <= kSteps; ++step) {
-      const PanTilt next = movement.sample(Phase(step * (0xFFFFFFFFU / kSteps)));
+      const PanTilt next = movement.sample(Phase(step * (0xFFFFFFFFU / kSteps)), kRange);
       TEST_ASSERT_INT_WITHIN(250, last.pan, next.pan);
       TEST_ASSERT_INT_WITHIN(250, last.tilt, next.tilt);
       last = next;
@@ -315,22 +549,24 @@ static void test_no_shape_jumps() {
 // Speed changes at any time must not make light or movement jump.
 static void test_changing_speed_every_frame_never_jumps() {
   Movement circle;
-  circle.panRadius = 20000;
-  circle.tiltRadius = 20000;
+  circle.center = {0.0F, 90.0F};
+  circle.width = circle.height = 40.0F;
   const ColorGradient gradient = redToBlue();
   const float speeds[] = {0.05F, 1.0F, 0.0F, 0.7F, -1.0F, 0.3F};
   constexpr float kMaxSpeed = 1.0F;
   constexpr uint32_t kFrameMs = 25;
-  // Highest possible change per frame: circumference and two full fades.
-  const int maxMove = static_cast<int>(6.2832F * 20000.0F * kMaxSpeed * 0.025F) + 2;
+  // Highest possible change per frame: circumference and two full fades. At the
+  // edges of the circle, pan turns up to 1 / cos(40°) times as fast.
+  const float circumference = 6.2832F * 40.0F / 270.0F * 65535.0F / 0.766F;
+  const int maxMove = static_cast<int>(circumference * kMaxSpeed * 0.025F) + 2;
   const int maxFade = static_cast<int>(2.0F * 65535.0F * kMaxSpeed * 0.025F) + 2;
 
   Phase phase;
-  PanTilt position = circle.sample(phase);
+  PanTilt position = circle.sample(phase, kRange);
   Rgb color = gradient.sample(phase);
   for (int frame = 0; frame < 4000; ++frame) {
     phase.advance(kFrameMs, speeds[frame % 6]);
-    const PanTilt nextPosition = circle.sample(phase);
+    const PanTilt nextPosition = circle.sample(phase, kRange);
     const Rgb nextColor = gradient.sample(phase);
     TEST_ASSERT_LESS_OR_EQUAL_INT(maxMove, std::abs(nextPosition.pan - position.pan));
     TEST_ASSERT_LESS_OR_EQUAL_INT(maxMove, std::abs(nextPosition.tilt - position.tilt));
@@ -572,7 +808,14 @@ int main() {
   RUN_TEST(test_gradient_validation);
   RUN_TEST(test_gradient_speed_respects_the_flash_limit);
   RUN_TEST(test_circle_quarter_points);
-  RUN_TEST(test_circle_stays_inside_the_16_bit_range);
+  RUN_TEST(test_circle_is_round_with_every_head);
+  RUN_TEST(test_movement_stays_inside_the_range_of_the_head);
+  RUN_TEST(test_no_shape_needs_a_jump_near_the_pan_axis);
+  RUN_TEST(test_circle_around_the_pan_axis);
+  RUN_TEST(test_circle_with_the_pan_axis_inside_is_still_round);
+  RUN_TEST(test_line_goes_through_the_pan_axis);
+  RUN_TEST(test_shapes_around_the_pan_axis_keep_their_form);
+  RUN_TEST(test_too_large_shapes_keep_their_proportions);
   RUN_TEST(test_circle_validation);
   RUN_TEST(test_line_swings_back_and_forth);
   RUN_TEST(test_eight_crosses_the_center);

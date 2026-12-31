@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include "uniglow/dmx.h"
+#include "uniglow/effects.h"
 
 namespace uniglow {
 
@@ -115,6 +116,7 @@ struct FixtureProfile {
   // are deliberately not supported: they would bypass the flash limit.
   uint8_t shutterOpen = 255;
   uint8_t shutterClosed = 0;
+  MotionRange motion{};  // only matters with pan or tilt
 
   // Includes a shared dimmer or shutter if the section has a light.
   CapabilitySet capabilities(size_t section = 0) const;

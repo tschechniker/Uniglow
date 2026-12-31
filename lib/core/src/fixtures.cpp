@@ -38,6 +38,7 @@ bool FixtureProfile::isValid() const {
   if (footprint < 1 || footprint > kUniverseSize) return false;
   if (mappingCount < 1 || mappingCount > mappings.size()) return false;
   if (sectionCount < 1 || sectionCount > kMaxSections) return false;
+  if (!motion.isValid()) return false;
 
   const auto uses = [](const ChannelMapping& mapping, int32_t offset) {
     return mapping.offset == offset || mapping.fineOffset == offset;

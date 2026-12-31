@@ -74,12 +74,18 @@ Offset alongRandomPoints(uint16_t seed, Phase phase) {
           curve(a.tilt, b.tilt, c.tilt, d.tilt, step.fraction)};
 }
 
-// Tips of a star with radius 1, in the order in which a pen draws them.
-constexpr std::array<Offset, 5> kStar{{{0.0F, 1.0F},
-                                       {-0.58778525F, -0.80901699F},
-                                       {0.95105652F, 0.30901699F},
-                                       {-0.95105652F, 0.30901699F},
-                                       {0.58778525F, -0.80901699F}}};
+// The outline of a star with radius 1. Every second corner is a tip.
+constexpr std::array<Offset, 10> kStar{{{0.0F, 1.0F},
+                                        {-0.22451399F, 0.30901699F},
+                                        {-0.95105652F, 0.30901699F},
+                                        {-0.36327126F, -0.11803399F},
+                                        {-0.58778525F, -0.80901699F},
+                                        {0.0F, -0.38196601F},
+                                        {0.58778525F, -0.80901699F},
+                                        {0.36327126F, -0.11803399F},
+                                        {0.95105652F, 0.30901699F},
+                                        {0.22451399F, 0.30901699F}}};
+constexpr float kStarInnerRadius = 0.38196601F;
 constexpr std::array<Offset, 4> kRectangle{
     {{1.0F, 1.0F}, {-1.0F, 1.0F}, {-1.0F, -1.0F}, {1.0F, -1.0F}}};
 
@@ -111,7 +117,7 @@ uint16_t toValue(float value) {
 // step, on the beat. Backwards, a step runs from its end to its start.
 PanTilt alongPoints(const Movement& movement, Phase phase) {
   if (movement.pointCount < 1 || movement.pointCount > movement.points.size()) {
-    return movement.center;
+    return {32768, 32768};
   }
   const Step step = stepAt(phase, movement.pointCount);
   const PanTilt& from = movement.points[step.index];
@@ -123,6 +129,161 @@ PanTilt alongPoints(const Movement& movement, Phase phase) {
   const float way = std::clamp((step.fraction - start) / travel, 0.0F, 1.0F);
   const float eased = way * way * (3.0F - 2.0F * way);
   return {toValue(mix(from.pan, to.pan, eased)), toValue(mix(from.tilt, to.tilt, eased))};
+}
+
+constexpr float kHalfTurn = 180.0F;
+constexpr float kQuarterTurn = 90.0F;
+
+float toRadians(float degrees) { return degrees * (kTwoPi / 360.0F); }
+float toDegrees(float radians) { return radians * (360.0F / kTwoPi); }
+
+// How far the shape gets from its center at most, in degrees.
+float reachOf(const Movement& movement) {
+  switch (movement.shape) {
+    case MovementShape::Line:
+      return movement.width;
+    case MovementShape::Circle:
+    case MovementShape::Star:
+      return std::max(movement.width, movement.height);
+    default:
+      return std::hypot(movement.width, movement.height);
+  }
+}
+
+// How a movement gets along with the pan axis, see Movement. The preview in
+// web/js/movement.js decides the same.
+struct Route {
+  enum class Way : uint8_t { Beside, Through, Around };
+  Way way = Way::Beside;
+  float tilt = 0.0F;  // of the center
+  float width = 0.0F;
+  float height = 0.0F;
+};
+
+Route routeOf(const Movement& movement) {
+  Route route{Route::Way::Beside, movement.center.tilt, movement.width, movement.height};
+  // In a very flat shape around the axis, the head would have to turn too fast.
+  const float least = std::max(movement.width, movement.height) * 0.2F;
+  const auto widen = [&] {
+    route.width = std::max(route.width, least);
+    route.height = std::max(route.height, least);
+  };
+  const float smaller = std::min(movement.width, movement.height);
+  const bool isStar = movement.shape == MovementShape::Star;
+  const bool isLoop = isStar || movement.shape == MovementShape::Circle ||
+                      movement.shape == MovementShape::Rectangle;
+  const float innerRadius = isStar ? smaller * kStarInnerRadius : smaller;
+  if (isLoop && innerRadius >= route.tilt + Movement::kAxisDistance) {
+    route.way = Route::Way::Around;
+    widen();
+    return route;
+  }
+  if (route.tilt < Movement::kNearAxis) {
+    route.way = isLoop ? Route::Way::Around : Route::Way::Through;
+    route.tilt = 0.0F;
+    if (movement.shape != MovementShape::Line) widen();
+    return route;
+  }
+  const float reach = reachOf(movement);
+  const float space = std::min(route.tilt, kHalfTurn - route.tilt) - Movement::kAxisDistance;
+  if (reach > space) {
+    route.width *= space / reach;
+    route.height *= space / reach;
+  }
+  return route;
+}
+
+// Goes from the center into the direction of the offset, as far as it is long.
+// The pan axis is z, and the center is above x.
+Direction directionAt(const Direction& center, const Offset& offset) {
+  const float distance = toRadians(std::hypot(offset.pan, offset.tilt));
+  // sin(distance) / distance, for an offset that is still in degrees
+  const float part = distance > 0.0F ? std::sin(distance) / distance : 1.0F;
+  const float sideways = toRadians(offset.pan) * part;
+  const float outwards = toRadians(offset.tilt) * part;
+  const float ahead = std::cos(distance);
+  const float sine = std::sin(toRadians(center.tilt));
+  const float cosine = std::cos(toRadians(center.tilt));
+  const float x = sine * ahead + cosine * outwards;
+  const float z = cosine * ahead - sine * outwards;
+  return {center.pan + toDegrees(std::atan2(sideways, x)),
+          toDegrees(std::atan2(std::hypot(x, sideways), z))};
+}
+
+Offset rotated(const Offset& offset, float angle) {
+  const float cosine = std::cos(angle);
+  const float sine = std::sin(angle);
+  return {offset.pan * cosine - offset.tilt * sine, offset.pan * sine + offset.tilt * cosine};
+}
+
+// The same as an angle in degrees, but the one that is closest to another.
+float closestTo(float expected, float degrees) {
+  return expected + std::remainder(degrees - expected, 360.0F);
+}
+
+// One round forwards and one back, slower where it turns around. The round is
+// placed so that pan gets equally far to both sides of its range.
+Direction around(const Movement& movement, const Route& route, Phase phase) {
+  const float progress = (1.0F - std::cos(angleOf(phase.value()))) / 2.0F;
+  // The angle of the shape at the start of its cycle, seen from its center.
+  float start = 0.0F;
+  if (movement.shape == MovementShape::Rectangle) start = kQuarterTurn / 2.0F;
+  if (movement.shape == MovementShape::Star) start = kQuarterTurn;
+  // Pan counts from the outside and the other way round.
+  const float rotation = toDegrees(angleOf(movement.rotation));
+  const float first = movement.center.pan + kQuarterTurn - rotation - start;
+  const float turns = first / 360.0F + progress - 0.5F;
+
+  const auto position = static_cast<int64_t>(turns * kCycle);
+  Offset offset = shapeAt(movement, Phase(static_cast<uint32_t>(position)));
+  offset.pan *= route.width;
+  offset.tilt *= route.height;
+  if (offset.pan == 0.0F && offset.tilt == 0.0F) return {movement.center.pan, 0.0F};
+  const float expected = start + turns * 360.0F;
+  const float angle = closestTo(expected, toDegrees(std::atan2(offset.tilt, offset.pan)));
+  const Direction direction = directionAt({0.0F, route.tilt}, rotated(offset, toRadians(rotation)));
+  return {movement.center.pan + closestTo(kQuarterTurn - angle - rotation, direction.pan),
+          direction.tilt};
+}
+
+// Tilt is negative on the other side of the pan axis.
+Direction through(const Movement& movement, const Route& route, Phase phase) {
+  float distance = 0.0F;
+  float angle = 0.0F;  // in the shape
+  if (movement.shape == MovementShape::Random) {
+    const Offset point = shapeAt(movement, phase);
+    angle = point.pan * kQuarterTurn;
+    // Up to the edge of the ellipse in this direction.
+    const float across = std::hypot(route.height * std::cos(toRadians(angle)),
+                                    route.width * std::sin(toRadians(angle)));
+    if (across > 0.0F) distance = point.tilt * route.width * route.height / across;
+  } else {
+    const float turn = angleOf(phase.value());
+    if (movement.shape == MovementShape::Eight) {
+      const float slope = 2.0F * route.height * std::cos(turn);
+      distance = std::sin(turn) * std::hypot(route.width, slope);
+      angle = toDegrees(std::atan2(slope, route.width));
+    } else {
+      distance = std::cos(turn) * route.width;
+    }
+  }
+  // Half a turn of pan is the same as tilting to the other side.
+  const float pan = movement.center.pan + kQuarterTurn - toDegrees(angleOf(movement.rotation));
+  const float halfTurns = std::round(pan / kHalfTurn);
+  const bool isOdd = std::fmod(halfTurns, 2.0F) != 0.0F;
+  return {pan - halfTurns * kHalfTurn - angle, isOdd ? -distance : distance};
+}
+
+Direction beside(const Movement& movement, const Route& route, Phase phase) {
+  Offset offset = shapeAt(movement, phase);
+  offset.pan *= route.width;
+  offset.tilt *= route.height;
+  return directionAt({movement.center.pan, route.tilt},
+                     rotated(offset, angleOf(movement.rotation)));
+}
+
+uint16_t toValue(float degrees, uint16_t range) {
+  return toValue((degrees / static_cast<float>(range) + 0.5F) * 65535.0F);
 }
 
 // Brightness of a wave, 0..1.
@@ -246,29 +407,42 @@ float ColorGradient::limitedSpeed(float speed, float maxFlashHz) const {
 }
 
 bool Movement::isValid() const {
-  return std::isfinite(cyclesPerSecond) && static_cast<size_t>(shape) < kMovementShapeCount &&
+  const auto isWithin = [](float value, float low, float high) {
+    return value >= low && value <= high;  // false for NaN
+  };
+  return isWithin(center.pan, -kMaxPan, kMaxPan) && isWithin(center.tilt, 0.0F, kMaxTilt) &&
+         isWithin(width, 0.0F, kMaxSize) && isWithin(height, 0.0F, kMaxSize) &&
+         std::isfinite(cyclesPerSecond) && static_cast<size_t>(shape) < kMovementShapeCount &&
          static_cast<size_t>(spread) < kSpreadCount &&
          hold <= kMaxHold && pointCount <= points.size() &&
          (shape != MovementShape::Points || pointCount >= kMinMovementPoints);
 }
 
 uint32_t Movement::beatSteps() const {
-  return shape == MovementShape::Points ? pointCount : 1;
+  return shape == MovementShape::Points ? pointCount : roundsPerCycle();
 }
 
-PanTilt Movement::sample(Phase phase) const {
+uint32_t Movement::roundsPerCycle() const {
+  if (shape == MovementShape::Points) return 1;
+  return routeOf(*this).way == Route::Way::Around ? 2 : 1;
+}
+
+PanTilt Movement::sample(Phase phase, const MotionRange& range) const {
   if (shape == MovementShape::Points) return alongPoints(*this, phase);
-  Offset offset = shapeAt(*this, phase);
-  offset.pan *= static_cast<float>(panRadius);
-  offset.tilt *= static_cast<float>(tiltRadius);
-  if (rotation != 0) {
-    const float angle = angleOf(rotation);
-    const float cosine = std::cos(angle);
-    const float sine = std::sin(angle);
-    offset = {offset.pan * cosine - offset.tilt * sine, offset.pan * sine + offset.tilt * cosine};
+  const Route route = routeOf(*this);
+  Direction direction;
+  switch (route.way) {
+    case Route::Way::Around:
+      direction = around(*this, route, phase);
+      break;
+    case Route::Way::Through:
+      direction = through(*this, route, phase);
+      break;
+    case Route::Way::Beside:
+      direction = beside(*this, route, phase);
+      break;
   }
-  return {toValue(static_cast<float>(center.pan) + offset.pan),
-          toValue(static_cast<float>(center.tilt) + offset.tilt)};
+  return {toValue(direction.pan, range.pan), toValue(direction.tilt, range.tilt)};
 }
 
 bool DimmerEffect::isValid() const {

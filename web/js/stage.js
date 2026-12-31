@@ -3,6 +3,7 @@
 import { el } from './dom.js';
 import { CAPABILITIES, capabilitiesOf, EMITTERS, hasLight, lastChannel } from './fixture-model.js';
 import { formatNumber, t } from './i18n.js';
+import { fromAbove } from './movement.js';
 
 // Approximate screen colors of the light sources, 0..1.
 const SOURCES = {
@@ -32,9 +33,28 @@ function mixLight(capabilities, values) {
   };
 }
 
+// Where a head points, computed only from the values that it gets through DMX.
+// Without a fine channel, these have steps.
+function createAim(device, capabilities, section) {
+  const has = (name) => device.channels.some((channel, i) => channel === name
+    && (!device.sections || device.channelSections[i] === section));
+  const degrees = (values, name, range) => {
+    const share = has(`${name}.fine`) ? values[name] / 65535 : (values[name] >> 8) / 255;
+    return (share - 0.5) * range;
+  };
+  const edge = device.tiltRange / 2;
+  return (values) => {
+    // Without tilt, only the direction of pan is known.
+    const tilt = capabilities.includes('tilt') ? degrees(values, 'tilt', device.tiltRange) : edge / 2;
+    const pan = capabilities.includes('pan') ? degrees(values, 'pan', device.panRange) : 0;
+    return fromAbove(pan, tilt / edge);
+  };
+}
+
 // The light of a fixture or of one of its sections.
-function createField(capabilities) {
+function createField(device, capabilities, section) {
   const moves = capabilities.includes('pan') || capabilities.includes('tilt');
+  const aim = createAim(device, capabilities, section);
   const lamp = el('div', { className: 'lamp' });
   const field = el('div', { className: moves ? 'field moving' : 'field', ariaHidden: 'true' }, lamp);
   return {
@@ -46,8 +66,9 @@ function createField(capabilities) {
       // The eye sees half the light as much brighter than half.
       lamp.style.setProperty('--level', Math.sqrt(brightness).toFixed(3));
       if (moves) {
-        lamp.style.left = `${values.pan / 65535 * 100}%`;
-        lamp.style.top = `${100 - values.tilt / 65535 * 100}%`;
+        const [x, y] = aim(values);
+        lamp.style.setProperty('--x', x.toFixed(4));
+        lamp.style.setProperty('--y', y.toFixed(4));
       }
       return brightness;
     },
@@ -56,7 +77,8 @@ function createField(capabilities) {
 
 function createTile(device) {
   const sections = device.sections ?? [{ id: device.id, capabilities: capabilitiesOf(device) }];
-  const fields = new Map(sections.map(({ id, capabilities }) => [id, createField(capabilities)]));
+  const fields = new Map(sections.map(
+    ({ id, capabilities }, i) => [id, createField(device, capabilities, i + 1)]));
   const level = el('span', { className: 'level' });
   const range = t('fixtures.channels', { first: device.address, last: lastChannel(device) });
   const elements = [...fields.values()].map(({ field }) => field);
