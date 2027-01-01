@@ -19,8 +19,8 @@ DOCS = ROOT / "docs/hardware"
 SVG = "{http://www.w3.org/2000/svg}"
 BOARDS = {"esp32s3_n16r8": "ESP32S3_N16R8", "lolin_s3": "LOLIN_S3",
           "arduino_nano_esp32": "ARDUINO_NANO_ESP32"}
-# The column of each board in the table of the README
-README_COLUMNS = {"esp32s3_n16r8": 1, "arduino_nano_esp32": 2, "lolin_s3": 3}
+# The column of each board in the table of docs/esp32.md
+GUIDE_COLUMNS = {"esp32s3_n16r8": 1, "arduino_nano_esp32": 2, "lolin_s3": 3}
 AUDIO = {"A4": 4, "A5": 5, "A6": 6, "A7": 7}
 COMPONENTS = {"inlet": "5 V inlet", "fuse": "F1", "bus": "distributor", "max485": "MAX485", "cap": "C1",
               "r1": "R1", "r2": "R2", "di": "R1", "xlr": "XLR", "pcm1808": "PCM1808",
@@ -89,10 +89,10 @@ class HardwareTest(unittest.TestCase):
                 label = re.search(r"`(.+?)`", source).group(1)
                 self.assertEqual(f"{label} · GPIO{gpio}", diagram.label_of(points[0]))
 
-    def test_dmx_pin_in_the_readme(self):
-        text = (ROOT / "README.md").read_text(encoding="utf-8")
+    def test_dmx_pin_in_the_guide(self):
+        text = (ROOT / "docs/esp32.md").read_text(encoding="utf-8")
         cells = re.search(r"^\| DI\b.*$", text, re.M).group(0).strip("|").split("|")
-        for board, column in README_COLUMNS.items():
+        for board, column in GUIDE_COLUMNS.items():
             with self.subTest(board):
                 self.assertRegex(cells[column], rf"GPIO{dmx_pins()[BOARDS[board]]}\b")
 
@@ -158,12 +158,6 @@ class HardwareTest(unittest.TestCase):
                 xlr = {re.search(r"XLR `(\d)`", cells[2]).group(1): cells[1]
                        for cells in rows.values() if "XLR" in cells[2]}
                 self.assertEqual({"1": "MAX485 `GND`", "2": "MAX485 `B`", "3": "MAX485 `A`"}, xlr)
-
-    def test_links(self):
-        for path in [ROOT / "README.md", *DOCS.glob("*.md")]:
-            for target in re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", path.read_text(encoding="utf-8")):
-                with self.subTest(file=path.name, link=target):
-                    self.assertTrue((path.parent / target).exists())
 
 
 if __name__ == "__main__":

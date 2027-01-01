@@ -19,7 +19,7 @@ namespace {
 constexpr char kTag[] = "wifi";
 constexpr uint8_t kChannel = 6;
 
-// The same for all devices and documented in the README.
+// The same for all devices and documented in docs/esp32.md.
 constexpr std::string_view kPassword = "uniglow-light";
 
 bool succeeded(const char* step, esp_err_t error) {
