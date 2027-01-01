@@ -60,6 +60,14 @@ Switches trigger special functions by hand, for example a fog machine or the str
 
 > **Strobes:** the flash limit of Uniglow does not cover switches, see [Safety](#safety).
 
+## Lights that mix cyan, magenta and yellow
+
+Some lights mix colors with filters in front of a white lamp. Choose **Cyan**, **Magenta** and **Yellow** for these channels in the fixture. In scenes, you choose colors like for any other light, and Uniglow converts them. Fixed colors and gradients work the same.
+
+- **Dimmer and shutter:** set these channels too if the light has them. Filters alone usually let some light through, so the light may not get completely dark.
+- **In the dark,** the filters stay where they are during a blackout, and open when no scene controls the color. Without a dimmer and a shutter, they close instead.
+- **Either or:** a fixture, or each of its sections, has red, green and blue or cyan, magenta and yellow.
+
 ## Dimmers that can also strobe
 
 Some lights have a single channel for dimming and strobing, for example 0–7 closed, 8–134 dimmer, 135–239 strobe and 240–255 open. Open the fixture, choose **Dimmer** for this channel and enter the values from the manual under **Dimmer range**. In this example, these are 0 for off, 8 for the darkest and 134 for the brightest light. Uniglow then never sends the other values to dim the light.

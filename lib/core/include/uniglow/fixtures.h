@@ -41,6 +41,10 @@ constexpr bool isEmitter(Capability capability) {
   return capability >= Capability::Red && capability <= Capability::Uv;
 }
 
+constexpr bool isRgb(Capability capability) {
+  return capability >= Capability::Red && capability <= Capability::Blue;
+}
+
 constexpr uint16_t kFullValue = 65535;
 constexpr uint16_t kCenterValue = 32768;
 
@@ -95,6 +99,9 @@ struct ChannelMapping {
   int16_t fineOffset = kNoFine;
   // Counts from 0. A dimmer or shutter can also act on all sections.
   uint8_t section = 0;
+  // Only for red, green and blue: a cyan, magenta or yellow filter that takes
+  // this color away. The channel gets the opposite of the value.
+  bool isFilter = false;
 };
 
 // A channel that always has the same raw DMX value, for example to choose the
@@ -142,6 +149,8 @@ struct FixtureProfile {
   bool isValid() const;
   // Includes a shared dimmer or shutter if the section has a light.
   CapabilitySet capabilities(size_t section = 0) const;
+  // True if the section mixes its colors with cyan, magenta and yellow.
+  bool hasFilters(size_t section) const;
 };
 
 enum class PatchResult : uint8_t { Ok, InvalidProfile, OutOfRange, Overlap, Full };
@@ -182,6 +191,8 @@ class Patch {
 
   // What this section can do.
   CapabilitySet capabilities(size_t fixture) const { return entries_[fixture].capabilities; }
+  // Filters stay open in the dark, so that they do not move without a reason.
+  bool hasFilters(size_t fixture) const { return entries_[fixture].hasFilters; }
   // The index of the whole fixture that the section belongs to.
   size_t fixtureOf(size_t section) const { return entries_[section].fixture; }
   // False for all sections but the first one.
@@ -196,6 +207,7 @@ class Patch {
  private:
   struct Entry {
     bool used = false;
+    bool hasFilters = false;
     uint8_t fixture = 0;
     CapabilitySet capabilities;
     // Only for the first section.

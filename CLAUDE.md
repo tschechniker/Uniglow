@@ -206,6 +206,8 @@ pio run -e esp32s3_n16r8_selftest # DMX-Selbsttest, nur für das Board, nie ausl
 
 - Vor größeren Änderungen einen kurzen Plan zeigen und auf Freigabe warten.
 - Nur den vereinbarten Umfang bauen, keine Funktionen auf Vorrat.
+- Bei jeder Änderung an Design oder Bedienung die Dokumentation prüfen und bei Bedarf im selben Branch aktualisieren: README, `docs/`, die Bilder in `docs/images/` und ihre Alternativtexte.
+- Bilder nur mit `scripts/screenshots.py` erzeugen und nur einchecken, wenn sich die gezeigte Ansicht sichtbar geändert hat. Bilder mit Live-Daten sehen bei jedem Lauf etwas anders aus, das allein ist kein Grund.
 - Code, Kommentare, Commits und öffentliche Dokumentation auf Englisch. Antworten an den Maintainer auf Deutsch.
 - Keinen Code aus WLED oder anderen Projekten übernehmen, ohne vorher auf die Lizenz hinzuweisen und Zustimmung einzuholen.
 - Offen sagen, was nicht geprüft werden konnte, besonders alles, was echte Hardware braucht.

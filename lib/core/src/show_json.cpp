@@ -16,6 +16,8 @@ constexpr uint32_t kMaxBeatsPerCycle = 256;
 constexpr double kCycle = 4294967296.0;  // 2^32
 constexpr size_t kNameBuffer = Name::kMaxBytes;
 constexpr std::string_view kFixed = "fixed";  // instead of a capability
+// They take red, green and blue away.
+constexpr std::array<std::string_view, 3> kFilterNames = {"cyan", "magenta", "yellow"};
 
 // Five decimals are finer than 16 bits, so values survive a round trip.
 float rounded(double value) { return static_cast<float>(std::round(value * 1e5) / 1e5); }
@@ -83,6 +85,16 @@ bool findCapability(std::string_view name, Capability& result) {
     if (capabilityName(result) == name) return true;
   }
   return false;
+}
+
+bool findFunction(std::string_view name, ChannelMapping& result) {
+  for (size_t i = 0; i < kFilterNames.size(); ++i) {
+    if (kFilterNames[i] != name) continue;
+    result.capability = static_cast<Capability>(static_cast<size_t>(Capability::Red) + i);
+    result.isFilter = true;
+    return true;
+  }
+  return findCapability(name, result.capability);
 }
 
 void writeColor(JsonWriter& json, const Rgb& color) {
@@ -478,6 +490,12 @@ std::string_view capabilityName(Capability capability) {
   return kNames[static_cast<size_t>(capability)];
 }
 
+std::string_view channelName(const ChannelMapping& mapping) {
+  if (!mapping.isFilter) return capabilityName(mapping.capability);
+  return kFilterNames[static_cast<size_t>(mapping.capability) -
+                      static_cast<size_t>(Capability::Red)];
+}
+
 // --- Fixtures ---
 
 void writeFixture(JsonWriter& json, const Show& show, size_t fixture) {
@@ -521,7 +539,7 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
     // Like in manuals, the channels of a fixture count from 1.
     const ChannelMapping& mapping = profile.mappings[i];
     json.beginObject()
-        .member("type", capabilityName(mapping.capability))
+        .member("type", channelName(mapping))
         .member("channel", static_cast<uint32_t>(mapping.offset + 1));
     if (mapping.fineOffset != ChannelMapping::kNoFine) {
       json.member("fine", static_cast<uint32_t>(mapping.fineOffset) + 1U);
@@ -637,7 +655,7 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
       return fail(problem, "channels");
     }
     ChannelMapping& mapping = profile.mappings[profile.mappingCount++];
-    if (!findCapability(type, mapping.capability)) return fail(problem, "channels");
+    if (!findFunction(type, mapping)) return fail(problem, "channels");
     mapping.offset = offset;
     if (hasSections) mapping.section = ChannelMapping::kShared;
     if (v["section"].exists()) {

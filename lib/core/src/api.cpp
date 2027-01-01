@@ -48,7 +48,7 @@ bool readId(std::string_view path, std::string_view prefix, uint32_t& id, std::s
 void writeChannelFunction(JsonWriter& json, const FixtureProfile& profile, size_t channel) {
   for (size_t i = 0; i < profile.mappingCount; ++i) {
     const ChannelMapping& mapping = profile.mappings[i];
-    const std::string_view name = capabilityName(mapping.capability);
+    const std::string_view name = channelName(mapping);
     if (mapping.offset == channel) {
       json.value(name);
       return;

@@ -42,6 +42,13 @@ CapabilitySet FixtureProfile::capabilities(size_t section) const {
   return result;
 }
 
+bool FixtureProfile::hasFilters(size_t section) const {
+  return std::any_of(mappings.begin(), mappings.begin() + mappingCount,
+                     [section](const ChannelMapping& mapping) {
+                       return mapping.isFilter && mapping.section == section;
+                     });
+}
+
 bool FixtureProfile::isValid() const {
   if (footprint < 1 || footprint > kUniverseSize) return false;
   if (mappingCount > mappings.size()) return false;
@@ -56,6 +63,7 @@ bool FixtureProfile::isValid() const {
     const ChannelMapping& mapping = mappings[i];
     const bool hasFine = mapping.fineOffset != ChannelMapping::kNoFine;
     if (static_cast<size_t>(mapping.capability) >= kCapabilityCount) return false;
+    if (mapping.isFilter && !isRgb(mapping.capability)) return false;
     if (mapping.section == ChannelMapping::kShared) {
       const bool canShare =
           mapping.capability == Capability::Dimmer || mapping.capability == Capability::Shutter;
@@ -73,6 +81,11 @@ bool FixtureProfile::isValid() const {
     }
     for (size_t j = 0; j < i; ++j) {
       if (mappings[j].capability == mapping.capability && mappings[j].section == mapping.section) {
+        return false;
+      }
+      // A section has either colored light or filters.
+      if (isRgb(mappings[j].capability) && isRgb(mapping.capability) &&
+          mappings[j].section == mapping.section && mappings[j].isFilter != mapping.isFilter) {
         return false;
       }
       if (uses(mappings[j], mapping.offset)) return false;
@@ -148,6 +161,7 @@ PatchResult Patch::set(size_t fixture, const FixtureProfile& profile, DmxAddress
       if (index >= size_) size_ = index + 1;
     }
     entries_[entry.sections[i]].capabilities = profile.capabilities(i);
+    entries_[entry.sections[i]].hasFilters = profile.hasFilters(i);
   }
   return PatchResult::Ok;
 }
@@ -165,6 +179,9 @@ void Patch::release(size_t index) {
 
 // A shared dimmer follows the brightest section. The others get darker with
 // their own channels, so that the light has the finest steps where it matters.
+//
+// Filters also take over the task of a missing dimmer. But they do not move
+// while a shared dimmer or a shutter stops the light anyway.
 bool Patch::write(size_t fixture, const FixtureStates& states, Universe& universe) const {
   if (!isFixture(fixture)) return false;
   const FixtureProfile& profile = entries_[fixture].profile;
@@ -207,6 +224,15 @@ bool Patch::write(size_t fixture, const FixtureStates& states, Universe& univers
     }
   }
 
+  std::array<bool, kMaxSections> isStopped{};
+  for (size_t i = 0; i < profile.sectionCount; ++i) {
+    const CapabilitySet capabilities = entries_[sections[i]].capabilities;
+    const bool isClosed =
+        sharesShutter ? !isOpen : states[sections[i]].get(Capability::Shutter) == 0;
+    isStopped[i] = (capabilities.has(Capability::Shutter) && isClosed) ||
+                   (sharesDimmer && capabilities.has(Capability::Dimmer) && brightest == 0);
+  }
+
   for (size_t i = 0; i < profile.mappingCount; ++i) {
     const ChannelMapping& mapping = profile.mappings[i];
     const bool isShared = mapping.section == ChannelMapping::kShared;
@@ -232,9 +258,11 @@ bool Patch::write(size_t fixture, const FixtureStates& states, Universe& univers
       universe.set(channel, profile.dimmer.toDmx(value));
       continue;
     }
-    if (isEmitter(mapping.capability) && !hasDimmer[mapping.section]) {
+    if (isEmitter(mapping.capability) && !hasDimmer[mapping.section] &&
+        !(mapping.isFilter && isStopped[mapping.section])) {
       value = scale(value, levels[mapping.section]);
     }
+    if (mapping.isFilter) value = static_cast<uint16_t>(kFullValue - value);
     universe.set(channel, static_cast<uint8_t>(value >> 8));
     if (mapping.fineOffset != ChannelMapping::kNoFine) {
       universe.set(start + static_cast<size_t>(mapping.fineOffset),

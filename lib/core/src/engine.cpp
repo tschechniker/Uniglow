@@ -26,11 +26,12 @@ bool canDim(CapabilitySet capabilities) {
   return false;
 }
 
-void turnOff(FixtureState& state) {
+// Filters stay where they are. Without a dimmer, they close all the same.
+void turnOff(FixtureState& state, bool hasFilters) {
   state.set(Capability::Dimmer, 0).set(Capability::Shutter, 0);
   for (size_t i = 0; i < kCapabilityCount; ++i) {
     const auto capability = static_cast<Capability>(i);
-    if (isEmitter(capability)) state.set(capability, 0);
+    if (isEmitter(capability) && !(hasFilters && isRgb(capability))) state.set(capability, 0);
   }
 }
 
@@ -322,7 +323,13 @@ void Engine::advance(uint32_t elapsedMs) {
 void Engine::renderDefault(size_t fixture, ScenePart part, FixtureState& state) const {
   const CapabilitySet capabilities = patch_.capabilities(fixture);
   copyPart(FixtureState(), part, state);
-  if (part == ScenePart::Color && isWhite_[fixture]) {
+  const bool hasFilters = patch_.hasFilters(fixture);
+  if (part == ScenePart::Color && hasFilters) {
+    // White, even in the dark.
+    for (const Capability color : {Capability::Red, Capability::Green, Capability::Blue}) {
+      state.set(color, kFullValue);
+    }
+  } else if (part == ScenePart::Color && isWhite_[fixture]) {
     if (capabilities.has(Capability::White)) {
       state.set(Capability::White, kFullValue);
       return;
@@ -331,14 +338,14 @@ void Engine::renderDefault(size_t fixture, ScenePart part, FixtureState& state) 
                         capabilities.has(Capability::Blue);
     for (size_t i = 0; i < kCapabilityCount; ++i) {
       const auto capability = static_cast<Capability>(i);
-      const bool isRgb = capability >= Capability::Red && capability <= Capability::Blue;
-      if (isEmitter(capability) && isRgb == hasRgb) state.set(capability, kFullValue);
+      if (isEmitter(capability) && isRgb(capability) == hasRgb) state.set(capability, kFullValue);
     }
   } else if (part == ScenePart::Brightness) {
     const bool isOff = layer(fixture, part).scene == LayerTable::kOff;
     if (!isOff && isScene(layer(fixture, ScenePart::Color).scene)) {
       state.set(Capability::Dimmer, kFullValue);
-    } else if (!canDim(capabilities)) {
+    } else if (!canDim(capabilities) || (hasFilters && !capabilities.has(Capability::Dimmer))) {
+      // Filters alone let some light through.
       state.set(Capability::Shutter, 0);
     }
   }
@@ -356,8 +363,13 @@ void Engine::renderFixture(size_t fixture) {
     if (!used.isFading()) continue;
     FixtureState from = frozen_[fixture];
     if (used.previous != kNoPlayer) players_[used.previous].render(fixture, part, from);
+    // Filters only open when the light has faded out. Otherwise, it would turn
+    // white on the way.
+    const bool keepsColor = part == ScenePart::Color && used.player == kNoPlayer &&
+                            !isWhite_[fixture] && patch_.hasFilters(fixture);
     const auto progress =
-        static_cast<uint32_t>(uint64_t{used.elapsedMs} * kFadeEnd / used.fadeMs);
+        keepsColor ? 0U
+                   : static_cast<uint32_t>(uint64_t{used.elapsedMs} * kFadeEnd / used.fadeMs);
     blendPart(from, part, progress, state);
   }
   raw_[fixture] = state;
@@ -382,7 +394,7 @@ void Engine::update(uint32_t nowMs, const AudioFeatures& features) {
     renderFixture(i);
     state = raw_[i];
     if (dark) {
-      turnOff(state);
+      turnOff(state, patch_.hasFilters(i));
     } else {
       const float dimmer = static_cast<float>(state.get(Capability::Dimmer)) * master_;
       state.set(Capability::Dimmer, static_cast<uint16_t>(std::lround(dimmer)));

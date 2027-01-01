@@ -22,6 +22,10 @@ struct JsonProblem {
 // Name of a capability in JSON, for example "red".
 std::string_view capabilityName(Capability capability);
 
+// Name of what a channel does in JSON. That of a filter is its color, for
+// example "cyan" if it takes red away.
+std::string_view channelName(const ChannelMapping& mapping);
+
 // Name of a part in JSON, for example "color", and the other way round.
 std::string_view scenePartName(ScenePart part);
 std::string_view energyLevelName(EnergyLevel level);
