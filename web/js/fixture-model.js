@@ -9,21 +9,38 @@ export const MAX_SWITCH_CHANNELS = 32;
 export const SHARED = 0; // instead of the number of a section
 export const SHAREABLE = ['dimmer', 'shutter'];
 
-// Order of the values in a frame, after the fixture id.
+// What scenes control, in the order of the values in a frame after the fixture id.
 export const CAPABILITIES = ['dimmer', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'pan', 'tilt',
   'colorWheel', 'gobo', 'shutter'];
 export const EMITTERS = ['red', 'green', 'blue', 'white', 'amber', 'uv'];
 // Filters that take a color away. To everything but the channel, they are red, green and blue.
 export const FILTERS = { cyan: 'red', magenta: 'green', yellow: 'blue' };
-const DISCRETE = ['colorWheel', 'gobo', 'shutter'];
-
 // Always sends the same value. A fixture may have several of these.
 export const FIXED = 'fixed';
 
 // Everything a channel can do. Fine channels add 16-bit resolution.
-export const FUNCTIONS = [...CAPABILITIES
-  .flatMap((name) => (name === 'blue' ? [name, ...Object.keys(FILTERS)] : [name]))
-  .flatMap((name) => (DISCRETE.includes(name) ? [name] : [name, `${name}.fine`])), FIXED];
+const withFine = (...names) => names.flatMap((name) => [name, `${name}.fine`]);
+export const FUNCTION_GROUPS = {
+  light: [...withFine('dimmer'), 'shutter'],
+  color: [...withFine('red', 'green', 'blue', ...Object.keys(FILTERS), 'white', 'amber', 'uv'),
+    'colorWheel', 'colorTemperature'],
+  beam: ['gobo', 'goboRotation', 'prism', 'prismRotation', ...withFine('zoom', 'focus'), 'iris', 'frost'],
+  movement: withFine('pan', 'tilt'),
+  other: [FIXED],
+};
+
+// The values of each function that shapes the beam, with what most lights use: DMX values and, for
+// rest, a part of the range between low and high.
+export const BEAM = {
+  zoom: { low: 0, high: 255, rest: 0.5 },
+  focus: { low: 0, high: 255, rest: 0.5 },
+  iris: { high: 0, low: 255 },
+  frost: { low: 0, high: 255 },
+  goboRotation: { stop: 0, low: 0, high: 255 },
+  prism: { low: 0, high: 255 },
+  prismRotation: { stop: 0, low: 0, high: 255 },
+  colorTemperature: { low: 255, high: 0, rest: 1 },
+};
 
 export const TEMPLATES = {
   dimmer: ['dimmer'],

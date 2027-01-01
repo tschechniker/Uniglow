@@ -28,6 +28,15 @@ export function select(options, value, onChange) {
   return element;
 }
 
+// The options are in groups, each a pair of its name and its options.
+export function groupedSelect(first, groups, value, onChange) {
+  const element = select([first], '', onChange);
+  element.append(...groups.map(([label, options]) => el('optgroup', { label },
+    ...options.map(([key, text]) => el('option', { value: key }, text)))));
+  element.value = value;
+  return element;
+}
+
 // Calls onChange with a number, or with NaN if the input is not valid.
 export function numberInput({ value, min, max, step = 1, onChange }) {
   const input = el('input', { type: 'number', min, max, step, value, inputMode: 'decimal', required: true });

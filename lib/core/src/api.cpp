@@ -801,8 +801,8 @@ void Api::writeState(JsonWriter& json) const {
 }
 
 // Sent many times per second, so fixtures are arrays without names: the id and
-// then all capabilities in the order of the enum. Pan and tilt have 16 bits,
-// everything else 8.
+// then all capabilities but those of the beam in the order of the enum. Pan and
+// tilt have 16 bits, everything else 8.
 void Api::writeFrame(JsonWriter& json) {
   controller_.copyFrame(frame_);
   const Show& show = controller_.show();
@@ -837,6 +837,7 @@ void Api::writeFrame(JsonWriter& json) {
     json.beginArray().value(show.fixtures[i].id);
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
+      if (isBeam(capability)) continue;
       const uint32_t value = frame_.states[i].get(capability);
       const bool isPosition = capability == Capability::Pan || capability == Capability::Tilt;
       json.value(isPosition || isDiscrete(capability) ? value : value >> 8);

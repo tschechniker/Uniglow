@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { request } from '../api.js';
 import {
-  ask, button, checkbox, editorBar, field, isNameValid, nameInput, numberInput, select,
+  ask, button, checkbox, editorBar, field, groupedSelect, isNameValid, nameInput, numberInput, select,
 } from '../controls.js';
 import { createDipSwitches } from '../dip-switches.js';
 import { el } from '../dom.js';
 import {
-  FILTERS, findOverlaps, FIXED, fromFunctions, FUNCTIONS, hasLight, lastChannel, MAX_FUNCTIONS,
+  BEAM, FILTERS, findOverlaps, FIXED, fromFunctions, FUNCTION_GROUPS, hasLight, lastChannel, MAX_FUNCTIONS,
   MAX_SECTIONS, nextFreeAddress, sectionIds, SHAREABLE, SHARED, TEMPLATES, toFixedValues, toFunctions, toSectionNumbers,
   UNIVERSE,
 } from '../fixture-model.js';
@@ -68,6 +68,7 @@ export async function createFixtureEditor(app, id) {
     ...Object.fromEntries(Object.keys(DIMMER_RANGE).map((key) => [key, fixture[key]])),
     panRange: fixture.panRange,
     tiltRange: fixture.tiltRange,
+    beam: Object.fromEntries(Object.entries(BEAM).map(([name, usual]) => [name, { ...usual, ...fixture.beam?.[name] }])),
   };
   let { revision } = fixture;
   let sectionCount = model.sectionNames.length;
@@ -101,11 +102,13 @@ export async function createFixtureEditor(app, id) {
       shutterClosed: model.shutterClosed,
       ...Object.fromEntries([...Object.keys(DIMMER_RANGE), ...Object.values(RANGES)].map(
         (key) => [key, Number.isInteger(model[key]) ? model[key] : fixture[key]])),
+      beam: Object.fromEntries(beamFunctions(current.functions).map((name) => [name, model.beam[name]])),
       ...(sectionCount > 1 && { sections: current.sectionNames.map((name) => ({ name })) }),
       channels: fromFunctions(current),
     };
   };
   const hasDimmerRange = () => Object.entries(DIMMER_RANGE).some(([key, value]) => model[key] !== value);
+  const beamFunctions = (functions) => Object.keys(BEAM).filter((name) => functions.includes(name));
   const sectionText = (number) => model.sectionNames[number - 1] || String(number);
   let saved = isNew ? '' : JSON.stringify(content());
 
@@ -169,6 +172,11 @@ export async function createFixtureEditor(app, id) {
         problems.push(t('fixtures.dimmerInvalid'));
       } else if (functions.includes('dimmer.fine') && hasDimmerRange()) {
         problems.push(t('fixtures.dimmerFine'));
+      }
+    }
+    for (const name of beamFunctions(functions)) {
+      if (!Object.values(model.beam[name]).every(Number.isFinite)) {
+        problems.push(t('fixtures.beamInvalid', { name: functionName(name) }));
       }
     }
     // An invalid number is only a problem while its field is visible.
@@ -278,16 +286,18 @@ export async function createFixtureEditor(app, id) {
   );
 
   function renderChannels() {
-    const options = [['', functionName('')], ...FUNCTIONS.map((name) => [name, functionName(name)])];
+    const groups = Object.entries(FUNCTION_GROUPS).map(([group, names]) => [
+      t(`functions.${group}`), names.map((name) => [name, functionName(name)])]);
     const sectionOptions = Array.from({ length: sectionCount }, (_, i) => [i + 1, sectionText(i + 1)]);
     const canShare = (name) => SHAREABLE.includes(name.split('.')[0]);
     channels.replaceChildren(...model.functions.map((_, i) => {
-      const choice = select(options, functionOf(i), (value) => {
+      const choice = groupedSelect(['', functionName('')], groups, functionOf(i), (value) => {
         const number = sectionOf(i);
         if (number > sectionCount || (number === SHARED && !canShare(value))) model.sections[i] = 1;
         model.functions[i] = value;
         renderValue();
         renderSection();
+        renderBeam();
         renderShutter();
         update();
       });
@@ -316,7 +326,54 @@ export async function createFixtureEditor(app, id) {
       renderSection();
       return row;
     }));
+    renderBeam();
     renderShutter();
+  }
+
+  // The values apply to all channels with this function, so only the first one shows them.
+  function renderBeam() {
+    const functions = model.functions.map((_, i) => functionOf(i));
+    [...channels.children].forEach((row, i) => {
+      const name = functions[i];
+      const shown = name in BEAM && functions.indexOf(name) === i ? name : '';
+      const current = row.querySelector('.beam');
+      if ((current?.dataset.function ?? '') === shown) return;
+      current?.remove();
+      if (shown) row.append(createBeamValues(shown));
+    });
+  }
+
+  function createBeamValues(name) {
+    const values = model.beam[name];
+    const label = (key) => t(key === 'rest' || key === 'stop' ? `beam.${key}` : `beam.${name}.${key}`);
+    // Percent with one decimal are about as fine as a channel with 8 bits.
+    const shown = (key) => (key === 'rest' ? Math.round(values.rest * 1000) / 10 : values[key]);
+    const summary = el('span', {});
+    const describe = () => {
+      summary.textContent = Object.keys(values).map((key) => {
+        const value = Number.isFinite(values[key]) ? shown(key) : '?';
+        return `${label(key)} ${value}${key === 'rest' ? ' %' : ''}`;
+      }).join(' · ');
+    };
+    describe();
+    const element = el('details', { className: 'beam' },
+      el('summary', {}, summary),
+      el('small', {}, t('rest' in values ? 'beam.restHint' : 'beam.hint', { low: label('low'), high: label('high') })),
+      ...Object.keys(values).map((key) => el('label', {},
+        el('span', {}, key === 'rest' ? t('beam.restPercent') : label(key)),
+        numberInput({
+          value: shown(key),
+          min: 0,
+          max: key === 'rest' ? 100 : 255,
+          step: key === 'rest' ? 0.1 : 1,
+          onChange: (number) => {
+            values[key] = key === 'rest' ? Math.round(number * 10) / 1000 : number;
+            describe();
+            update();
+          },
+        }))));
+    element.dataset.function = name;
+    return element;
   }
 
   function renderShutter() {

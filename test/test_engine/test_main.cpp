@@ -1147,6 +1147,35 @@ static void test_filters_without_a_dimmer_get_dark() {
   for (const uint32_t address : {11U, 12U, 13U}) TEST_ASSERT_EQUAL_UINT8(255, at(address));
 }
 
+// Neither scenes nor darkness change the beam.
+static void test_beam_stays_at_rest() {
+  Fixture f;
+  FixtureProfile head = profileOf({Capability::Dimmer, Capability::Zoom, Capability::Iris,
+                                   Capability::GoboRotation, Capability::ColorTemperature});
+  head.beam[Capability::Zoom].rest = kFullValue;
+  head.beam[Capability::GoboRotation].stop = 191;
+  head.beam[Capability::ColorTemperature].rest = 0;
+  f.addFixture(head, 1);
+  Scene& bright = f.scenes[0];
+  bright.targets[0].id = 2;
+  bright.targets[0].movement = -1;
+  bright.targets[0].base.set(Capability::Dimmer, kFullValue);
+  TestEngine engine(f);
+  const auto expect = [&](uint8_t light) {
+    const uint8_t expected[] = {light, 255, 0, 191, 255};
+    for (size_t i = 0; i < 5; ++i) TEST_ASSERT_EQUAL_UINT8(expected[i], engine.universe().get(i));
+  };
+  uint32_t now = 0;
+  engine.update(now);
+  expect(0);
+  engine.selectScene(0);
+  runTo(engine, now, 5000);
+  expect(255);
+  engine.setBlackout(true);
+  runTo(engine, now, 5100);
+  expect(0);
+}
+
 // Counts flashes of a fixture whose color and brightness come from two scenes.
 static void test_flash_limit_covers_several_scenes() {
   using F = LayerFixture;
@@ -1329,6 +1358,7 @@ int main() {
   RUN_TEST(test_filters_only_move_for_a_reason);
   RUN_TEST(test_filters_turn_white_for_a_brightness);
   RUN_TEST(test_filters_without_a_dimmer_get_dark);
+  RUN_TEST(test_beam_stays_at_rest);
   RUN_TEST(test_flash_limit_covers_several_scenes);
   RUN_TEST(test_edits_only_affect_their_own_layers);
   RUN_TEST(test_new_fixture_does_not_take_over_old_layers);

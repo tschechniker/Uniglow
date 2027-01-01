@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "uniglow/effects.h"
 #include "uniglow/fixtures.h"
@@ -24,7 +25,8 @@ enum class ScenePart : uint8_t {
 constexpr size_t kScenePartCount = 3;
 using PartSet = std::array<bool, kScenePartCount>;
 
-ScenePart partOf(Capability capability);
+// None for the beam, which scenes do not control.
+std::optional<ScenePart> partOf(Capability capability);
 
 // True if the part makes a difference for this fixture. Without a dimmer
 // channel, the emitters take over its task.

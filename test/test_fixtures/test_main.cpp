@@ -331,6 +331,89 @@ static void test_sections_with_filters() {
   }
 }
 
+static void test_beam_validation() {
+  TEST_ASSERT_TRUE(isDiscrete(Capability::Prism));
+  for (size_t i = static_cast<size_t>(Capability::Zoom); i < kCapabilityCount; ++i) {
+    const auto function = static_cast<Capability>(i);
+    TEST_ASSERT_TRUE(isBeam(function));
+    TEST_ASSERT_TRUE(makeProfile(1, {{function, 0}}).isValid());
+    // Only these two are so sensitive that 8 bits are not enough.
+    const bool isPrecise = function == Capability::Zoom || function == Capability::Focus;
+    TEST_ASSERT_TRUE(makeProfile(2, {{function, 0, 1}}).isValid() == isPrecise);
+    // Each section has its own, like pan and tilt.
+    FixtureProfile bar = makeBar(2, {function});
+    TEST_ASSERT_FALSE(bar.isValid());
+    bar.mappings[0].section = 1;
+    TEST_ASSERT_TRUE(bar.isValid());
+  }
+  TEST_ASSERT_FALSE(isBeam(Capability::Shutter));
+}
+
+static void test_beam_range() {
+  const BeamRange full;
+  for (uint32_t i = 0; i <= 65535; ++i) {
+    TEST_ASSERT_EQUAL_UINT16(i, full.toFineDmx(static_cast<uint16_t>(i)));
+  }
+  const BeamRange part{10, 120};
+  const BeamRange reversed{120, 10};
+  uint8_t last = 10;
+  for (uint32_t i = 0; i <= 65535; ++i) {
+    const auto value = static_cast<uint16_t>(i);
+    const uint8_t dmx = part.toDmx(value);
+    TEST_ASSERT_TRUE(dmx >= last && dmx <= 120);
+    last = dmx;
+    TEST_ASSERT_TRUE(reversed.toDmx(value) >= 10 && reversed.toDmx(value) <= 120);
+  }
+  TEST_ASSERT_EQUAL_UINT8(120, last);
+  TEST_ASSERT_EQUAL_UINT8(120, reversed.toDmx(0));
+  TEST_ASSERT_EQUAL_UINT8(65, reversed.toDmx(kCenterValue));
+  TEST_ASSERT_EQUAL_UINT8(10, reversed.toDmx(kFullValue));
+  TEST_ASSERT_EQUAL_HEX16(120 * 257, reversed.toFineDmx(0));
+  TEST_ASSERT_EQUAL_HEX16(10 * 257, reversed.toFineDmx(kFullValue));
+  TEST_ASSERT_EQUAL_UINT8(7, (BeamRange{7, 7}).toDmx(12345));
+}
+
+static void test_write_beam() {
+  FixtureProfile profile = makeProfile(10, {{Capability::Zoom, 0, 1},
+                                            {Capability::Focus, 2},
+                                            {Capability::Iris, 3},
+                                            {Capability::Frost, 4},
+                                            {Capability::GoboRotation, 5},
+                                            {Capability::Prism, 6},
+                                            {Capability::PrismRotation, 7},
+                                            {Capability::ColorTemperature, 8},
+                                            {Capability::Gobo, 9}});
+  profile.beam[Capability::Zoom] = {200, 100, 0, kCenterValue};
+  profile.beam[Capability::Frost] = {5, 90};
+  profile.beam[Capability::GoboRotation] = {10, 120, 3};
+  profile.beam[Capability::Prism] = {2, 130};
+  Patch patch;
+  TEST_ASSERT_EQUAL(PatchResult::Ok, patch.add(profile, at(503)));  // up to channel 512
+  Universe universe;
+  const auto expect = [&](std::initializer_list<int> values) {
+    size_t i = 502;
+    for (const int value : values) TEST_ASSERT_EQUAL_UINT8(value, universe.get(i++));
+  };
+  // Open, clear, still and cold, zoom and focus in the middle.
+  write(patch, 0, profile.restState(), universe);
+  expect({150, 150, 128, 0, 5, 3, 2, 0, 0, 0});
+  write(patch, 0,
+        FixtureState()
+            .set(Capability::Zoom, kFullValue)
+            .set(Capability::Focus, kFullValue)
+            .set(Capability::Iris, 0)
+            .set(Capability::Frost, kFullValue)
+            .set(Capability::GoboRotation, kFullValue)
+            .set(Capability::Prism, 1)
+            .set(Capability::PrismRotation, kFullValue)
+            .set(Capability::ColorTemperature, 0)
+            .set(Capability::Gobo, 77),
+        universe);
+  expect({100, 100, 255, 255, 90, 120, 130, 255, 255, 77});
+  write(patch, 0, FixtureState().set(Capability::GoboRotation, 1), universe);
+  TEST_ASSERT_EQUAL_UINT8(10, universe.get(507));  // slow, but not stopped
+}
+
 static void test_dimmer_range() {
   const DimmerRange full;
   TEST_ASSERT_TRUE(full.isFull());
@@ -667,6 +750,9 @@ int main() {
   RUN_TEST(test_filters_replace_a_missing_dimmer);
   RUN_TEST(test_filters_rest_behind_a_closed_shutter);
   RUN_TEST(test_sections_with_filters);
+  RUN_TEST(test_beam_validation);
+  RUN_TEST(test_beam_range);
+  RUN_TEST(test_write_beam);
   RUN_TEST(test_dimmer_range);
   RUN_TEST(test_dimmer_range_needs_8_bits);
   RUN_TEST(test_write_dimmer_range);

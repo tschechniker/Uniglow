@@ -19,7 +19,8 @@ bool areValid(const std::array<T, N>& effects, uint8_t count) {
 
 }  // namespace
 
-ScenePart partOf(Capability capability) {
+std::optional<ScenePart> partOf(Capability capability) {
+  if (isBeam(capability)) return std::nullopt;
   switch (capability) {
     case Capability::Dimmer:
     case Capability::Shutter:
