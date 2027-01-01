@@ -438,7 +438,7 @@ dialog p { margin: .75rem 0 1.25rem; }
 
 /* Leaves more room for the scenes. */
 @media (max-width: 49.99rem) {
-  .stage .field { aspect-ratio: 2; }
+  .stage li > .field { aspect-ratio: 2; }
 }
 
 @media (prefers-reduced-motion: reduce) {
