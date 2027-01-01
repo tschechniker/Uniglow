@@ -539,6 +539,8 @@ static void test_parts_of_capabilities_and_fixtures() {
   TEST_ASSERT_TRUE(partOf(Capability::Uv) == ScenePart::Color);
   TEST_ASSERT_TRUE(partOf(Capability::Shutter) == ScenePart::Brightness);
   TEST_ASSERT_TRUE(partOf(Capability::Tilt) == ScenePart::Movement);
+  TEST_ASSERT_FALSE(partOf(Capability::Zoom).has_value());
+  TEST_ASSERT_FALSE(partOf(Capability::ColorTemperature).has_value());
   FixtureProfile profile;
   profile.footprint = 1;
   profile.mappingCount = 1;

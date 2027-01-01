@@ -366,6 +366,8 @@ summary strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .channels { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .channels li { display: grid; gap: .25rem; align-content: start; }
 .channels label { display: grid; grid-template-columns: 7.5rem 1fr; align-items: center; gap: .5rem; }
+.beam summary { justify-content: start; min-height: 2.75rem; color: var(--muted); }
+.beam label { margin-top: .5rem; }
 .number { font-variant-numeric: tabular-nums; color: var(--muted); }
 
 /* The channels of a switch: two lines each, one on wide screens. */

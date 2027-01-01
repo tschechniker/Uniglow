@@ -430,7 +430,7 @@ static void test_frame_contains_all_fixtures() {
   const JsonValue fixtures = document.root()["fixtures"];
   TEST_ASSERT_EQUAL_size_t(4, fixtures.size());
   const JsonValue first = fixtures.first();
-  TEST_ASSERT_EQUAL_size_t(1 + kCapabilityCount, first.size());
+  TEST_ASSERT_EQUAL_size_t(1 + kCapabilityCount - kBeamCount, first.size());
   uint32_t dimmer = 0;
   TEST_ASSERT_TRUE(first.first().next().get(dimmer));
   TEST_ASSERT_EQUAL_UINT32(255, dimmer);

@@ -352,7 +352,7 @@ void Engine::renderDefault(size_t fixture, ScenePart part, FixtureState& state) 
 }
 
 void Engine::renderFixture(size_t fixture) {
-  FixtureState state;
+  FixtureState state = patch_.profile(fixture).restState();
   for (const ScenePart part : kParts) {
     const Layer& used = layer(fixture, part);
     if (used.player != kNoPlayer) {

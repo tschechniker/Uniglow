@@ -30,11 +30,37 @@ enum class Capability : uint8_t {
   ColorWheel,
   Gobo,
   Shutter,
+  // What shapes the beam, see BeamRange.
+  Zoom,
+  Focus,
+  Iris,
+  Frost,
+  GoboRotation,
+  Prism,
+  PrismRotation,
+  ColorTemperature,
 };
-constexpr size_t kCapabilityCount = 12;
+constexpr size_t kCapabilityCount = 20;
+constexpr size_t kBeamCount = 8;
+
+constexpr bool isBeam(Capability capability) { return capability >= Capability::Zoom; }
 
 // Discrete capabilities have fixed steps. They switch instead of fading.
-constexpr bool isDiscrete(Capability capability) { return capability >= Capability::ColorWheel; }
+constexpr bool isDiscrete(Capability capability) {
+  return (capability >= Capability::ColorWheel && capability <= Capability::Shutter) ||
+         capability == Capability::Prism;
+}
+
+// They have a DMX value of their own to stop.
+constexpr bool isRotation(Capability capability) {
+  return capability == Capability::GoboRotation || capability == Capability::PrismRotation;
+}
+
+// No position is the normal one for all lights, so each fixture has its own.
+constexpr bool hasOwnRest(Capability capability) {
+  return capability == Capability::Zoom || capability == Capability::Focus ||
+         capability == Capability::ColorTemperature;
+}
 
 // Light sources that a missing dimmer channel is emulated on.
 constexpr bool isEmitter(Capability capability) {
@@ -51,20 +77,26 @@ constexpr uint16_t kCenterValue = 32768;
 // The state of one fixture, independent of its channel layout.
 //  - Continuous capabilities use the full 16-bit range.
 //  - ColorWheel and Gobo hold the raw DMX value (0..255) of the slot.
-//  - Shutter is 0 (closed) or 1 (open).
-// The default is dark, centered and with an open shutter.
+//  - Shutter is 0 (closed) or 1 (open), Prism is 0 (out) or 1 (in).
+//  - From 0 to the highest value, the beam gets wider (Zoom, Iris), focuses
+//    farther away, gets softer (Frost), rotates faster or gets colder.
+// The default is dark, centered and with an open shutter and iris.
+//
+// The constructor is not constexpr on purpose. Otherwise, GCC unrolls it for
+// each of the thousands of states in a show, which takes more than 300 KB of flash.
 class FixtureState {
  public:
-  constexpr FixtureState() {
+  FixtureState() {
     values_[static_cast<size_t>(Capability::Pan)] = kCenterValue;
     values_[static_cast<size_t>(Capability::Tilt)] = kCenterValue;
     values_[static_cast<size_t>(Capability::Shutter)] = 1;
+    values_[static_cast<size_t>(Capability::Iris)] = kFullValue;
   }
 
   constexpr uint16_t get(Capability capability) const {
     return values_[static_cast<size_t>(capability)];
   }
-  constexpr FixtureState& set(Capability capability, uint16_t value) {
+  FixtureState& set(Capability capability, uint16_t value) {
     values_[static_cast<size_t>(capability)] = value;
     return *this;
   }
@@ -127,6 +159,43 @@ struct DimmerRange {
   }
 };
 
+// The raw DMX values between which a function of the beam works. Everything
+// outside of them, for example a pulsing iris, is never sent.
+struct BeamRange {
+  uint8_t low = 0;     // narrow, near, closed, clear, slow, out or warm
+  uint8_t high = 255;  // wide, far, open, soft, fast, in or cold, may be less than low
+  uint8_t stop = 0;    // only for rotations
+  uint16_t rest = 0;   // in the range of FixtureState, only with hasOwnRest()
+
+  // The value with 16 bits. For those with 8, toDmx() is more precise than its
+  // upper half.
+  uint16_t toFineDmx(uint16_t value) const;
+  uint8_t toDmx(uint16_t value) const;
+};
+
+// What most lights use. An iris is usually open at 0, and a filter for warm
+// light is not in use there.
+class BeamRanges {
+ public:
+  BeamRanges() {
+    (*this)[Capability::Zoom].rest = kCenterValue;
+    (*this)[Capability::Focus].rest = kCenterValue;
+    (*this)[Capability::Iris] = {255, 0};
+    (*this)[Capability::ColorTemperature] = {255, 0, 0, kFullValue};
+  }
+  // Only for functions of the beam.
+  BeamRange& operator[](Capability capability) { return ranges_[index(capability)]; }
+  const BeamRange& operator[](Capability capability) const {
+    return ranges_[index(capability)];
+  }
+
+ private:
+  static constexpr size_t index(Capability capability) {
+    return static_cast<size_t>(capability) - static_cast<size_t>(Capability::Zoom);
+  }
+  std::array<BeamRange, kBeamCount> ranges_{};
+};
+
 // The channel layout of a fixture type. Its sections, for example the parts of
 // an LED bar, are controlled like separate fixtures.
 struct FixtureProfile {
@@ -142,6 +211,7 @@ struct FixtureProfile {
   uint8_t shutterClosed = 0;
   // Of all dimmer channels. Those with 16 bits need the full range.
   DimmerRange dimmer{};
+  BeamRanges beam{};     // of all channels with the same function
   MotionRange motion{};  // only matters with pan or tilt
 
   // A fixture without sections may have no function at all, for example a fog
@@ -151,6 +221,8 @@ struct FixtureProfile {
   CapabilitySet capabilities(size_t section = 0) const;
   // True if the section mixes its colors with cyan, magenta and yellow.
   bool hasFilters(size_t section) const;
+  // Dark, and the beam as it is without a scene.
+  FixtureState restState() const;
 };
 
 enum class PatchResult : uint8_t { Ok, InvalidProfile, OutOfRange, Overlap, Full };

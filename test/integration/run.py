@@ -427,6 +427,30 @@ class EventsTest(ServerTest):
         self.api("PATCH", "/api/state", {"blackout": True})
         events.wait_for("dmx", lambda data: data.endswith("0000ffff"))
 
+    def test_beam_without_a_scene(self):
+        body = {
+            "name": "Spot", "address": 509, "footprint": 4, "shutterOpen": 255, "shutterClosed": 0,
+            "beam": {"zoom": {"low": 200, "high": 100, "rest": 1},
+                     "goboRotation": {"low": 130, "high": 189, "stop": 191}},
+            "channels": [{"type": "dimmer", "channel": 1}, {"type": "zoom", "channel": 2},
+                         {"type": "goboRotation", "channel": 3}, {"type": "iris", "channel": 4}]}
+        fixture = self.api("POST", "/api/fixtures", body, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/fixtures/{fixture['id']}")
+        self.assertEqual({**body["beam"], "iris": {"low": 255, "high": 0}},
+                         self.api("GET", f"/api/fixtures/{fixture['id']}")["beam"])
+        self.addCleanup(self.api, "PATCH", "/api/state", {"blackout": False})
+        events = self.events("/api/events/dmx")
+        for blackout in (False, True):
+            self.api("PATCH", "/api/state", {"blackout": blackout})
+            events.wait_for("dmx", lambda data: data.endswith("0064bf00"))
+        # Scenes do not control it yet.
+        self.api("POST", "/api/scenes", {
+            "name": "Wide", "parts": ["color"], "fadeMs": 0, "fadeBeats": 0,
+            "gradients": [], "movements": [], "dimmers": [], "targets": [{
+                "fixture": fixture["id"], "base": {"zoom": 1},
+                "gradient": None, "gradientOffset": 0, "movement": None, "movementOffset": 0,
+                "dimmer": None, "dimmerOffset": 0}]}, 400)
+
     def test_dimmer_range(self):
         fixture = self.api("POST", "/api/fixtures", {
             "name": "Spot", "address": 512, "footprint": 1, "shutterOpen": 255, "shutterClosed": 0,
@@ -723,7 +747,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (14, "newer")):
+        for version, name in ((3, "older"), (15, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 

@@ -206,6 +206,7 @@ static void test_largest_scene_fits_and_survives_a_round_trip() {
     target.dimmerOffset = 0x1F9ADD37U;
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
+      if (isBeam(capability)) continue;
       const int value = isDiscrete(capability) ? 200 : 8091 + 137 * i;
       target.base.set(capability, static_cast<uint16_t>(value));
     }
@@ -360,6 +361,75 @@ static void test_filters_survive_a_restart() {
   TEST_ASSERT_FALSE(readsFixture(replaced(good, "\"magenta\"", "\"cyan\"")));
 }
 
+static void test_beam_survives_a_restart() {
+  FixtureDraft draft = dimmerAt(508);
+  draft.profile.footprint = 5;
+  draft.profile.mappings[1] = {Capability::Zoom, 1, 2};
+  draft.profile.mappings[2] = {Capability::GoboRotation, 3};
+  draft.profile.mappings[3] = {Capability::Prism, 4};
+  draft.profile.mappingCount = 4;
+  draft.profile.beam[Capability::Zoom] = {200, 10, 0, 12345};
+  draft.profile.beam[Capability::GoboRotation] = {130, 189, 191};
+  draft.profile.beam[Capability::Prism] = {0, 128};
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
+  const std::string good = storage.fixture(id);
+  const std::string beam = R"("beam":{"zoom":{"low":200,"high":10,"rest":0.18837},)"
+                           R"("goboRotation":{"low":130,"high":189,"stop":191},)"
+                           R"("prism":{"low":0,"high":128}},)";
+  TEST_ASSERT_TRUE(good.find(beam) != std::string::npos);
+  restart();
+  const auto profile = [&] {
+    const Show& show = controller->show();
+    return show.patch.profile(show.findFixture(id));
+  };
+  TEST_ASSERT_EQUAL_UINT8(200, profile().beam[Capability::Zoom].low);
+  TEST_ASSERT_EQUAL_UINT8(10, profile().beam[Capability::Zoom].high);
+  TEST_ASSERT_EQUAL_UINT16(12345, profile().beam[Capability::Zoom].rest);
+  TEST_ASSERT_EQUAL_UINT8(191, profile().beam[Capability::GoboRotation].stop);
+  TEST_ASSERT_EQUAL_UINT8(128, profile().beam[Capability::Prism].high);
+
+  // Without values, the usual ones apply.
+  TEST_ASSERT_TRUE(readsFixture(replaced(good, beam, "")));
+  TEST_ASSERT_TRUE(readsFixture(replaced(good, beam, "\"beam\":{},")));
+  const std::pair<const char*, const char*> broken[] = {
+      {"\"beam\":{\"zoom\":{\"low\":200,\"high\":10,\"rest\":0.18837},", "\"beam\":[],\"x\":{"},
+      {"\"low\":200", "\"low\":256"},
+      {"\"low\":200", "\"low\":-1"},
+      {"\"low\":200,", ""},
+      {"\"low\":200,", "\"low\":200,\"more\":1,"},
+      {"\"rest\":0.18837", "\"rest\":1.1"},
+      {",\"rest\":0.18837", ""},
+      {",\"rest\":0.18837", ",\"rest\":0.5,\"stop\":0"},
+      {",\"stop\":191", ""},
+      {",\"stop\":191", ",\"stop\":\"191\""},
+      {"\"high\":128", "\"high\":128,\"rest\":0"},
+      {"\"prism\":{\"low\"", "\"frost\":{\"low\""},  // the fixture has none
+      {"\"prism\":{\"low\"", "\"dimmer\":{\"low\""},
+      {"\"prism\":{\"low\":0,\"high\":128}", "\"prism\":null"},
+  };
+  for (const auto& [from, to] : broken) {
+    TEST_ASSERT_TRUE_MESSAGE(good.find(from) != std::string::npos, from);
+    TEST_ASSERT_FALSE_MESSAGE(readsFixture(replaced(good, from, to)), to);
+  }
+}
+
+static void test_usual_beam_values() {
+  FixtureDraft draft = dimmerAt(511);
+  draft.profile.footprint = 2;
+  draft.profile.mappings[1] = {Capability::Iris, 1};
+  draft.profile.mappingCount = 2;
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
+  storage.fixture(id) =
+      replaced(storage.fixture(id), R"("beam":{"iris":{"low":255,"high":0}},)", "");
+  restart();
+  const Show& show = controller->show();
+  const BeamRange& iris = show.patch.profile(show.findFixture(id)).beam[Capability::Iris];
+  TEST_ASSERT_EQUAL_UINT8(255, iris.low);
+  TEST_ASSERT_EQUAL_UINT8(0, iris.high);
+}
+
 static void test_dimmer_range_survives_a_restart() {
   FixtureDraft draft = dimmerAt(512);
   uint32_t id = 0;
@@ -434,11 +504,16 @@ static void test_largest_fixture_fits() {
   profile.footprint = 512;
   profile.sectionCount = kMaxSections;
   for (SectionInfo& section : draft.sections) section.name = draft.name;
-  // Eight functions with 16 bits for each section.
+  // Eight functions for each section, with 16 bits if possible. In half of the
+  // sections, they are those of the beam.
   for (uint16_t i = 0; i < kMaxFixtureChannels; ++i) {
+    const size_t first = i / 8 % 2 == 0 ? 1 : static_cast<size_t>(Capability::Zoom);
+    const auto capability = static_cast<Capability>(first + i % 8);
+    const bool hasFine = first == 1 || i % 8 < 2;
     profile.mappings[profile.mappingCount++] = {
-        static_cast<Capability>(i % 8 + 1), static_cast<uint16_t>(100 + i),
-        static_cast<int16_t>(250 + i), static_cast<uint8_t>(i / 8)};
+        capability, static_cast<uint16_t>(100 + i),
+        hasFine ? static_cast<int16_t>(250 + i) : ChannelMapping::kNoFine,
+        static_cast<uint8_t>(i / 8)};
   }
   for (uint16_t i = 0; i < kMaxFixedChannels; ++i) {
     profile.fixedChannels[profile.fixedCount++] = {static_cast<uint16_t>(400 + i), 255};
@@ -1119,13 +1194,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":14}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":15}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":13,\"later\":true}";
+  format = "{\"format\":14,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1178,7 +1253,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":13}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":14}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -1972,6 +2047,8 @@ int main() {
   RUN_TEST(test_rejects_invalid_fixtures);
   RUN_TEST(test_motion_range_survives_a_restart);
   RUN_TEST(test_filters_survive_a_restart);
+  RUN_TEST(test_beam_survives_a_restart);
+  RUN_TEST(test_usual_beam_values);
   RUN_TEST(test_dimmer_range_survives_a_restart);
   RUN_TEST(test_fixed_channels_survive_a_restart);
   RUN_TEST(test_largest_fixture_fits);

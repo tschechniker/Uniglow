@@ -284,7 +284,7 @@ bool readBase(const JsonValue& value, FixtureState& state) {
   state = FixtureState();
   for (JsonValue v = value.first(); v.exists(); v = v.next()) {
     Capability capability = Capability::Dimmer;
-    if (!findCapability(v.key(), capability)) return false;
+    if (!findCapability(v.key(), capability) || isBeam(capability)) return false;
     uint16_t number = 0;
     if (isDiscrete(capability)) {
       uint32_t whole = 0;
@@ -486,7 +486,9 @@ bool hasOnlyMembers(const JsonValue& object, std::initializer_list<std::string_v
 std::string_view capabilityName(Capability capability) {
   constexpr std::array<std::string_view, kCapabilityCount> kNames = {
       "dimmer", "red", "green", "blue", "white", "amber",
-      "uv",     "pan", "tilt",  "colorWheel", "gobo", "shutter"};
+      "uv",     "pan", "tilt",  "colorWheel", "gobo", "shutter",
+      "zoom",   "focus", "iris", "frost", "goboRotation", "prism", "prismRotation",
+      "colorTemperature"};
   return kNames[static_cast<size_t>(capability)];
 }
 
@@ -497,6 +499,63 @@ std::string_view channelName(const ChannelMapping& mapping) {
 }
 
 // --- Fixtures ---
+
+namespace {
+
+// Only for the functions that the fixture has.
+void writeBeam(JsonWriter& json, const FixtureProfile& profile, CapabilitySet used) {
+  json.key("beam").beginObject();
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if (!isBeam(capability) || !used.has(capability)) continue;
+    const BeamRange& range = profile.beam[capability];
+    json.key(capabilityName(capability))
+        .beginObject()
+        .member("low", uint32_t{range.low})
+        .member("high", uint32_t{range.high});
+    if (isRotation(capability)) json.member("stop", uint32_t{range.stop});
+    if (hasOwnRest(capability)) json.member("rest", toFraction(range.rest));
+    json.endObject();
+  }
+  json.endObject();
+}
+
+CapabilitySet beamOf(const FixtureProfile& profile) {
+  CapabilitySet result;
+  for (size_t i = 0; i < profile.mappingCount; ++i) {
+    if (isBeam(profile.mappings[i].capability)) result.add(profile.mappings[i].capability);
+  }
+  return result;
+}
+
+// Functions without values keep the usual ones.
+bool readBeam(const JsonValue& value, FixtureProfile& profile) {
+  if (!value.exists()) return true;
+  if (!value.is(JsonType::Object)) return false;
+  const CapabilitySet used = beamOf(profile);
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    Capability capability = Capability::Dimmer;
+    if (!findCapability(v.key(), capability) || !isBeam(capability) || !used.has(capability) ||
+        !hasOnlyMembers(v, {"low", "high", "stop", "rest"}) ||
+        v["stop"].exists() != isRotation(capability) ||
+        v["rest"].exists() != hasOwnRest(capability)) {
+      return false;
+    }
+    BeamRange& range = profile.beam[capability];
+    const std::pair<std::string_view, uint8_t*> fields[] = {
+        {"low", &range.low}, {"high", &range.high}, {"stop", &range.stop}};
+    for (const auto& [name, field] : fields) {
+      uint32_t number = 0;
+      if (name == "stop" && !isRotation(capability)) continue;
+      if (!readWhole(v[name], 0, 255, number)) return false;
+      *field = static_cast<uint8_t>(number);
+    }
+    if (hasOwnRest(capability) && !readFraction(v["rest"], range.rest)) return false;
+  }
+  return true;
+}
+
+}  // namespace
 
 void writeFixture(JsonWriter& json, const Show& show, size_t fixture) {
   const FixtureProfile& profile = show.patch.profile(fixture);
@@ -524,6 +583,8 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
       .member("dimmerHigh", uint32_t{profile.dimmer.high})
       .member("panRange", uint32_t{profile.motion.pan})
       .member("tiltRange", uint32_t{profile.motion.tilt});
+  const CapabilitySet beam = beamOf(profile);
+  if (!beam.isEmpty()) writeBeam(json, profile, beam);
   if (hasSections) {
     json.key("sections").beginArray();
     for (size_t i = 0; i < profile.sectionCount; ++i) {
@@ -587,7 +648,7 @@ bool readSections(const JsonValue& value, FixtureDraft& draft) {
 bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& problem) {
   if (!hasOnlyMembers(value, {"id", "revision", "name", "address", "footprint", "shutterOpen",
                               "shutterClosed", "dimmerOff", "dimmerLow", "dimmerHigh", "panRange",
-                              "tiltRange", "sections", "channels"})) {
+                              "tiltRange", "beam", "sections", "channels"})) {
     return fail(problem, {}, "unknown_field");
   }
   if (!readName(value["name"], draft.name)) return fail(problem, "name");
@@ -669,7 +730,8 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
       mapping.fineOffset = static_cast<int16_t>(number - 1);
     }
   }
-  return profile.isValid() || fail(problem, "channels");
+  if (!profile.isValid()) return fail(problem, "channels");
+  return readBeam(value["beam"], profile) || fail(problem, "beam");
 }
 
 // --- Scenes ---
@@ -771,6 +833,7 @@ void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
     json.key("base").beginObject();
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
+      if (isBeam(capability)) continue;
       const uint16_t value = target.base.get(capability);
       if (value == defaults.get(capability)) continue;
       if (isDiscrete(capability)) {

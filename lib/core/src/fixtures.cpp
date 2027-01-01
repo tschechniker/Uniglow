@@ -21,6 +21,16 @@ uint8_t DimmerRange::toDmx(uint16_t level) const {
   return static_cast<uint8_t>(low + (distance * step + rounding) / 255);
 }
 
+uint16_t BeamRange::toFineDmx(uint16_t value) const {
+  constexpr int32_t kStep = 257;  // from 8 to 16 bits, so that 255 becomes 65535
+  const int64_t distance = (int32_t{high} - low) * kStep;
+  return static_cast<uint16_t>(low * kStep + distance * value / kFullValue);
+}
+
+uint8_t BeamRange::toDmx(uint16_t value) const {
+  return static_cast<uint8_t>((uint32_t{toFineDmx(value)} + 128) / 257);
+}
+
 CapabilitySet FixtureProfile::capabilities(size_t section) const {
   CapabilitySet result;
   CapabilitySet shared;
@@ -47,6 +57,15 @@ bool FixtureProfile::hasFilters(size_t section) const {
                      [section](const ChannelMapping& mapping) {
                        return mapping.isFilter && mapping.section == section;
                      });
+}
+
+FixtureState FixtureProfile::restState() const {
+  FixtureState state;
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if (hasOwnRest(capability)) state.set(capability, beam[capability].rest);
+  }
+  return state;
 }
 
 bool FixtureProfile::isValid() const {
@@ -77,6 +96,9 @@ bool FixtureProfile::isValid() const {
       if (mapping.fineOffset < 0 || mapping.fineOffset >= footprint) return false;
       if (mapping.fineOffset == mapping.offset) return false;
       if (isDiscrete(mapping.capability)) return false;
+      const bool isPrecise =
+          mapping.capability == Capability::Zoom || mapping.capability == Capability::Focus;
+      if (isBeam(mapping.capability) && !isPrecise) return false;
       if (mapping.capability == Capability::Dimmer && !dimmer.isFull()) return false;
     }
     for (size_t j = 0; j < i; ++j) {
@@ -248,6 +270,22 @@ bool Patch::write(size_t fixture, const FixtureStates& states, Universe& univers
 
     if (mapping.capability == Capability::Shutter) {
       universe.set(channel, value ? profile.shutterOpen : profile.shutterClosed);
+      continue;
+    }
+    if (isBeam(mapping.capability)) {
+      const BeamRange& range = profile.beam[mapping.capability];
+      if (mapping.capability == Capability::Prism) {
+        universe.set(channel, value ? range.high : range.low);
+      } else if (isRotation(mapping.capability) && value == 0) {
+        universe.set(channel, range.stop);
+      } else if (mapping.fineOffset == ChannelMapping::kNoFine) {
+        universe.set(channel, range.toDmx(value));
+      } else {
+        const uint16_t fine = range.toFineDmx(value);
+        universe.set(channel, static_cast<uint8_t>(fine >> 8));
+        universe.set(start + static_cast<size_t>(mapping.fineOffset),
+                     static_cast<uint8_t>(fine & 0xFF));
+      }
       continue;
     }
     if (isDiscrete(mapping.capability)) {

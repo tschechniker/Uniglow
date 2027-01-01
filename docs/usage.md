@@ -68,6 +68,29 @@ Some lights mix colors with filters in front of a white lamp. Choose **Cyan**, *
 - **In the dark,** the filters stay where they are during a blackout, and open when no scene controls the color. Without a dimmer and a shutter, they close instead.
 - **Either or:** a fixture, or each of its sections, has red, green and blue or cyan, magenta and yellow.
 
+## Zoom, focus, prism and other beam functions
+
+Moving heads and spotlights often have more channels than light, color and movement. Choose the function for each of these channels in the fixture. The line below the channel shows its DMX values. Open it to enter the ones from the manual.
+
+<img src="images/beam.png" alt="The channels of a spotlight: gobo rotation, prism and zoom, each with a line for its DMX values. Those of the zoom are open: narrow 0, wide 255 and a normal position of 30 percent." width="480">
+
+| Function | Values | What Uniglow sends |
+|---|---|---|
+| Zoom | narrow, wide | the normal position that you set |
+| Focus | near, far | the normal position that you set |
+| Color temperature | warm, cold | the normal position that you set |
+| Iris | closed, open | open |
+| Frost | clear, soft | clear |
+| Prism | off, on | off |
+| Gobo rotation, prism rotation | stopped, slow, fast | stopped |
+
+Scenes cannot change these functions yet. Uniglow always sends the values in the last column, also during a blackout.
+
+- **Only one range:** if a channel can do more, for example pulse or rotate in both directions, enter the range that you want to use. Uniglow never sends values outside of it.
+- **Reversed channels:** the first value may be higher than the second one, for example if 255 is narrow and 0 is wide.
+- **16 bits:** zoom and focus can have a fine channel.
+- **Several channels:** the values apply to all channels of the fixture with the same function. In a fixture with sections, each of these channels belongs to one section.
+
 ## Dimmers that can also strobe
 
 Some lights have a single channel for dimming and strobing, for example 0–7 closed, 8–134 dimmer, 135–239 strobe and 240–255 open. Open the fixture, choose **Dimmer** for this channel and enter the values from the manual under **Dimmer range**. In this example, these are 0 for off, 8 for the darkest and 134 for the brightest light. Uniglow then never sends the other values to dim the light.

@@ -101,6 +101,17 @@ def create_show(api):
     time.sleep(ENERGY_SECONDS)
 
 
+def create_spot(api):
+    """Adds a light with functions for its beam and returns the id."""
+    functions = ("pan", "tilt", "dimmer", "shutter", "colorWheel", "gobo", "goboRotation", "prism", "zoom", "focus",
+                 "iris")
+    return api("POST", "/api/fixtures", {
+        "name": "Profile spot", "address": 101, "footprint": len(functions), "shutterOpen": 255, "shutterClosed": 0,
+        "beam": {"goboRotation": {"stop": 0, "low": 10, "high": 120}, "prism": {"low": 0, "high": 128},
+                 "zoom": {"low": 0, "high": 255, "rest": 0.3}},
+        "channels": [{"type": name, "channel": i} for i, name in enumerate(functions, 1)]})["id"]
+
+
 # --- Firefox ---
 
 class Browser:
@@ -362,6 +373,7 @@ PARTS = [
     ("automatic", "scenes/17", 400, "#view .panel:nth-last-of-type(2)"),
     ("fixture", "fixtures/3", 560, "#view .panel:nth-of-type(2)"),
     ("dmx", "dmx", 560, "#view > *"),
+    ("beam", "fixtures/{spot}", 560, ".channels li:nth-of-type(7)"),
 ]
 
 # The whole interface on a phone.
@@ -381,10 +393,16 @@ def take_pictures(browser, address, api):
     browser.open(address + view, width, height, 0.75)
     yield "live-animation", write_animation(record(browser), FRAME_MS)
     for name, view, height, top in PARTS:
-        browser.open(address + view, PART_WIDTH, height, 2)
+        # Only for its own picture, so that it is not in the others.
+        spot = create_spot(api) if "{spot}" in view else None
+        browser.open(address + view.format(spot=spot), PART_WIDTH, height, 2)
         browser.run("for (const bar of document.querySelectorAll('header, footer')) bar.style.display = 'none';")
+        if spot:
+            browser.run("document.querySelector('.beam[data-function=zoom]').open = true;")
         browser.scroll(top)
         yield name, browser.picture()
+        if spot:
+            api("DELETE", f"/api/fixtures/{spot}")
     api("PATCH", "/api/state", {"automatic": True})
     for name, view, top in PHONES:
         browser.open(address + view, *PHONE, 2)
