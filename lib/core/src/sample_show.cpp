@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <initializer_list>
+#include <new>
+#include <type_traits>
 
 #include "uniglow/show.h"
 
@@ -63,7 +65,9 @@ Scene& addScene(Show& show, const char* name, ScenePart part,
   const size_t index = show.sceneCount++;
   show.sceneInfo[index] = {static_cast<uint32_t>(index + 1), kFirstRevision};
   Scene& scene = show.scenes[index];
-  scene = Scene();
+  // In place, because a temporary scene is too large for the stack of the ESP32.
+  static_assert(std::is_trivially_destructible_v<Scene>);
+  new (&scene) Scene();
   scene.name.set(name);
   scene.control(part);
   scene.automation.enabled = true;
