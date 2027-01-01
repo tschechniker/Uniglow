@@ -2,7 +2,7 @@
 
 <img src="web/firefly.svg" alt="The Uniglow mascot, a waving firefly with a glowing tail" width="120" align="right">
 
-**Control all your DMX lights from your phone, in time with the music:** spots, LED bars, moving heads and more. Uniglow runs on an ESP32 or on Linux. It needs no cloud, no account and no app: the interface opens in your browser.
+**Control all your DMX lights in time with the music:** spots, LED bars, moving heads and more. Uniglow runs on an ESP32 or on Linux. It needs no cloud, no account and no app: the interface opens in the browser of your phone, tablet or computer.
 
 [Install](#install) · [Documentation](#documentation) · [What works](#what-works) · [Releases](https://github.com/tschechniker/Uniglow/releases)
 
