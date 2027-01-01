@@ -294,6 +294,10 @@ static void test_rejects_invalid_fixtures() {
       {"\"footprint\":10", "\"footprint\":9"},
       {"\"footprint\":10", "\"footprint\":513"},
       {"\"shutterOpen\":255", "\"shutterOpen\":256"},
+      {"\"dimmerOff\":0", "\"dimmerOff\":-1"},
+      {"\"dimmerLow\":0", "\"dimmerLow\":1.5"},
+      {"\"dimmerLow\":0", "\"dimmerLow\":null"},
+      {"\"dimmerHigh\":255", "\"dimmerHigh\":256"},
       {"\"panRange\":540", "\"panRange\":9"},
       {"\"panRange\":540", "\"panRange\":1081"},
       {"\"panRange\":540", "\"panRange\":180.5"},
@@ -330,6 +334,29 @@ static void test_motion_range_survives_a_restart() {
   TEST_ASSERT_TRUE(controller->show().patch.profile(head).motion == (MotionRange{1080, 180}));
   draft.profile.motion.tilt = 0;
   TEST_ASSERT_TRUE(controller->saveFixture(id, 2, draft) == EditResult::Invalid);
+}
+
+static void test_dimmer_range_survives_a_restart() {
+  FixtureDraft draft = dimmerAt(512);
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
+  storage.fixture(id) = replaced(storage.fixture(id),
+                                 ",\"dimmerOff\":0,\"dimmerLow\":0,\"dimmerHigh\":255", "");
+  restart();  // with a fixture from version 11
+  const auto range = [&] {
+    const Show& show = controller->show();
+    return show.patch.profile(show.findFixture(id)).dimmer;
+  };
+  TEST_ASSERT_TRUE(range().isFull());
+
+  draft.profile.dimmer = {1, 134, 8};
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 1, draft) == EditResult::Ok);
+  restart();
+  TEST_ASSERT_TRUE(range() == (DimmerRange{1, 134, 8}));
+  // Only dimmers with 8 bits can have it.
+  const std::string good = storage.fixture(id);
+  TEST_ASSERT_FALSE(readsFixture(replaced(replaced(good, "\"footprint\":1", "\"footprint\":2"),
+                                          "\"channel\":1", "\"channel\":1,\"fine\":2")));
 }
 
 static void test_fixed_channels_survive_a_restart() {
@@ -1068,13 +1095,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":12}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":13}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":11,\"later\":true}";
+  format = "{\"format\":12,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1127,7 +1154,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":11}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":12}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -1920,6 +1947,7 @@ int main() {
   RUN_TEST(test_every_16_bit_value_survives);
   RUN_TEST(test_rejects_invalid_fixtures);
   RUN_TEST(test_motion_range_survives_a_restart);
+  RUN_TEST(test_dimmer_range_survives_a_restart);
   RUN_TEST(test_fixed_channels_survive_a_restart);
   RUN_TEST(test_largest_fixture_fits);
   RUN_TEST(test_sections_survive_a_restart);

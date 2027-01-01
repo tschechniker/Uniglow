@@ -296,6 +296,46 @@ static void test_fixed_channels_never_change() {
   check(0);
 }
 
+// Other values could start a strobe program in the light.
+static void test_dimmer_never_leaves_its_range() {
+  Fixture f;
+  FixtureProfile profile = kMovingHead;
+  profile.dimmer = {2, 8, 134};
+  TEST_ASSERT_TRUE(f.show->patch.set(0, profile, f.show->patch.address(0)) == PatchResult::Ok);
+  for (const size_t bright : {0, 2}) {
+    f.scenes[bright].targets[0].base.set(Capability::Dimmer, 65535);
+  }
+  f.scenes[1].targets[0].base.set(Capability::Dimmer, 0);
+  TestEngine engine(f);
+  uint32_t now = 0;
+  const auto run = [&](uint8_t last) {
+    for (int i = 0; i < 200; ++i) {
+      engine.update(now += 10);
+      const uint8_t value = dimmer(engine);
+      TEST_ASSERT_TRUE(value == 2 || (value >= 8 && value <= 134));
+    }
+    TEST_ASSERT_EQUAL_UINT8(last, dimmer(engine));
+  };
+  run(2);  // without a scene
+  engine.selectScene(0);
+  run(134);
+  engine.selectScene(1);
+  run(2);
+  engine.selectScene(2);
+  run(134);
+  for (int i = 100; i >= 0; --i) {
+    engine.setMaster(static_cast<float>(i) / 100.0F);
+    engine.update(now += 10);
+    const uint8_t value = dimmer(engine);
+    TEST_ASSERT_TRUE(value == 2 || (value >= 8 && value <= 134));
+  }
+  run(2);
+  engine.setMaster(1.0F);
+  run(134);
+  engine.setBlackout(true);
+  run(2);
+}
+
 // Three red sections with a shared dimmer.
 static FixtureProfile makeBar() {
   FixtureProfile bar;
@@ -1181,6 +1221,7 @@ int main() {
   RUN_TEST(test_movement_does_not_jump_while_music_and_speed_change);
   RUN_TEST(test_master_scales_the_brightness_only);
   RUN_TEST(test_fixed_channels_never_change);
+  RUN_TEST(test_dimmer_never_leaves_its_range);
   RUN_TEST(test_sections_are_controlled_separately);
   RUN_TEST(test_blackout_is_immediate_and_keeps_moving);
   RUN_TEST(test_removed_scenes);

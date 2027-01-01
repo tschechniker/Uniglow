@@ -29,6 +29,23 @@ static const FixtureProfile kRgb =
     makeProfile(3, {{Capability::Red, 0}, {Capability::Green, 1}, {Capability::Blue, 2}});
 static const FixtureProfile kDimmer = makeProfile(1, {{Capability::Dimmer, 0}});
 
+// Sections with RGB each, and optionally a shared dimmer or shutter in front.
+static FixtureProfile makeBar(uint8_t sections, std::initializer_list<Capability> shared = {}) {
+  FixtureProfile bar;
+  bar.sectionCount = sections;
+  const auto add = [&](Capability capability, uint8_t section) {
+    bar.mappings[bar.mappingCount++] = {capability, bar.footprint++, ChannelMapping::kNoFine,
+                                        section};
+  };
+  for (const Capability capability : shared) add(capability, ChannelMapping::kShared);
+  for (uint8_t i = 0; i < sections; ++i) {
+    for (const Capability color : {Capability::Red, Capability::Green, Capability::Blue}) {
+      add(color, i);
+    }
+  }
+  return bar;
+}
+
 static void test_state_defaults_are_dark_centered_and_open() {
   const FixtureState state;
   TEST_ASSERT_EQUAL_UINT16(0, state.get(Capability::Dimmer));
@@ -199,6 +216,74 @@ static FixtureProfile withFixed(FixtureProfile profile, std::initializer_list<Fi
   return profile;
 }
 
+static void test_dimmer_range() {
+  const DimmerRange full;
+  TEST_ASSERT_TRUE(full.isFull());
+  const DimmerRange part{0, 8, 134};
+  const DimmerRange reversed{200, 134, 8};
+  for (uint32_t level = 0; level <= kFullValue; ++level) {
+    const auto value = static_cast<uint16_t>(level);
+    TEST_ASSERT_EQUAL_UINT8(level >> 8, full.toDmx(value));
+    if (level < 256) {
+      TEST_ASSERT_EQUAL_UINT8(0, part.toDmx(value));
+      TEST_ASSERT_EQUAL_UINT8(200, reversed.toDmx(value));
+      continue;
+    }
+    const uint8_t dmx = part.toDmx(value);
+    TEST_ASSERT_TRUE(dmx >= 8 && dmx <= 134);
+    TEST_ASSERT_EQUAL_UINT8(142 - dmx, reversed.toDmx(value));
+    TEST_ASSERT_TRUE(dmx >= part.toDmx(static_cast<uint16_t>(level - 1)));
+  }
+  TEST_ASSERT_EQUAL_UINT8(8, part.toDmx(256));
+  TEST_ASSERT_EQUAL_UINT8(134, part.toDmx(kFullValue));
+  // A lamp that is only on or off.
+  const DimmerRange lamp{0, 255, 255};
+  TEST_ASSERT_EQUAL_UINT8(0, lamp.toDmx(0));
+  TEST_ASSERT_EQUAL_UINT8(255, lamp.toDmx(256));
+}
+
+static void test_dimmer_range_needs_8_bits() {
+  FixtureProfile profile = makeProfile(4, {{Capability::Dimmer, 0, 1}, {Capability::Pan, 2, 3}});
+  TEST_ASSERT_TRUE(profile.isValid());
+  profile.dimmer = {0, 8, 134};
+  TEST_ASSERT_FALSE(profile.isValid());
+  profile.mappings[0].fineOffset = ChannelMapping::kNoFine;
+  TEST_ASSERT_TRUE(profile.isValid());  // pan may still have 16 bits
+}
+
+static void test_write_dimmer_range() {
+  FixtureProfile profile = makeProfile(2, {{Capability::Red, 0}, {Capability::Dimmer, 1}});
+  profile.dimmer = {3, 8, 134};
+  Patch patch;
+  patch.add(profile, at(511));
+  Universe universe;
+  FixtureState state = FixtureState().set(Capability::Red, kFullValue);
+  write(patch, 0, state, universe);
+  TEST_ASSERT_EQUAL_UINT8(255, universe.get(510));
+  TEST_ASSERT_EQUAL_UINT8(3, universe.get(511));
+  write(patch, 0, state.set(Capability::Dimmer, kFullValue), universe);
+  TEST_ASSERT_EQUAL_UINT8(255, universe.get(510));
+  TEST_ASSERT_EQUAL_UINT8(134, universe.get(511));
+}
+
+static void test_shared_dimmer_has_a_range() {
+  FixtureProfile bar = makeBar(2, {Capability::Dimmer});
+  bar.dimmer = {0, 8, 134};
+  Patch patch;
+  patch.add(bar, at(1));
+  Universe universe;
+  FixtureStates states;
+  patch.write(0, states, universe);
+  TEST_ASSERT_EQUAL_UINT8(0, universe.get(0));
+  for (size_t i = 0; i < 2; ++i) states[i].set(Capability::Red, kFullValue);
+  states[0].set(Capability::Dimmer, kFullValue);
+  states[1].set(Capability::Dimmer, kFullValue / 2);
+  patch.write(0, states, universe);
+  TEST_ASSERT_EQUAL_UINT8(134, universe.get(0));
+  TEST_ASSERT_EQUAL_UINT8(255, universe.get(1));
+  TEST_ASSERT_EQUAL_UINT8(127, universe.get(4));
+}
+
 static void test_fixed_channel_validation() {
   const FixtureProfile base = makeProfile(4, {{Capability::Dimmer, 0}, {Capability::Pan, 1, 2}});
   TEST_ASSERT_TRUE(withFixed(base, {{3, 255}}).isValid());
@@ -231,23 +316,6 @@ static void test_write_fixed_channels() {
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(1));
   TEST_ASSERT_EQUAL_UINT8(0, universe.get(510));
   TEST_ASSERT_EQUAL_UINT8(255, universe.get(511));
-}
-
-// Sections with RGB each, and optionally a shared dimmer or shutter in front.
-static FixtureProfile makeBar(uint8_t sections, std::initializer_list<Capability> shared = {}) {
-  FixtureProfile bar;
-  bar.sectionCount = sections;
-  const auto add = [&](Capability capability, uint8_t section) {
-    bar.mappings[bar.mappingCount++] = {capability, bar.footprint++, ChannelMapping::kNoFine,
-                                        section};
-  };
-  for (const Capability capability : shared) add(capability, ChannelMapping::kShared);
-  for (uint8_t i = 0; i < sections; ++i) {
-    for (const Capability color : {Capability::Red, Capability::Green, Capability::Blue}) {
-      add(color, i);
-    }
-  }
-  return bar;
 }
 
 static void test_section_validation() {
@@ -478,6 +546,10 @@ int main() {
   RUN_TEST(test_write_scales_emitters_without_dimmer_channel);
   RUN_TEST(test_write_keeps_emitters_with_dimmer_channel);
   RUN_TEST(test_write_discrete_channels);
+  RUN_TEST(test_dimmer_range);
+  RUN_TEST(test_dimmer_range_needs_8_bits);
+  RUN_TEST(test_write_dimmer_range);
+  RUN_TEST(test_shared_dimmer_has_a_range);
   RUN_TEST(test_fixed_channel_validation);
   RUN_TEST(test_write_fixed_channels);
   RUN_TEST(test_section_validation);

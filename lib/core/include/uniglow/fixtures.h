@@ -104,6 +104,22 @@ struct FixedChannel {
   uint8_t value = 0;
 };
 
+// The raw DMX values of a dimmer. Some lights only dim in a part of the channel
+// and start a strobe program in another one, which the flash limit would not
+// cover. The dimmer never sends a value outside of this range, except for off.
+struct DimmerRange {
+  uint8_t off = 0;
+  uint8_t low = 0;     // the darkest light
+  uint8_t high = 255;  // the brightest light, may be less than low
+
+  constexpr bool isFull() const { return off == 0 && low == 0 && high == 255; }
+  // The value for a brightness in the full 16-bit range.
+  uint8_t toDmx(uint16_t level) const;
+  constexpr bool operator==(const DimmerRange& other) const {
+    return off == other.off && low == other.low && high == other.high;
+  }
+};
+
 // The channel layout of a fixture type. Its sections, for example the parts of
 // an LED bar, are controlled like separate fixtures.
 struct FixtureProfile {
@@ -117,6 +133,8 @@ struct FixtureProfile {
   // are deliberately not supported: they would bypass the flash limit.
   uint8_t shutterOpen = 255;
   uint8_t shutterClosed = 0;
+  // Of all dimmer channels. Those with 16 bits need the full range.
+  DimmerRange dimmer{};
   MotionRange motion{};  // only matters with pan or tilt
 
   // A fixture without sections may have no function at all, for example a fog
