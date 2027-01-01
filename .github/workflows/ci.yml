@@ -103,6 +103,7 @@ jobs:
       - run: test/pulse/run.py
       - run: test/alsa/run.py
       - run: test/udmx/run.py
+      - run: test/apt/run.py
       - run: pio test -e native
       - run: pio run -e native
       - run: test/integration/run.py

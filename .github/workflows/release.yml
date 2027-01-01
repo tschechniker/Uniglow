@@ -113,3 +113,16 @@ jobs:
         run: |
           gh release create "v$VERSION" --verify-tag --title "Uniglow $VERSION" \
             --notes-file "$RUNNER_TEMP/notes/notes.md" "$RUNNER_TEMP"/files/*
+
+  # A release that is created with the token of a workflow starts no other
+  # workflow, so call it here.
+  apt:
+    name: APT repository
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/apt.yml
+    # Otherwise, the secrets of the environment are empty in a called workflow.
+    secrets: inherit
