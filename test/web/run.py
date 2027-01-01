@@ -55,7 +55,10 @@ class ShowTest(unittest.TestCase):
         self.port = program.__enter__()
         self.addCleanup(program.__exit__, None, None, None)
         self.format = self.api("GET", "/api/state")["format"]
-        self.open()
+        self.browser.open(f"http://localhost:{self.port}/#/show", 390, 844, 1)
+        # Otherwise, the page asks before it closes because of the text in it.
+        self.addCleanup(self.browser.run,
+                        "for (const text of document.querySelectorAll('textarea')) text.value = '';")
 
     @classmethod
     def setUpClass(cls):
@@ -63,11 +66,6 @@ class ShowTest(unittest.TestCase):
         cls.addClassCleanup(cls.profile.cleanup)
         cls.browser = Browser(cls.profile.name)
         cls.addClassCleanup(cls.browser.close)
-
-    def open(self):
-        # Another test may have left text behind, which the page would ask about.
-        self.browser.run("for (const text of document.querySelectorAll('textarea')) text.value = '';")
-        self.browser.open(f"http://localhost:{self.port}/#/show", 390, 844, 1)
 
     def api(self, method, path, body=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=TIMEOUT)

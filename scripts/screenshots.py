@@ -147,8 +147,10 @@ class Browser:
         self.process = subprocess.Popen(
             [FIREFOX, "--headless", "--marionette", "--remote-allow-system-access", "--no-remote",
              "--profile", str(profile)],
-            # Otherwise, numbers in inputs have the format of this computer.
-            env={**os.environ, "LC_ALL": "C.UTF-8"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Without LC_ALL, numbers in inputs have the format of this computer. The other variable
+            # replaces --remote-allow-system-access in newer versions of Firefox.
+            env={**os.environ, "LC_ALL": "C.UTF-8", "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"},
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.socket = None
         self.count = 0
         try:
