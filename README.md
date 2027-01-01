@@ -102,7 +102,7 @@ Then open <http://localhost:8080>.
 | Automatic scene changes | works, tested with mixes made by a computer, not at a real event | only with simulated music |
 | Installation | tested on Ubuntu 24.04, not on a Raspberry Pi | the LOLIN S3 and the Arduino Nano ESP32 were not tested on a real board |
 
-Uniglow controls dimmers, RGB, white, amber and UV, pan and tilt with 8 or 16 bits, color wheels, gobos and shutters. Docker, Art-Net, sACN and other USB adapters are planned.
+Uniglow controls dimmers, RGB, CMY, white, amber and UV, pan and tilt with 8 or 16 bits, color wheels, gobos and shutters. Docker, Art-Net, sACN and other USB adapters are planned.
 
 > **Flashing light:** effects are limited to three flashes per second by default. This reduces the risk for people with photosensitive epilepsy, but does not remove it. Switches and channels with a fixed value are not limited, see [Safety](docs/usage.md#safety).
 

@@ -216,6 +216,121 @@ static FixtureProfile withFixed(FixtureProfile profile, std::initializer_list<Fi
   return profile;
 }
 
+static ChannelMapping filter(Capability color, uint16_t offset, int16_t fine = -1,
+                             uint8_t section = 0) {
+  return {color, offset, fine, section, true};
+}
+static const FixtureProfile kCmy = makeProfile(
+    3, {filter(Capability::Red, 0), filter(Capability::Green, 1), filter(Capability::Blue, 2)});
+
+static void test_filter_validation() {
+  TEST_ASSERT_TRUE(kCmy.isValid());
+  TEST_ASSERT_TRUE(kCmy.hasFilters(0));
+  TEST_ASSERT_FALSE(kRgb.hasFilters(0));
+  TEST_ASSERT_TRUE(kCmy.capabilities().has(Capability::Red));
+  TEST_ASSERT_FALSE(makeProfile(1, {filter(Capability::White, 0)}).isValid());
+  TEST_ASSERT_FALSE(makeProfile(1, {filter(Capability::Dimmer, 0)}).isValid());
+  // Not together with colored light, except in another section.
+  TEST_ASSERT_FALSE(
+      makeProfile(2, {{Capability::Red, 0}, filter(Capability::Green, 1)}).isValid());
+  TEST_ASSERT_TRUE(
+      makeProfile(2, {{Capability::White, 0}, filter(Capability::Green, 1)}).isValid());
+  FixtureProfile both = makeProfile(2, {{Capability::Red, 0}, filter(Capability::Red, 1, -1, 1)});
+  both.sectionCount = 2;
+  TEST_ASSERT_TRUE(both.isValid());
+  Patch patch;
+  patch.add(both, at(1));
+  TEST_ASSERT_FALSE(patch.hasFilters(0));
+  TEST_ASSERT_TRUE(patch.hasFilters(1));
+}
+
+static void expectFilters(const Universe& universe, size_t first, uint8_t cyan, uint8_t magenta,
+                          uint8_t yellow) {
+  TEST_ASSERT_EQUAL_UINT8(cyan, universe.get(first));
+  TEST_ASSERT_EQUAL_UINT8(magenta, universe.get(first + 1));
+  TEST_ASSERT_EQUAL_UINT8(yellow, universe.get(first + 2));
+}
+
+static FixtureState colored(uint16_t red, uint16_t green, uint16_t blue, uint16_t dimmer) {
+  return FixtureState()
+      .set(Capability::Red, red)
+      .set(Capability::Green, green)
+      .set(Capability::Blue, blue)
+      .set(Capability::Dimmer, dimmer);
+}
+
+static void test_write_filters() {
+  FixtureProfile profile = kCmy;
+  profile.footprint = 4;
+  profile.mappings[profile.mappingCount++] = {Capability::Dimmer, 3};
+  Patch patch;
+  patch.add(profile, at(509));  // up to channel 512
+  Universe universe;
+  write(patch, 0, colored(kFullValue, kFullValue, kFullValue, kFullValue), universe);
+  expectFilters(universe, 508, 0, 0, 0);  // white
+  write(patch, 0, colored(kFullValue, 0, 0, 1000), universe);
+  expectFilters(universe, 508, 0, 255, 255);  // red, the dimmer is a channel of its own
+  TEST_ASSERT_EQUAL_UINT8(3, universe.get(511));
+  write(patch, 0, colored(0, kFullValue, 0x8000, 0), universe);
+  expectFilters(universe, 508, 255, 0, 127);
+}
+
+static void test_write_16_bit_filters() {
+  Patch patch;
+  patch.add(makeProfile(2, {filter(Capability::Red, 0, 1)}), at(1));
+  Universe universe;
+  for (const uint32_t red : {0U, 1U, 255U, 256U, 0x1234U, 65534U, 65535U}) {
+    write(patch, 0, colored(static_cast<uint16_t>(red), 0, 0, kFullValue), universe);
+    TEST_ASSERT_EQUAL_UINT32(65535 - red, universe.get(0) * 256U + universe.get(1));
+  }
+}
+
+static void test_filters_replace_a_missing_dimmer() {
+  Patch patch;
+  patch.add(kCmy, at(1));
+  Universe universe;
+  write(patch, 0, colored(kFullValue, 0, 0, 0x8000), universe);
+  expectFilters(universe, 0, 127, 255, 255);
+  write(patch, 0, colored(kFullValue, 0, 0, 0), universe);
+  expectFilters(universe, 0, 255, 255, 255);
+}
+
+static void test_filters_rest_behind_a_closed_shutter() {
+  FixtureProfile profile = kCmy;
+  profile.footprint = 4;
+  profile.mappings[profile.mappingCount++] = {Capability::Shutter, 3};
+  Patch patch;
+  patch.add(profile, at(1));
+  Universe universe;
+  write(patch, 0, colored(kFullValue, 0, 0, 0).set(Capability::Shutter, 0), universe);
+  expectFilters(universe, 0, 0, 255, 255);
+  TEST_ASSERT_EQUAL_UINT8(0, universe.get(3));
+  write(patch, 0, colored(kFullValue, 0, 0, 0), universe);
+  expectFilters(universe, 0, 255, 255, 255);  // open, so the filters must make it dark
+}
+
+static void test_sections_with_filters() {
+  for (const Capability shared : {Capability::Dimmer, Capability::Shutter}) {
+    FixtureProfile bar = makeBar(2, {shared});
+    for (size_t i = 1; i < bar.mappingCount; ++i) bar.mappings[i].isFilter = true;
+    Patch patch;
+    TEST_ASSERT_EQUAL(PatchResult::Ok, patch.add(bar, at(1)));
+    Universe universe;
+    FixtureStates states;
+    states[0] = colored(kFullValue, 0, 0, kFullValue);
+    states[1] = colored(kFullValue, 0, 0, 0).set(Capability::Shutter, 0);
+    patch.write(0, states, universe);
+    TEST_ASSERT_EQUAL_UINT8(255, universe.get(0));
+    expectFilters(universe, 1, 0, 255, 255);
+    expectFilters(universe, 4, 255, 255, 255);  // dark next to a bright one
+    states[0].set(Capability::Dimmer, 0).set(Capability::Shutter, 0);
+    patch.write(0, states, universe);
+    TEST_ASSERT_EQUAL_UINT8(0, universe.get(0));
+    expectFilters(universe, 1, 0, 255, 255);
+    expectFilters(universe, 4, 0, 255, 255);
+  }
+}
+
 static void test_dimmer_range() {
   const DimmerRange full;
   TEST_ASSERT_TRUE(full.isFull());
@@ -546,6 +661,12 @@ int main() {
   RUN_TEST(test_write_scales_emitters_without_dimmer_channel);
   RUN_TEST(test_write_keeps_emitters_with_dimmer_channel);
   RUN_TEST(test_write_discrete_channels);
+  RUN_TEST(test_filter_validation);
+  RUN_TEST(test_write_filters);
+  RUN_TEST(test_write_16_bit_filters);
+  RUN_TEST(test_filters_replace_a_missing_dimmer);
+  RUN_TEST(test_filters_rest_behind_a_closed_shutter);
+  RUN_TEST(test_sections_with_filters);
   RUN_TEST(test_dimmer_range);
   RUN_TEST(test_dimmer_range_needs_8_bits);
   RUN_TEST(test_write_dimmer_range);

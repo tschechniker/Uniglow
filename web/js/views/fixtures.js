@@ -6,8 +6,8 @@ import {
 import { createDipSwitches } from '../dip-switches.js';
 import { el } from '../dom.js';
 import {
-  findOverlaps, FIXED, fromFunctions, FUNCTIONS, hasLight, lastChannel, MAX_FUNCTIONS, MAX_SECTIONS,
-  nextFreeAddress, sectionIds, SHAREABLE, SHARED, TEMPLATES, toFixedValues, toFunctions, toSectionNumbers,
+  FILTERS, findOverlaps, FIXED, fromFunctions, FUNCTIONS, hasLight, lastChannel, MAX_FUNCTIONS,
+  MAX_SECTIONS, nextFreeAddress, sectionIds, SHAREABLE, SHARED, TEMPLATES, toFixedValues, toFunctions, toSectionNumbers,
   UNIVERSE,
 } from '../fixture-model.js';
 import { t } from '../i18n.js';
@@ -139,6 +139,9 @@ export async function createFixtureEditor(app, id) {
       if (own.length === 0 && section !== SHARED && sectionCount > 1) {
         problems.push(t('fixtures.sectionEmpty', { name: sectionText(section) }));
       }
+      if (own.some((name) => name in FILTERS) && own.some((name) => Object.values(FILTERS).includes(name))) {
+        problems.push(t('fixtures.mixedColors'));
+      }
       for (const name of new Set(own)) {
         if (own.filter((other) => other === name).length > 1) {
           problems.push(t(sectionCount > 1 && section !== SHARED ? 'fixtures.duplicateIn' : 'fixtures.duplicate',
@@ -198,6 +201,7 @@ export async function createFixtureEditor(app, id) {
   const fixedHint = el('p', { className: 'muted' }, t('fixtures.fixedHint'));
   const noFunctionHint = el('p', { className: 'muted' }, t('fixtures.noFunction'));
   const fewerHint = el('p', { className: 'notice', role: 'status' });
+  const filterHint = el('p', { className: 'muted', role: 'status' });
   const darkHint = el('p', { className: 'muted', role: 'status' });
 
   const address = numberInput({
@@ -359,10 +363,13 @@ export async function createFixtureEditor(app, id) {
     for (const element of motion.children) element.hidden = !functions.includes(element.dataset.function);
     dimmerRange.hidden = !functions.includes('dimmer');
     motion.hidden = motionHint.hidden = [...motion.children].every((element) => element.hidden);
-    const staysOn = hasFixed && !functions.includes('shutter') && !hasLight(functions);
+    const staysOn = hasFixed && !functions.includes('shutter') && !hasLight(functions)
+      && !functions.some((name) => name in FILTERS);
     // Such a device is only for switches. Sections always need a function.
     noFunctionHint.hidden = sectionCount > 1 || functions.some((name) => name && name !== FIXED);
     fewerHint.textContent = sectionCount < savedCount ? t('fixtures.fewerSections') : '';
+    filterHint.textContent = functions.some((name) => name in FILTERS)
+      && !functions.includes('dimmer') && !functions.includes('shutter') ? t('fixtures.filtersOnly') : '';
     darkHint.textContent = staysOn ? t('fixtures.staysOn') : '';
     bar.update({ dirty: isDirty(), valid: problems.length === 0 });
   }
@@ -420,6 +427,7 @@ export async function createFixtureEditor(app, id) {
       channels,
       noFunctionHint,
       fixedHint,
+      filterHint,
       darkHint,
       dimmerRange,
       shutter,

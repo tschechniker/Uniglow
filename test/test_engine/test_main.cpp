@@ -1069,6 +1069,84 @@ static void test_white_depends_on_the_fixture() {
   for (const uint32_t address : {1U, 4U, 11U, 21U, 31U}) TEST_ASSERT_EQUAL_UINT8(0, at(address));
 }
 
+static FixtureProfile filtersWith(std::initializer_list<Capability> others) {
+  FixtureProfile profile = profileOf({Capability::Red, Capability::Green, Capability::Blue});
+  for (size_t i = 0; i < 3; ++i) profile.mappings[i].isFilter = true;
+  for (const Capability c : others) {
+    profile.mappings[profile.mappingCount++] = {c, profile.footprint++};
+  }
+  return profile;
+}
+
+// Cyan, magenta and yellow are the channels 1 to 3.
+static void test_filters_only_move_for_a_reason() {
+  Fixture f;
+  f.addFixture(filtersWith({Capability::Dimmer}), 1);
+  Scene& color = f.scenes[0];
+  color.fadeMs = 0;
+  color.control(ScenePart::Brightness, false);
+  color.control(ScenePart::Movement, false);
+  color.targets[0].id = 2;
+  color.targets[0].movement = -1;
+  color.targets[0].base.set(Capability::Red, kFullValue);
+  TestEngine engine(f);
+  const auto expect = [&](uint8_t cyan, uint8_t magenta, uint8_t yellow, uint8_t light) {
+    const uint8_t expected[] = {cyan, magenta, yellow, light};
+    for (size_t i = 0; i < 4; ++i) {
+      TEST_ASSERT_EQUAL_UINT8(expected[i], engine.universe().get(i));
+    }
+  };
+  uint32_t now = 0;
+  engine.update(now);
+  expect(0, 0, 0, 0);  // open in the dark
+  engine.selectScene(0);
+  runTo(engine, now, 100);
+  expect(0, 255, 255, 255);
+  engine.setBlackout(true);
+  runTo(engine, now, 200);
+  expect(0, 255, 255, 0);
+  engine.setBlackout(false);
+  engine.setMaster(0.0F);
+  runTo(engine, now, 300);
+  expect(0, 255, 255, 0);
+  engine.setMaster(1.0F);
+  // The color ends: the light fades out and does not turn white.
+  engine.clear(ScenePart::Color);
+  runTo(engine, now, 1275);
+  TEST_ASSERT_GREATER_THAN_UINT8(0, engine.universe().get(3));
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(1));
+  runTo(engine, now, 1400);
+  expect(0, 0, 0, 0);
+}
+
+static void test_filters_turn_white_for_a_brightness() {
+  Fixture f;
+  f.addFixture(filtersWith({Capability::Dimmer}), 1);
+  Scene& bright = f.scenes[0];
+  bright.fadeMs = 0;
+  bright.control(ScenePart::Color, false);
+  bright.targets[0].id = 2;
+  bright.targets[0].movement = -1;
+  bright.targets[0].base.set(Capability::Dimmer, kFullValue);
+  TestEngine engine(f);
+  engine.selectScene(0);
+  engine.update(0);
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(0));
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(3));
+}
+
+static void test_filters_without_a_dimmer_get_dark() {
+  Fixture f;
+  f.addFixture(filtersWith({Capability::Shutter}), 1);
+  f.addFixture(filtersWith({}), 11);
+  TestEngine engine(f);
+  engine.update(0);
+  const auto at = [&](uint32_t address) { return engine.universe().get(address - 1); };
+  TEST_ASSERT_EQUAL_UINT8(0, at(4));  // the shutter stops the light
+  TEST_ASSERT_EQUAL_UINT8(0, at(1));  // so the filters stay open
+  for (const uint32_t address : {11U, 12U, 13U}) TEST_ASSERT_EQUAL_UINT8(255, at(address));
+}
+
 // Counts flashes of a fixture whose color and brightness come from two scenes.
 static void test_flash_limit_covers_several_scenes() {
   using F = LayerFixture;
@@ -1248,6 +1326,9 @@ int main() {
   RUN_TEST(test_missing_parts_have_defaults);
   RUN_TEST(test_off_is_dark_even_with_a_color);
   RUN_TEST(test_white_depends_on_the_fixture);
+  RUN_TEST(test_filters_only_move_for_a_reason);
+  RUN_TEST(test_filters_turn_white_for_a_brightness);
+  RUN_TEST(test_filters_without_a_dimmer_get_dark);
   RUN_TEST(test_flash_limit_covers_several_scenes);
   RUN_TEST(test_edits_only_affect_their_own_layers);
   RUN_TEST(test_new_fixture_does_not_take_over_old_layers);

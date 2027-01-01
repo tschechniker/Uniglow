@@ -13,14 +13,17 @@ export const SHAREABLE = ['dimmer', 'shutter'];
 export const CAPABILITIES = ['dimmer', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'pan', 'tilt',
   'colorWheel', 'gobo', 'shutter'];
 export const EMITTERS = ['red', 'green', 'blue', 'white', 'amber', 'uv'];
+// Filters that take a color away. To everything but the channel, they are red, green and blue.
+export const FILTERS = { cyan: 'red', magenta: 'green', yellow: 'blue' };
 const DISCRETE = ['colorWheel', 'gobo', 'shutter'];
 
 // Always sends the same value. A fixture may have several of these.
 export const FIXED = 'fixed';
 
 // Everything a channel can do. Fine channels add 16-bit resolution.
-export const FUNCTIONS = [...CAPABILITIES.flatMap(
-  (name) => (DISCRETE.includes(name) ? [name] : [name, `${name}.fine`])), FIXED];
+export const FUNCTIONS = [...CAPABILITIES
+  .flatMap((name) => (name === 'blue' ? [name, ...Object.keys(FILTERS)] : [name]))
+  .flatMap((name) => (DISCRETE.includes(name) ? [name] : [name, `${name}.fine`])), FIXED];
 
 export const TEMPLATES = {
   dimmer: ['dimmer'],
@@ -48,7 +51,8 @@ export function splitIntoSections(devices) {
 export const sectionIds = (device) => device.sections?.map(({ id }) => id) ?? [device.id];
 
 export function capabilitiesOf(fixture) {
-  return CAPABILITIES.filter((name) => fixture.channels.includes(name));
+  const names = fixture.channels.map((name) => FILTERS[name] ?? name);
+  return CAPABILITIES.filter((name) => names.includes(name));
 }
 
 export function hasLight(capabilities) {

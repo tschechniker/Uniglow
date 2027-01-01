@@ -336,6 +336,30 @@ static void test_motion_range_survives_a_restart() {
   TEST_ASSERT_TRUE(controller->saveFixture(id, 2, draft) == EditResult::Invalid);
 }
 
+static void test_filters_survive_a_restart() {
+  FixtureDraft draft = dimmerAt(508);
+  draft.profile.footprint = 5;
+  draft.profile.mappings[1] = {Capability::Red, 1, 2, 0, true};
+  draft.profile.mappings[2] = {Capability::Green, 3, -1, 0, true};
+  draft.profile.mappings[3] = {Capability::Blue, 4, -1, 0, true};
+  draft.profile.mappingCount = 4;
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
+  const std::string good = storage.fixture(id);
+  TEST_ASSERT_TRUE(good.find(R"({"type":"cyan","channel":2,"fine":3},{"type":"magenta","channel":4},)"
+                             R"({"type":"yellow","channel":5})") != std::string::npos);
+  restart();
+  const Show& show = controller->show();
+  const FixtureProfile& profile = show.patch.profile(show.findFixture(id));
+  for (size_t i = 1; i < 4; ++i) {
+    TEST_ASSERT_TRUE(profile.mappings[i].isFilter);
+    TEST_ASSERT_TRUE(profile.mappings[i].capability == draft.profile.mappings[i].capability);
+  }
+  TEST_ASSERT_FALSE(profile.mappings[0].isFilter);
+  TEST_ASSERT_FALSE(readsFixture(replaced(good, "\"magenta\"", "\"green\"")));
+  TEST_ASSERT_FALSE(readsFixture(replaced(good, "\"magenta\"", "\"cyan\"")));
+}
+
 static void test_dimmer_range_survives_a_restart() {
   FixtureDraft draft = dimmerAt(512);
   uint32_t id = 0;
@@ -1095,13 +1119,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":13}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":14}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":12,\"later\":true}";
+  format = "{\"format\":13,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1154,7 +1178,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":12}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":13}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -1947,6 +1971,7 @@ int main() {
   RUN_TEST(test_every_16_bit_value_survives);
   RUN_TEST(test_rejects_invalid_fixtures);
   RUN_TEST(test_motion_range_survives_a_restart);
+  RUN_TEST(test_filters_survive_a_restart);
   RUN_TEST(test_dimmer_range_survives_a_restart);
   RUN_TEST(test_fixed_channels_survive_a_restart);
   RUN_TEST(test_largest_fixture_fits);
