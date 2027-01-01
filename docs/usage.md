@@ -152,6 +152,20 @@ Keep the page open until the import is done. If the connection breaks, Uniglow l
 
 Uniglow only imports files in exactly its own format. An update can change it, and older exports then no longer work. The [description of the format](show-format.md) helps if you want to write or change a file yourself.
 
+## Set up with an AI
+
+An AI app such as Claude or ChatGPT can write a show with your lights, groups and first scenes. Uniglow itself does not use any AI and sends nothing to one.
+
+1. Open **Show** in the menu, choose **Show the instruction** under **Set up with an AI**, and then **Copy**.
+2. Paste it into a new chat with the AI. Name your lights and add the channel tables from their manuals, for example as photos. To change an existing show, also add its export.
+3. Copy the JSON from the answer, without any text around it, or save it as a file. Then [import it](#back-up-and-move-a-show).
+
+- **On the ESP32,** the phone has no internet while it is in the Wi-Fi of Uniglow. Copy the instruction first, leave the Wi-Fi for the chat, and come back for the import.
+- **Instead of copying:** some AI apps can install the instruction as a skill, depending on the app and your plan. The file `uniglow-<version>-setup-skill.zip` is part of each [release](https://github.com/tschechniker/Uniglow/releases), its source is in [skills/uniglow-setup](../skills/uniglow-setup/SKILL.md). Use the one for your version of Uniglow.
+- **If the import reports a problem,** give the message to the AI and let it write the whole show again.
+
+> **Check every channel:** an AI can be wrong, even if the import finds no problem. Compare the channels with the manual, above all those with a [fixed value](#channels-with-a-fixed-value), the shutter and [dimmers that can also strobe](#dimmers-that-can-also-strobe). Wrong values can start a strobe program, which the flash limit does not cover.
+
 ## Safety
 
 Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Effects never use the strobe channels of fixtures, because the limit does not cover them. Three things are not checked and can start a strobe program in the light: a [dimmer that can also strobe](#dimmers-that-can-also-strobe) without the right range, channels with a [fixed value](#channels-with-a-fixed-value) and [switches](#switches). Switches are a deliberate exception, because only a person can operate them, and a blackout stops them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.

@@ -60,6 +60,7 @@ audio input -> analysis -> features -> reaction rules
 
 - `lib/core` contains all lighting logic as portable C++17. It does not know any platform and receives the time as a parameter, which makes it fully testable on a PC.
 - `web` is the interface in plain HTML, CSS and JavaScript. `scripts/embed_web.py` compresses it, checks that it stays below 100 KB, and builds it into the program.
+- `skills/uniglow-setup` is the instruction for AI apps that write a show. The same script builds it into the interface, and releases contain it as a ZIP file. After changes to the [format of a show](show-format.md), update it too.
 - `src/platform` connects the core to the ESP32 and to Linux. Both use the same web server in `src/platform/sockets`.
 - Effects work with capabilities such as "RGB" or "pan/tilt" instead of channel numbers.
 - Movements are computed as directions in degrees, and turned into pan and tilt with the range of each head.
@@ -75,6 +76,7 @@ pio test -e native                  # unit tests
 pio run -e native                   # build the program
 test/integration/run.py             # tests of the running program
 test/web/run.py                     # tests of export and import in the interface, needs Firefox
+test/skill/run.py                   # compares the skill for AI apps with the program
 test/embed_web/run.py               # tests of the script that embeds the web files
 test/storage/run.py                 # tests of the storage, with ESP-IDF also for the ESP32
 test/udmx/run.py                    # tests of the uDMX adapter, with a simulated kernel
@@ -86,7 +88,7 @@ test/hardware/run.py                # compares the wiring diagrams with the pins
 test/release/run.py                 # tests of the version rules, needs git-cliff for all of them
 ```
 
-To work on the web interface, let Uniglow read the files directly. Changes are visible after reloading the page, without a build:
+To work on the web interface, let Uniglow read the files directly. Changes are visible after reloading the page, without a build. Only the instruction for AI apps is missing then, because the build creates it:
 
 ```sh
 .pio/build/native/uniglow --web web --data /tmp/uniglow-dev

@@ -3,6 +3,7 @@
 """Tests of scripts/embed_web.py. Uses only the Python standard library."""
 
 import gzip
+import json
 import os
 import pathlib
 import re
@@ -20,12 +21,16 @@ class EmbedWebTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.web = pathlib.Path(directory.name) / "web"
         self.output = pathlib.Path(directory.name) / "out/embedded.h"
+        self.skill = pathlib.Path(directory.name) / "skill"
+        self.skill.mkdir()
+        (self.skill / "SKILL.md").write_text("---\nname: x\n---\n\n# Set “up”\n\n---\n")
+        (self.skill / "example.json").write_text("{}\n")
         (self.web / "js").mkdir(parents=True)
         (self.web / "index.html").write_text("<!doctype html>")
         (self.web / "js/app.js").write_text("export {};")
 
     def run_script(self):
-        return subprocess.run([sys.executable, SCRIPT, self.web, self.output],
+        return subprocess.run([sys.executable, SCRIPT, self.web, self.skill, self.output],
                               capture_output=True, text=True)
 
     def assert_rejected(self, reason):
@@ -37,11 +42,31 @@ class EmbedWebTest(unittest.TestCase):
     def test_contains_all_files(self):
         self.assertEqual(0, self.run_script().returncode)
         text = self.output.read_text()
-        self.assertEqual(["/index.html", "/js/app.js"], re.findall(r'\{"([^"]+)"', text))
+        self.assertEqual(["/index.html", "/js/app.js", "/js/ai-setup.js"], re.findall(r'\{"([^"]+)"', text))
         arrays = [bytes(int(number) for number in body.replace("\n", "").split(",") if number.strip())
                   for body in re.findall(r"\[\] = \{\n([\d, \n]+)\}", text)]
-        self.assertEqual([b"<!doctype html>", b"export {};"],
-                         [gzip.decompress(content) for content in arrays])
+        *files, script = [gzip.decompress(content) for content in arrays]
+        self.assertEqual([b"<!doctype html>", b"export {};"], files)
+        text = re.fullmatch(r"export default (.+);\n", script.decode())[1]
+        self.assertEqual("# Set “up”\n\n---\n\n## example.json\n\n```json\n{}\n```\n", json.loads(text))
+
+    def test_skill_changes_the_header(self):
+        self.run_script()
+        before = self.output.read_text()
+        (self.skill / "example.json").write_text("[]")
+        self.run_script()
+        self.assertNotEqual(before, self.output.read_text())
+
+    def test_incomplete_skill(self):
+        (self.skill / "SKILL.md").write_text("# No metadata")
+        self.assert_rejected("metadata")
+        (self.skill / "SKILL.md").write_text("---\nname: x\n---\ntext")
+        (self.skill / "example.json").unlink()
+        self.assert_rejected("example.json")
+
+    def test_generated_file_in_the_web_directory(self):
+        (self.web / "js/ai-setup.js").write_text("export {};")
+        self.assert_rejected("generated")
 
     def test_unchanged_files_keep_the_header(self):
         self.run_script()
@@ -54,8 +79,8 @@ class EmbedWebTest(unittest.TestCase):
         self.assertNotEqual(1, self.output.stat().st_mtime)
 
     def test_budget(self):
-        # Random data does not compress, gzip adds about 30 bytes.
-        (self.web / "js/app.js").write_bytes(os.urandom(100 * 1024 - 200))
+        # Random data does not compress, gzip adds about 30 bytes to each file.
+        (self.web / "js/app.js").write_bytes(os.urandom(100 * 1024 - 400))
         self.assertEqual(0, self.run_script().returncode)
         self.output.unlink()
         (self.web / "js/app.js").write_bytes(os.urandom(100 * 1024))

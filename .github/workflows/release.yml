@@ -83,6 +83,11 @@ jobs:
         with:
           name: notes
           path: ${{ runner.temp }}/notes
+      - name: Pack the skill for AI apps
+        run: >-
+          git archive --format=zip
+          --output "$RUNNER_TEMP/files/uniglow-$VERSION-setup-skill.zip"
+          HEAD:skills uniglow-setup
       - name: Add license and checksums
         run: |
           cp LICENSE "$RUNNER_TEMP/files/"

@@ -109,6 +109,7 @@ Uniglow controls dimmers, RGB, CMY, white, amber and UV, pan and tilt with 8 or 
 ## Documentation
 
 - [Use Uniglow](docs/usage.md): scenes, movements, fixtures, switches and safety
+- [Set up with an AI](docs/usage.md#set-up-with-an-ai) that writes your lights and first scenes
 - [Music and automatic scene changes](docs/music.md)
 - [The format of a show](docs/show-format.md) for export and import
 - [Uniglow on Linux](docs/linux.md): installation, service, USB adapter and options
