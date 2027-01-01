@@ -54,9 +54,11 @@ function createScenePad(app) {
     const layers = createLayers(app, chosenGroup);
     const scenes = app.scenes.filter((scene) => layers.concerns(scene.id));
     const mixed = scenes.filter((scene) => scene.parts.length > 1);
+    // Without a scene for the beam, there is nothing to choose.
+    const parts = PARTS.filter((part) => part !== 'beam' || scenes.some((scene) => scene.parts.includes(part)));
     element.replaceChildren(
       ...(app.scenes.length > 0 ? [] : [el('p', { className: 'empty' }, t('scenes.none'))]),
-      ...PARTS.map((part) => section(t(`part.${part}`), layers.has(part)
+      ...parts.map((part) => section(t(`part.${part}`), layers.has(part)
         ? [...scenes.filter((scene) => scene.parts.length === 1 && scene.parts[0] === part)
           .map((scene) => sceneButton(layers, scene)), clearButton(layers, part)]
         : [])),

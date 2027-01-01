@@ -33,7 +33,7 @@ On a computer without PipeWire and PulseAudio, for example a Raspberry Pi withou
 
 <img src="images/automatic.png" alt="The settings of a scene: use automatically, for strong music." width="480">
 
-At the top of the live view, turn on **Automatic**, and Uniglow changes scenes for color, brightness and movement on its own. It is off at first, then only you change scenes.
+At the top of the live view, turn on **Automatic**, and Uniglow changes scenes for color, brightness, movement and beam on its own. It is off at first, then only you change scenes.
 
 Allow it for each scene with **Use automatically**, and choose the music that it fits: **calm**, **normal**, **strong** or several of them. Among the scenes that fit, Uniglow takes the one that has not been visible for the longest time. If none fits, it takes the closest one.
 
@@ -42,7 +42,7 @@ Allow it for each scene with **Use automatically**, and choose the music that it
 | less than 1:30 minutes | no new look |
 | 1:30 to 5 minutes | a new look as soon as Uniglow notices a new song |
 | 5 minutes | a new look when the beat stops or returns, at the latest after 30 seconds |
-| every minute in between | either the movement or the brightness, the color stays |
+| every minute in between | either the movement or the brightness, color and beam stay |
 | the music becomes calmer or stronger | movement and brightness that no longer fit, after about 10 to 15 seconds and at most every 30 seconds |
 
 You can change these times in the audio view.
@@ -56,7 +56,7 @@ You can change these times in the audio view.
 - **Single beats** never change a scene.
 - **Silence:** the look stays, for example during an announcement.
 - **Next look**, the arrow, changes everything at once, for example with a new song.
-- **Keep a part** with the lock: the automation leaves the color, brightness or movement alone if you say so. It then also ignores scenes that control this part together with others.
+- **Keep a part** with the lock: the automation leaves the color, brightness, movement or beam alone if you say so. It then also ignores scenes that control this part together with others.
 - **Your own choice** stays for at least the shortest time. The automation never turns on a light whose brightness is **Off**, and never ends a blackout.
 
 Scenes that you made before this feature existed are not used automatically until you allow it. Earlier versions had a range of tempos for each scene. It is gone, and these scenes fit all music until you choose something else.

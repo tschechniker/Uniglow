@@ -109,6 +109,11 @@ void SceneUses::resolve(const Show& show, const Scene& scene) {
       };
       FixtureUse& use = fixtures[fixture];
       use.base = target.base;
+      for (size_t k = 0; k < kCapabilityCount; ++k) {
+        const auto capability = static_cast<Capability>(k);
+        if (!hasOwnRest(capability) || target.chosen.has(capability)) continue;
+        use.base.set(capability, patch.profile(fixture).beam[capability].rest);
+      }
       if (isUsed(ScenePart::Color, target.gradient)) {
         const auto effect = static_cast<size_t>(target.gradient);
         use.gradient = target.gradient;

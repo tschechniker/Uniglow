@@ -534,13 +534,14 @@ static void test_spread_shifts_the_fixtures_of_a_group() {
 }
 
 static void test_parts_of_capabilities_and_fixtures() {
-  TEST_ASSERT_TRUE(partOf(Capability::Gobo) == ScenePart::Color);
+  TEST_ASSERT_TRUE(partOf(Capability::Gobo) == ScenePart::Beam);
   TEST_ASSERT_TRUE(partOf(Capability::ColorWheel) == ScenePart::Color);
   TEST_ASSERT_TRUE(partOf(Capability::Uv) == ScenePart::Color);
   TEST_ASSERT_TRUE(partOf(Capability::Shutter) == ScenePart::Brightness);
   TEST_ASSERT_TRUE(partOf(Capability::Tilt) == ScenePart::Movement);
-  TEST_ASSERT_FALSE(partOf(Capability::Zoom).has_value());
-  TEST_ASSERT_FALSE(partOf(Capability::ColorTemperature).has_value());
+  TEST_ASSERT_TRUE(partOf(Capability::Zoom) == ScenePart::Beam);
+  TEST_ASSERT_TRUE(partOf(Capability::PrismRotation) == ScenePart::Beam);
+  TEST_ASSERT_TRUE(partOf(Capability::ColorTemperature) == ScenePart::Color);
   FixtureProfile profile;
   profile.footprint = 1;
   profile.mappingCount = 1;
@@ -551,6 +552,10 @@ static void test_parts_of_capabilities_and_fixtures() {
   profile.mappings[0].capability = Capability::Shutter;
   TEST_ASSERT_FALSE(suits(profile.capabilities(), ScenePart::Color));
   TEST_ASSERT_TRUE(suits(profile.capabilities(), ScenePart::Brightness));
+  TEST_ASSERT_FALSE(suits(profile.capabilities(), ScenePart::Beam));
+  profile.mappings[0].capability = Capability::Zoom;
+  TEST_ASSERT_TRUE(suits(profile.capabilities(), ScenePart::Beam));
+  TEST_ASSERT_FALSE(suits(profile.capabilities(), ScenePart::Color));
 }
 
 static void test_player_only_sets_its_part() {

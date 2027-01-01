@@ -3,7 +3,7 @@ import { request } from './api.js';
 import { button } from './controls.js';
 import { el, icon } from './dom.js';
 import { t } from './i18n.js';
-import { PARTS } from './layers.js';
+import { usefulParts } from './layers.js';
 
 const NEXT = 'M5 5v14l9-7zM18 5v14';
 const LOCK = 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3';
@@ -23,7 +23,7 @@ export function createAutomation(app) {
   const next = iconButton(NEXT, t('auto.next'));
   next.addEventListener('click', () => request('POST', 'api/layers/next', {}).catch(app.showError));
 
-  const holds = PARTS.map((part) => [part, button(t(`part.${part}`), () => {
+  const holds = usefulParts(app).map((part) => [part, button(t(`part.${part}`), () => {
     held = held.includes(part) ? held.filter((other) => other !== part) : [...held, part];
     showHeld();
     app.change({ held });

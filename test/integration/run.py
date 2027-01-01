@@ -234,7 +234,7 @@ class StaticFilesTest(ServerTest):
 class ApiTest(ServerTest):
     def test_changes_the_state(self):
         scenes = self.api("GET", "/api/scenes")
-        self.assertEqual(18, len(scenes))
+        self.assertEqual(24, len(scenes))
         self.api("PATCH", "/api/state", {"master": 0.5, "blackout": False})
         state = self.api("POST", "/api/layers", {"scene": 2, "group": 2})
         self.assertEqual([1, 1, 2, 2], [layer[1] for layer in state["layers"]])
@@ -390,7 +390,7 @@ class EventsTest(ServerTest):
         events = self.events("/api/events/dmx")
         channels = bytes.fromhex(events.wait_for("dmx", lambda data: data.startswith("ff")))
         self.assertEqual(512, len(channels))
-        self.assertEqual(bytes(512 - 30), channels[30:])
+        self.assertEqual(bytes(512 - 36), channels[36:])
 
     def test_fixed_channels_ignore_blackout(self):
         fixture = self.api("POST", "/api/fixtures", {
@@ -443,13 +443,18 @@ class EventsTest(ServerTest):
         for blackout in (False, True):
             self.api("PATCH", "/api/state", {"blackout": blackout})
             events.wait_for("dmx", lambda data: data.endswith("0064bf00"))
-        # Scenes do not control it yet.
-        self.api("POST", "/api/scenes", {
-            "name": "Wide", "parts": ["color"], "fadeMs": 0, "fadeBeats": 0,
+        # Without a zoom, the one of the fixture stays.
+        scene = self.api("POST", "/api/scenes", {
+            "name": "Closed", "parts": ["beam"], "fadeMs": 0, "fadeBeats": 0,
             "gradients": [], "movements": [], "dimmers": [], "targets": [{
-                "fixture": fixture["id"], "base": {"zoom": 1},
+                "fixture": fixture["id"], "base": {"iris": 0, "goboRotation": 1},
                 "gradient": None, "gradientOffset": 0, "movement": None, "movementOffset": 0,
-                "dimmer": None, "dimmerOffset": 0}]}, 400)
+                "dimmer": None, "dimmerOffset": 0}]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/scenes/{scene['id']}")
+        self.api("POST", "/api/layers", {"scene": scene["id"]})
+        events.wait_for("dmx", lambda data: data.endswith("0064bdff"))
+        self.api("POST", "/api/layers", {"clear": "beam"})
+        events.wait_for("dmx", lambda data: data.endswith("0064bf00"))
 
     def test_dimmer_range(self):
         fixture = self.api("POST", "/api/fixtures", {
@@ -696,14 +701,14 @@ class StorageTest(unittest.TestCase):
         self.api("POST", "/api/layers", {"scene": 8, "group": 2})
         self.api("POST", "/api/layers", {"clear": "brightness", "group": 1})
         layers = self.api("GET", "/api/state")["layers"]
-        self.assertEqual([[1, None, 0, None], [3, 8, 8, 8]], [layers[0], layers[2]])
+        self.assertEqual([[1, None, 0, None, None], [3, 8, 8, 8, 19]], [layers[0], layers[2]])
         self.assertEqual(0, self.stop())
 
         self.start()
         self.assertEqual(fixture, self.api("GET", f"/api/fixtures/{fixture['id']}"))
         self.assertEqual(scene, self.api("GET", "/api/scenes/8"))
         self.assertEqual(group, self.api("GET", "/api/groups")[2])
-        self.assertEqual(list(range(2, 19)), [entry["id"] for entry in self.api("GET", "/api/scenes")])
+        self.assertEqual(list(range(2, 25)), [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual(settings, self.api("GET", "/api/settings"))
         state = self.api("GET", "/api/state")
         self.assertEqual((layers, 0.25, True), (state["layers"], state["master"], state["blackout"]))
@@ -730,7 +735,7 @@ class StorageTest(unittest.TestCase):
             loaded = self.api("GET", "/api/scenes/1")
             self.assertIn(loaded["revision"], (confirmed, confirmed + 1))
             self.assertEqual([], list(self.data.glob("*.broken")))
-            self.assertEqual(18, len(self.api("GET", "/api/scenes")))
+            self.assertEqual(24, len(self.api("GET", "/api/scenes")))
 
     def test_damaged_files_are_kept(self):
         self.start()
@@ -738,7 +743,7 @@ class StorageTest(unittest.TestCase):
         (self.data / "scene-2.json").write_text('{"name":')
         (self.data / "scene-x.json").write_text("not ours")
         self.start()
-        self.assertEqual([1, *range(3, 19)],
+        self.assertEqual([1, *range(3, 25)],
                          [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual('{"name":', (self.data / "scene-2.json.broken").read_text())
         self.assertEqual("not ours", (self.data / "scene-x.json").read_text())
@@ -747,7 +752,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (15, "newer")):
+        for version, name in ((3, "older"), (16, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 
@@ -759,7 +764,7 @@ class StorageTest(unittest.TestCase):
         self.assertEqual((name, False), (state["storage"], state["savesShow"]))
         self.api("PATCH", "/api/state", {"master": 0.5})
         self.api("DELETE", "/api/scenes/2")
-        self.assertEqual([1, *range(3, 19)],
+        self.assertEqual([1, *range(3, 25)],
                          [entry["id"] for entry in self.api("GET", "/api/scenes")])
         self.assertEqual(0, self.stop())
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.data.iterdir()})
@@ -778,7 +783,7 @@ class StorageTest(unittest.TestCase):
         try:
             with self.assertRaisesRegex(AssertionError, "storage_failed"):
                 self.api("POST", "/api/scenes/1/duplicate", {})
-            self.assertEqual(18, len(self.api("GET", "/api/scenes")))
+            self.assertEqual(24, len(self.api("GET", "/api/scenes")))
         finally:
             self.data.chmod(0o755)
 

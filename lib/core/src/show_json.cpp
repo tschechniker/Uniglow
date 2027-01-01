@@ -279,21 +279,24 @@ bool readDimmer(const JsonValue& value, DimmerEffect& dimmer) {
          dimmer.isValid();
 }
 
-bool readBase(const JsonValue& value, FixtureState& state) {
+bool readBase(const JsonValue& value, SceneTarget& target) {
   if (!value.is(JsonType::Object)) return false;
-  state = FixtureState();
+  target.base = FixtureState();
+  target.chosen = CapabilitySet();
   for (JsonValue v = value.first(); v.exists(); v = v.next()) {
     Capability capability = Capability::Dimmer;
-    if (!findCapability(v.key(), capability) || isBeam(capability)) return false;
+    if (!findCapability(v.key(), capability)) return false;
     uint16_t number = 0;
     if (isDiscrete(capability)) {
       uint32_t whole = 0;
-      if (!readWhole(v, 0, capability == Capability::Shutter ? 1 : 255, whole)) return false;
+      const bool isSwitch = capability == Capability::Shutter || capability == Capability::Prism;
+      if (!readWhole(v, 0, isSwitch ? 1 : 255, whole)) return false;
       number = static_cast<uint16_t>(whole);
     } else if (!readFraction(v, number)) {
       return false;
     }
-    state.set(capability, number);
+    target.base.set(capability, number);
+    if (SceneTarget::isOptional(capability)) target.chosen.add(capability);
   }
   return true;
 }
@@ -314,7 +317,7 @@ bool readEffect(const JsonValue& value, uint8_t count, int8_t& result) {
 bool readTarget(const JsonValue& value, const Scene& scene, SceneTarget& target) {
   return hasOnlyMembers(value, {"group", "fixture", "base", "gradient", "gradientOffset", "movement",
                                 "movementOffset", "dimmer", "dimmerOffset"}) &&
-         readBase(value["base"], target.base) &&
+         readBase(value["base"], target) &&
          readEffect(value["gradient"], scene.gradientCount, target.gradient) &&
          readOffset(value["gradientOffset"], target.gradientOffset) &&
          readEffect(value["movement"], scene.movementCount, target.movement) &&
@@ -401,6 +404,8 @@ std::string_view scenePartName(ScenePart part) {
       return "brightness";
     case ScenePart::Movement:
       return "movement";
+    case ScenePart::Beam:
+      return "beam";
   }
   return {};
 }
@@ -833,9 +838,8 @@ void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
     json.key("base").beginObject();
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
-      if (isBeam(capability)) continue;
       const uint16_t value = target.base.get(capability);
-      if (value == defaults.get(capability)) continue;
+      if (value == defaults.get(capability) && !target.chosen.has(capability)) continue;
       if (isDiscrete(capability)) {
         json.member(capabilityName(capability), uint32_t{value});
       } else {
@@ -896,8 +900,13 @@ bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene
   }
 
   if (!readParts(value["parts"], scene.parts)) return fail(problem, "parts");
-  return readTargets(value["targets"], show, skipUnknown, scene, problem) &&
-         (scene.isValid() || fail(problem, "targets"));
+  if (!readTargets(value["targets"], show, skipUnknown, scene, problem)) return false;
+  // Until version 14, the gobo belonged to the color.
+  const bool hasGobo = std::any_of(
+      scene.targets.begin(), scene.targets.begin() + scene.targetCount,
+      [](const SceneTarget& target) { return target.base.get(Capability::Gobo) != 0; });
+  if (scene.controls(ScenePart::Color) && hasGobo) scene.control(ScenePart::Beam);
+  return scene.isValid() || fail(problem, "targets");
 }
 
 void writeLayers(JsonWriter& json, const LayerTable::Row& row) {

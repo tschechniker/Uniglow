@@ -17,7 +17,6 @@ namespace {
 constexpr size_t kSmall = 16 * 4096;      // so that pages are reused often
 constexpr size_t kReal = 0x200000;        // as in partitions.csv
 // All limits used up, with names and numbers that need many characters.
-constexpr size_t kLargestScene = 26300;
 constexpr size_t kLargestFixture = 12000;
 // The largest fixture uses 320 channels, so only one fits into the universe.
 // The others stay below this size on average.
@@ -121,7 +120,7 @@ void testPowerFailureWithController() {
       flash.restorePower();
       NvsStorage storage;
       const auto controller = load(storage);
-      CHECK(controller->show().sceneCount == 18 && controller->show().groupCount == 2 &&
+      CHECK(controller->show().sceneCount == 24 && controller->show().groupCount == 2 &&
             controller->show().patch.size() == 4);
       if (!wasCut) break;
       ++failures;
@@ -148,7 +147,7 @@ void testPowerFailureWithController() {
     const Show& show = controller->show();
     const bool isDeleted = show.findFixture(2) == Show::kNotFound;
     CHECK(isDeleted || !sawDeleted);
-    CHECK(show.sceneCount == 19 || (show.sceneCount == 18 && !sawCopied));
+    CHECK(show.sceneCount == 25 || (show.sceneCount == 24 && !sawCopied));
     if (!wasCut) {
       CHECK(sawDeleted && sawCopied);
       break;
@@ -242,7 +241,7 @@ void testLargestShowFits() {
     CHECK(storage.write({StorageKind::Group, id}, randomText(kLargestGroup)));
   }
   for (uint32_t i = 0; i < 1000; ++i) {
-    const std::string text = randomText(kLargestScene);
+    const std::string text = randomText(kMaxSceneBytes);
     const StorageKey key{StorageKind::Scene, i % uint32_t{kMaxScenes} + 1};
     CHECK(storage.write(key, text));
     CHECK(readAll(storage, key) == text);

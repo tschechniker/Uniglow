@@ -64,6 +64,14 @@ def uniglow(data):
         process.stdout.close()
 
 
+def create_beam_scene(api, name, target, base):
+    return api("POST", "/api/scenes", {
+        "name": name, "parts": ["beam"], "fadeMs": 2000, "fadeBeats": 4, "gradients": [], "movements": [],
+        "dimmers": [], "targets": [{
+            **target, "base": base, "gradient": None, "gradientOffset": 0, "movement": None, "movementOffset": 0,
+            "dimmer": None, "dimmerOffset": 0}]})["id"]
+
+
 def create_show(api):
     """Adds lights to the sample show, so that there is more to see."""
     api("PATCH", "/api/simulation", {"bpm": BPM, "level": 0.5, "silence": False})
@@ -80,14 +88,14 @@ def create_show(api):
         return [section["id"] for section in fixture["sections"]]
 
     # The live view shows them in this order.
-    spots = [1, 2, copy(1, "Spot 3", 31), copy(1, "Spot 4", 35)]
-    heads = [3, 4, copy(3, "Head 3", 41), copy(3, "Head 4", 51)]
-    spots += bar("LED bar 1", 61) + bar("LED bar 2", 73)
+    spots = [1, 2, copy(1, "Spot 3", 41), copy(1, "Spot 4", 45)]
+    heads = [3, 4, copy(3, "Head 3", 51), copy(3, "Head 4", 64)]
+    spots += bar("LED bar 1", 77) + bar("LED bar 2", 89)
     for group, fixtures in ((1, spots), (2, heads)):
         api("PUT", f"/api/groups/{group}", {**api("GET", f"/api/groups/{group}"), "fixtures": fixtures})
 
     fog = api("POST", "/api/fixtures", {
-        "name": "Fog machine", "address": 90, "footprint": 1, "shutterOpen": 255, "shutterClosed": 0, "channels": []})
+        "name": "Fog machine", "address": 120, "footprint": 1, "shutterOpen": 255, "shutterClosed": 0, "channels": []})
     api("POST", "/api/switches", {
         "name": "Fog", "mode": "momentary", "channels": [{"fixture": fog["id"], "channel": 1, "value": 200}]})
 
@@ -96,20 +104,22 @@ def create_show(api):
     circle = api("GET", "/api/scenes/7")
     circle["movements"][0].update(beatsPerCycle=LOOP_BEATS, center=[0, 55], size=[45, 45])
     api("PUT", "/api/scenes/7", circle)
-    for scene in (2, 14, 7):  # Ocean, Wave and Circle
+    for scene in (2, 14, 7, 20):  # Ocean, Wave, Circle and Stars
         api("POST", "/api/layers", {"scene": scene})
     time.sleep(ENERGY_SECONDS)
 
 
 def create_spot(api):
-    """Adds a light with functions for its beam and returns the id."""
+    """Adds a light with functions for its beam and a scene for it. Returns their ids."""
     functions = ("pan", "tilt", "dimmer", "shutter", "colorWheel", "gobo", "goboRotation", "prism", "zoom", "focus",
                  "iris")
-    return api("POST", "/api/fixtures", {
+    spot = api("POST", "/api/fixtures", {
         "name": "Profile spot", "address": 101, "footprint": len(functions), "shutterOpen": 255, "shutterClosed": 0,
         "beam": {"goboRotation": {"stop": 0, "low": 10, "high": 120}, "prism": {"low": 0, "high": 128},
                  "zoom": {"low": 0, "high": 255, "rest": 0.3}},
         "channels": [{"type": name, "channel": i} for i, name in enumerate(functions, 1)]})["id"]
+    scene = create_beam_scene(api, "Needles", {"fixture": spot}, {"zoom": 0.15, "gobo": 40, "prism": 1})
+    return {"spot": spot, "scene": scene}
 
 
 # --- Firefox ---
@@ -362,7 +372,7 @@ def record(browser):
 
 
 # The live view in a wide window, for the animation and as a still picture.
-LIVE = ("live", 1280, 985)
+LIVE = ("live", 1280, 1099)
 
 # Parts of the interface without its bars: name, address, height, and the element at the top.
 PART_WIDTH = 640
@@ -374,6 +384,7 @@ PARTS = [
     ("fixture", "fixtures/3", 560, "#view .panel:nth-of-type(2)"),
     ("dmx", "dmx", 560, "#view > *"),
     ("beam", "fixtures/{spot}", 560, ".channels li:nth-of-type(7)"),
+    ("beam-scene", "scenes/{scene}", 560, ".panel:has(.setting)"),
 ]
 
 # The whole interface on a phone.
@@ -394,15 +405,16 @@ def take_pictures(browser, address, api):
     yield "live-animation", write_animation(record(browser), FRAME_MS)
     for name, view, height, top in PARTS:
         # Only for its own picture, so that it is not in the others.
-        spot = create_spot(api) if "{spot}" in view else None
-        browser.open(address + view.format(spot=spot), PART_WIDTH, height, 2)
+        spot = create_spot(api) if "{" in view else None
+        browser.open(address + view.format(**(spot or {})), PART_WIDTH, height, 2)
         browser.run("for (const bar of document.querySelectorAll('header, footer')) bar.style.display = 'none';")
         if spot:
-            browser.run("document.querySelector('.beam[data-function=zoom]').open = true;")
+            browser.run("document.querySelector('.beam[data-function=zoom]')?.toggleAttribute('open', true);")
         browser.scroll(top)
         yield name, browser.picture()
         if spot:
-            api("DELETE", f"/api/fixtures/{spot}")
+            api("DELETE", f"/api/scenes/{spot['scene']}")
+            api("DELETE", f"/api/fixtures/{spot['spot']}")
     api("PATCH", "/api/state", {"automatic": True})
     for name, view, top in PHONES:
         browser.open(address + view, *PHONE, 2)

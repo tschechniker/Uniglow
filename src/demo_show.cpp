@@ -75,6 +75,7 @@ void addColors(Scene& scene, Rgb first, Rgb second, uint16_t wheelSlot) {
   scene.gradients[0].spread = Spread::Alternate;
   scene.targets[0].base.set(Capability::ColorWheel, wheelSlot).set(Capability::Gobo, wheelSlot);
   scene.targets[1].gradient = 0;
+  scene.control(ScenePart::Beam);  // for the gobo
 }
 
 void addMovement(Scene& scene, MovementShape shape, float width) {
@@ -125,8 +126,9 @@ void DemoShow::update(uint32_t nowMs) {
   // Color, brightness and movement take turns, and the others continue.
   constexpr uint32_t kStepMs = 5000;
   const uint32_t step = elapsedMs / kStepMs;
-  for (uint32_t part = 0; part < kScenePartCount; ++part) {
-    const uint32_t changes = (step + kScenePartCount - 1 - part) / kScenePartCount;
+  constexpr uint32_t kParts = 3;
+  for (uint32_t part = 0; part < kParts; ++part) {
+    const uint32_t changes = (step + kParts - 1 - part) / kParts;
     startScene(layers_, show_, part * kScenesPerPart + changes % kScenesPerPart);
   }
 

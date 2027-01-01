@@ -183,6 +183,8 @@ ApiResponse Api::editError(EditResult result) {
       return error(409, "overlap", "address");
     case EditResult::OutOfRange:
       return error(400, "out_of_range", "address");
+    case EditResult::TooLarge:
+      return error(413, "too_large");
     case EditResult::StorageFailed:
       return error(507, "storage_failed");
     case EditResult::Invalid:

@@ -10,7 +10,7 @@ namespace uniglow {
 namespace {
 
 constexpr std::array<ScenePart, kScenePartCount> kParts = {
-    ScenePart::Color, ScenePart::Brightness, ScenePart::Movement};
+    ScenePart::Color, ScenePart::Brightness, ScenePart::Movement, ScenePart::Beam};
 
 bool isInGroup(const Show& show, size_t group, size_t fixture) {
   return group == kAllGroups || (group < show.groupCount && show.groups[group].contains(fixture));
