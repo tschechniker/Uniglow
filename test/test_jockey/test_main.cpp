@@ -315,6 +315,31 @@ static void test_movement_and_brightness_vary_in_turn() {
   TEST_ASSERT_EQUAL_UINT32(0, run(100 * kSecond));
 }
 
+// The beam only changes together with everything else.
+static void test_beam_changes_with_the_look() {
+  FixtureProfile head = show->patch.profile(1);
+  head.footprint = 3;
+  head.mappings[head.mappingCount++] = {Capability::Gobo, 2};
+  TEST_ASSERT_TRUE(show->patch.set(1, head, show->patch.address(1)) == PatchResult::Ok);
+  show->config.automation.variationMs = 20000;
+  const uint32_t first = addScene({ScenePart::Beam}, {2}, kNormal);
+  const uint32_t second = addScene({ScenePart::Beam}, {2}, kNormal);
+  addScene({ScenePart::Movement}, {2}, kNormal);
+  addScene({ScenePart::Movement}, {2}, kStrong);
+  start(first);
+  start(3);
+  run(70 * kSecond);
+  energy = 0.9F;
+  run(80 * kSecond);
+  TEST_ASSERT_EQUAL_UINT32(4, layer(1, ScenePart::Movement));
+  TEST_ASSERT_EQUAL_UINT32(first, layer(1, ScenePart::Beam));
+  nextLook();
+  TEST_ASSERT_EQUAL_UINT32(second, layer(1, ScenePart::Beam));
+  held[static_cast<size_t>(ScenePart::Beam)] = true;
+  nextLook();
+  TEST_ASSERT_EQUAL_UINT32(second, layer(1, ScenePart::Beam));
+}
+
 // --- Choice ---
 
 static void test_every_scene_gets_its_turn() {
@@ -523,6 +548,7 @@ int main() {
   RUN_TEST(test_scenes_of_the_user_stay_for_a_while);
   RUN_TEST(test_times_can_be_changed);
   RUN_TEST(test_movement_and_brightness_vary_in_turn);
+  RUN_TEST(test_beam_changes_with_the_look);
   RUN_TEST(test_every_scene_gets_its_turn);
   RUN_TEST(test_energy_decides_which_scenes_fit);
   RUN_TEST(test_movement_and_brightness_follow_the_energy);

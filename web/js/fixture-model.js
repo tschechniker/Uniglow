@@ -9,7 +9,7 @@ export const MAX_SWITCH_CHANNELS = 32;
 export const SHARED = 0; // instead of the number of a section
 export const SHAREABLE = ['dimmer', 'shutter'];
 
-// What scenes control, in the order of the values in a frame after the fixture id.
+// The order of the values in a frame after the fixture id. The preview does not show the beam.
 export const CAPABILITIES = ['dimmer', 'red', 'green', 'blue', 'white', 'amber', 'uv', 'pan', 'tilt',
   'colorWheel', 'gobo', 'shutter'];
 export const EMITTERS = ['red', 'green', 'blue', 'white', 'amber', 'uv'];
@@ -41,6 +41,8 @@ export const BEAM = {
   prismRotation: { stop: 0, low: 0, high: 255 },
   colorTemperature: { low: 255, high: 0, rest: 1 },
 };
+// Everything that scenes control.
+export const ALL_CAPABILITIES = [...CAPABILITIES, ...Object.keys(BEAM)];
 
 export const TEMPLATES = {
   dimmer: ['dimmer'],
@@ -69,7 +71,7 @@ export const sectionIds = (device) => device.sections?.map(({ id }) => id) ?? [d
 
 export function capabilitiesOf(fixture) {
   const names = fixture.channels.map((name) => FILTERS[name] ?? name);
-  return CAPABILITIES.filter((name) => names.includes(name));
+  return ALL_CAPABILITIES.filter((name) => names.includes(name));
 }
 
 export function hasLight(capabilities) {

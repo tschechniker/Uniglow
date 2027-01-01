@@ -13,8 +13,8 @@ namespace uniglow {
 // Which scene controls which part of each fixture. The scene that was started
 // last wins, but only for its own fixtures and parts.
 struct LayerTable {
-  // No scene. Then the color is white, the movement is centered, and a fixture
-  // lights up fully as soon as it has a color.
+  // No scene. Then the color is white, the movement is centered, the beam is in
+  // its normal position, and a fixture lights up fully as soon as it has a color.
   static constexpr uint32_t kNone = 0;
   // Always dark, even with a color. Only for the brightness.
   static constexpr uint32_t kOff = 0xFFFFFFFFU;

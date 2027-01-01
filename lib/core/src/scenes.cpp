@@ -19,8 +19,7 @@ bool areValid(const std::array<T, N>& effects, uint8_t count) {
 
 }  // namespace
 
-std::optional<ScenePart> partOf(Capability capability) {
-  if (isBeam(capability)) return std::nullopt;
+ScenePart partOf(Capability capability) {
   switch (capability) {
     case Capability::Dimmer:
     case Capability::Shutter:
@@ -28,6 +27,15 @@ std::optional<ScenePart> partOf(Capability capability) {
     case Capability::Pan:
     case Capability::Tilt:
       return ScenePart::Movement;
+    case Capability::Gobo:
+    case Capability::Zoom:
+    case Capability::Focus:
+    case Capability::Iris:
+    case Capability::Frost:
+    case Capability::GoboRotation:
+    case Capability::Prism:
+    case Capability::PrismRotation:
+      return ScenePart::Beam;
     default:
       return ScenePart::Color;
   }

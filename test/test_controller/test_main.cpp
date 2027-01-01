@@ -18,7 +18,7 @@ static void test_sample_show_is_valid() {
   fillSampleShow(*show);
   TEST_ASSERT_EQUAL_size_t(4, show->patch.size());
   TEST_ASSERT_EQUAL_size_t(2, show->groupCount);
-  TEST_ASSERT_EQUAL_size_t(18, show->sceneCount);
+  TEST_ASSERT_EQUAL_size_t(24, show->sceneCount);
   for (size_t i = 0; i < show->sceneCount; ++i) {
     TEST_ASSERT_TRUE(show->scenes[i].isValid());
     TEST_ASSERT_FALSE(show->scenes[i].name.view().empty());
@@ -116,7 +116,7 @@ static void test_threads_work_together() {
     LiveChange change;
     change.master = static_cast<float>(i % 11) / 10.0F;
     TEST_ASSERT_TRUE(controller->change(change));
-    TEST_ASSERT_TRUE(controller->startScene(1 + i % 18, i % 4 == 0 ? 0 : 1 + i % 2) ==
+    TEST_ASSERT_TRUE(controller->startScene(1 + i % 24, i % 4 == 0 ? 0 : 1 + i % 2) ==
                      EditResult::Ok);
     if (i % 5 == 0) controller->requestNextLook();
     if (i % 7 == 0) controller->clearPart(static_cast<ScenePart>(i % kScenePartCount));

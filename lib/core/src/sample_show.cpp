@@ -26,8 +26,8 @@ void fillSpot(FixtureProfile& profile) {
 }
 
 void fillHead(FixtureProfile& profile) {
-  profile.footprint = 10;
-  profile.mappingCount = 8;
+  profile.footprint = 13;
+  profile.mappingCount = 11;
   profile.mappings[0] = {Capability::Pan, 0, 1};
   profile.mappings[1] = {Capability::Tilt, 2, 3};
   profile.mappings[2] = {Capability::Dimmer, 4};
@@ -36,6 +36,9 @@ void fillHead(FixtureProfile& profile) {
   profile.mappings[5] = {Capability::Green, 7};
   profile.mappings[6] = {Capability::Blue, 8};
   profile.mappings[7] = {Capability::Gobo, 9};
+  profile.mappings[8] = {Capability::GoboRotation, 10};
+  profile.mappings[9] = {Capability::Prism, 11};
+  profile.mappings[10] = {Capability::Zoom, 12};
 }
 
 void addFixture(Show& show, const FixtureProfile& profile, uint32_t address, const char* name) {
@@ -109,6 +112,13 @@ Movement& addMovement(Scene& scene, MovementShape shape, float width, float heig
   return movement;
 }
 
+// The zoom is between 0 for narrow and 1 for wide.
+SceneTarget& shapeBeam(Scene& scene, float zoom) {
+  scene.fadeBeats = 4;
+  return scene.targets[0].choose(Capability::Zoom,
+                                 static_cast<uint16_t>(zoom * static_cast<float>(kFullValue)));
+}
+
 }  // namespace
 
 void fillSampleShow(Show& show) {
@@ -119,7 +129,7 @@ void fillSampleShow(Show& show) {
   addFixture(show, spot, 1, "Spot 1");
   addFixture(show, spot, 5, "Spot 2");
   addFixture(show, head, 11, "Head 1");
-  addFixture(show, head, 21, "Head 2");
+  addFixture(show, head, 24, "Head 2");
   const uint32_t spots = addGroup(show, "Spots", {0, 1});
   const uint32_t heads = addGroup(show, "Heads", {2, 3});
 
@@ -128,9 +138,9 @@ void fillSampleShow(Show& show) {
   const EnergySet normal{false, true, false};
   const EnergySet strong{false, false, true};
   const auto addScene = [&](const char* name, ScenePart part, const EnergySet& energy) -> Scene& {
-    const bool isMovement = part == ScenePart::Movement;
-    Scene& scene = isMovement ? uniglow::addScene(show, name, part, {heads})
-                              : uniglow::addScene(show, name, part, {spots, heads});
+    const bool onlyHeads = part == ScenePart::Movement || part == ScenePart::Beam;
+    Scene& scene = onlyHeads ? uniglow::addScene(show, name, part, {heads})
+                             : uniglow::addScene(show, name, part, {spots, heads});
     scene.automation.energy = energy;
     return scene;
   };
@@ -181,6 +191,18 @@ void fillSampleShow(Show& show) {
       .beatsPerCycle = 8;
   addMovement(addScene("Sweep", ScenePart::Movement, strong), MovementShape::Line, 35.0F, 0.0F)
       .beatsPerCycle = 4;
+
+  shapeBeam(addScene("Wide", ScenePart::Beam, calm), 1.0F);
+  shapeBeam(addScene("Stars", ScenePart::Beam, calm), 0.6F)
+      .choose(Capability::Gobo, 40)
+      .choose(Capability::GoboRotation, kFullValue / 10);
+  shapeBeam(addScene("Narrow", ScenePart::Beam, normal), 0.1F);
+  shapeBeam(addScene("Rings", ScenePart::Beam, normal), 0.4F).choose(Capability::Gobo, 80);
+  shapeBeam(addScene("Needles", ScenePart::Beam, strong), 0.0F).choose(Capability::Prism, 1);
+  shapeBeam(addScene("Whirl", ScenePart::Beam, strong), 0.5F)
+      .choose(Capability::Gobo, 120)
+      .choose(Capability::GoboRotation, kFullValue / 2)
+      .choose(Capability::Prism, 1);
 }
 
 }  // namespace uniglow

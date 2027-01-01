@@ -414,7 +414,10 @@ EditResult Controller::saveScene(uint32_t& id, uint32_t revision, const Scene& s
   if (!scene.isValid()) return EditResult::Invalid;
 
   const SceneInfo info{isNew ? nextId_ : id, isNew ? 1 : revision + 1};
-  if (!storeScene(info, scene)) return EditResult::StorageFailed;
+  JsonWriter json = writer();
+  writeScene(json, info, scene);
+  if (!json.ok() || json.text().size() > kMaxSceneBytes) return EditResult::TooLarge;
+  if (!store({StorageKind::Scene, info.id}, json)) return EditResult::StorageFailed;
 
   if (isNew) ++nextId_;
   id = info.id;
@@ -701,23 +704,29 @@ bool Controller::storeLiveState(const LiveState& live) {
   return store({StorageKind::Live}, json);
 }
 
-// Scenes and fixtures that no longer exist are ignored.
+// Scenes and fixtures that no longer exist are ignored. Until version 14, there
+// was no beam, and the gobo belonged to the color.
 bool Controller::readLayers(const JsonValue& value, LayerTable& layers) const {
   if (!value.is(JsonType::Array)) return false;
   for (JsonValue v = value.first(); v.exists(); v = v.next()) {
     uint32_t id = 0;
-    if (!v.is(JsonType::Array) || v.size() != 1 + kScenePartCount || !v.first().get(id)) {
+    const bool hasBeam = v.size() == 1 + kScenePartCount;
+    if (!v.is(JsonType::Array) || (!hasBeam && v.size() != kScenePartCount) ||
+        !v.first().get(id)) {
       return false;
     }
     const size_t fixture = show_.findFixture(id);
     JsonValue entry = v.first().next();
-    for (size_t part = 0; part < kScenePartCount; ++part, entry = entry.next()) {
+    for (size_t part = 0; entry.exists(); ++part, entry = entry.next()) {
       uint32_t scene = LayerTable::kNone;
       if (!entry.is(JsonType::Null)) {
         if (!entry.get(scene)) return false;
         if (scene == 0) scene = LayerTable::kOff;
       }
       if (fixture != Show::kNotFound) layers.fixtures[fixture][part] = scene;
+    }
+    if (!hasBeam && fixture != Show::kNotFound) {
+      layers.set(fixture, ScenePart::Beam, layers.get(fixture, ScenePart::Color));
     }
   }
   cleanLayers(layers, show_);

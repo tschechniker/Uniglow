@@ -8,7 +8,7 @@
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/live.png">
-  <img src="docs/images/live-animation.png" alt="The live view: ten lights change between blue and turquoise, four of them move in circles. Below are buttons for color, brightness and movement.">
+  <img src="docs/images/live-animation.png" alt="The live view: ten lights change between blue and turquoise, four of them move in circles. Below are buttons for color, brightness, movement and beam.">
 </picture>
 
 *The live view with an example show and simulated music.*
@@ -21,7 +21,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>Combine scenes</h3>
-      <p>Color, brightness and movement are separate. Change the movement and keep the color, for all lights or only for one group.</p>
+      <p>Color, brightness, movement and beam are separate. Change the movement and keep the color, for all lights or only for one group.</p>
       <img src="docs/images/scenes.png" alt="Buttons for scenes, sorted by color, brightness and movement. Ocean, Wave and Circle are active.">
       <p><a href="docs/usage.md#combine-scenes">More about scenes</a></p>
     </td>
@@ -102,7 +102,7 @@ Then open <http://localhost:8080>.
 | Automatic scene changes | works, tested with mixes made by a computer, not at a real event | only with simulated music |
 | Installation | tested on Ubuntu 24.04, not on a Raspberry Pi | the LOLIN S3 and the Arduino Nano ESP32 were not tested on a real board |
 
-Uniglow controls dimmers, RGB, CMY, white, amber and UV, pan and tilt with 8 or 16 bits, color wheels, gobos and shutters. Zoom, focus, iris, frost, prism, rotation and color temperature stay at a [normal position](docs/usage.md#zoom-focus-prism-and-other-beam-functions) for each fixture, scenes cannot change them yet. Docker, Art-Net, sACN and other USB adapters are planned.
+Uniglow controls dimmers, RGB, CMY, white, amber and UV, pan and tilt with 8 or 16 bits, color wheels, color temperature, shutters, gobos with rotation, prisms, zoom, focus, iris and frost. Docker, Art-Net, sACN and other USB adapters are planned.
 
 > **Flashing light:** effects are limited to three flashes per second by default. This reduces the risk for people with photosensitive epilepsy, but does not remove it. Switches and channels with a fixed value are not limited, see [Safety](docs/usage.md#safety).
 

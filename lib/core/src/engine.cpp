@@ -10,7 +10,7 @@ namespace {
 
 constexpr uint32_t kFadeEnd = 65536;
 constexpr std::array<ScenePart, kScenePartCount> kParts = {
-    ScenePart::Color, ScenePart::Brightness, ScenePart::Movement};
+    ScenePart::Color, ScenePart::Brightness, ScenePart::Movement, ScenePart::Beam};
 
 bool isScene(uint32_t id) { return id != LayerTable::kNone && id != LayerTable::kOff; }
 
@@ -322,7 +322,7 @@ void Engine::advance(uint32_t elapsedMs) {
 
 void Engine::renderDefault(size_t fixture, ScenePart part, FixtureState& state) const {
   const CapabilitySet capabilities = patch_.capabilities(fixture);
-  copyPart(FixtureState(), part, state);
+  copyPart(patch_.profile(fixture).restState(), part, state);
   const bool hasFilters = patch_.hasFilters(fixture);
   if (part == ScenePart::Color && hasFilters) {
     // White, even in the dark.
@@ -352,7 +352,7 @@ void Engine::renderDefault(size_t fixture, ScenePart part, FixtureState& state) 
 }
 
 void Engine::renderFixture(size_t fixture) {
-  FixtureState state = patch_.profile(fixture).restState();
+  FixtureState state;
   for (const ScenePart part : kParts) {
     const Layer& used = layer(fixture, part);
     if (used.player != kNoPlayer) {

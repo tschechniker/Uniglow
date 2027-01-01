@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 
 #include "uniglow/effects.h"
 #include "uniglow/fixtures.h"
@@ -18,15 +17,15 @@ constexpr size_t kMaxSceneTargets = 64;
 // A scene controls one or more parts of its fixtures. Different scenes can
 // control the parts of the same fixture at the same time.
 enum class ScenePart : uint8_t {
-  Color,       // all emitters, the color wheel and the gobo
+  Color,       // all emitters, the color wheel and the color temperature
   Brightness,  // dimmer and shutter
   Movement,    // pan and tilt
+  Beam,        // zoom, focus, iris, frost, gobo and prism
 };
-constexpr size_t kScenePartCount = 3;
+constexpr size_t kScenePartCount = 4;
 using PartSet = std::array<bool, kScenePartCount>;
 
-// None for the beam, which scenes do not control.
-std::optional<ScenePart> partOf(Capability capability);
+ScenePart partOf(Capability capability);
 
 // True if the part makes a difference for this fixture. Without a dimmer
 // channel, the emitters take over its task.
@@ -40,6 +39,9 @@ struct SceneTarget {
   bool isGroup = false;
   uint32_t id = 0;  // of the group or fixture
   FixtureState base{};
+  // The functions in base that the scene sets, as far as isOptional(). Without
+  // that, a fixture uses its own normal position.
+  CapabilitySet chosen{};
   int8_t gradient = kNone;  // index in Scene::gradients
   int8_t movement = kNone;  // index in Scene::movements
   int8_t dimmer = kNone;    // index in Scene::dimmers, scales the base dimmer
@@ -47,6 +49,16 @@ struct SceneTarget {
   uint32_t gradientOffset = 0;
   uint32_t movementOffset = 0;
   uint32_t dimmerOffset = 0;
+
+  // The gobo and the functions that shape the beam.
+  static constexpr bool isOptional(Capability capability) {
+    return isBeam(capability) || capability == Capability::Gobo;
+  }
+  SceneTarget& choose(Capability capability, uint16_t value) {
+    base.set(capability, value);
+    chosen.add(capability);
+    return *this;
+  }
 };
 
 // How powerful the music feels.

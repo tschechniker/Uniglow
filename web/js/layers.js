@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Which scenes control which part of which fixture.
-import { CAPABILITIES, capabilitiesOf, hasLight } from './fixture-model.js';
+import { ALL_CAPABILITIES, capabilitiesOf, hasLight } from './fixture-model.js';
 import { t } from './i18n.js';
 
 // Order of the layers in the state, after the fixture id.
-export const PARTS = ['color', 'brightness', 'movement'];
+export const PARTS = ['color', 'brightness', 'movement', 'beam'];
 export const PART_CAPABILITIES = {
-  color: ['red', 'green', 'blue', 'white', 'amber', 'uv', 'colorWheel', 'gobo'],
+  color: ['red', 'green', 'blue', 'white', 'amber', 'uv', 'colorWheel', 'colorTemperature'],
   brightness: ['dimmer', 'shutter'],
   movement: ['pan', 'tilt'],
+  beam: ['zoom', 'focus', 'iris', 'frost', 'gobo', 'goboRotation', 'prism', 'prismRotation'],
 };
 const OFF = 0; // instead of the id of a scene
 
@@ -19,10 +20,16 @@ export function suits(part, capabilities) {
     || (part === 'brightness' && hasLight(capabilities));
 }
 
+// Many lights have nothing for the beam. Then nobody has to know about it.
+export function usefulParts({ fixtures, scenes }) {
+  return PARTS.filter((part) => part !== 'beam' || scenes.some(({ parts }) => parts.includes(part))
+    || fixtures.some((fixture) => suits(part, capabilitiesOf(fixture))));
+}
+
 // The capabilities of all these fixtures together.
 export function capabilitiesOfAll(fixtures) {
   const all = new Set(fixtures.flatMap(capabilitiesOf));
-  return CAPABILITIES.filter((name) => all.has(name));
+  return ALL_CAPABILITIES.filter((name) => all.has(name));
 }
 
 export function fixturesOfGroups(groups, ids) {

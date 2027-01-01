@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { request } from '../api.js';
+import { createBeamEditor, createBeamSlider } from '../beam.js';
 import {
   ask, button, checkbox, editorBar, field, isNameValid, nameInput, numberInput, select,
 } from '../controls.js';
@@ -7,7 +8,7 @@ import { el } from '../dom.js';
 import { sectionIds } from '../fixture-model.js';
 import { formatNumber, t } from '../i18n.js';
 import {
-  capabilitiesOfAll, createLayers, fixturesOfGroups, PART_CAPABILITIES, PARTS, suits, targetNames,
+  capabilitiesOfAll, createLayers, fixturesOfGroups, PART_CAPABILITIES, PARTS, suits, targetNames, usefulParts,
 } from '../layers.js';
 import { createPreview, routeOf } from '../movement.js';
 import { createSlider } from '../slider.js';
@@ -19,7 +20,7 @@ const FADE_BEATS = [1, 2, 4, 8, 16];
 const COLOR_BEATS = [1, 2, 4, 8, 16];
 const CYCLE_BEATS = [1, 2, 4, 8, 16, 32, 64];
 const STEP_BEATS = [1, 2, 4, 8];
-// The effects of each part: their list in the scene and their name in a target.
+// The effects of each part: their list in the scene and their name in a target. The beam has none.
 const EFFECTS = {
   color: { list: 'gradients', key: 'gradient' },
   brightness: { list: 'dimmers', key: 'dimmer' },
@@ -33,6 +34,8 @@ const percentText = (value) => `${formatNumber(value)} %`;
 const degreeText = (value) => `${formatNumber(value)}°`;
 const sizeText = (value) => `±${degreeText(value)}`;
 
+let chosenPart = ''; // empty for all, kept while another view is open
+
 export function createSceneList(app) {
   const layers = createLayers(app);
   const items = new Map(app.scenes.map((scene) => {
@@ -42,16 +45,35 @@ export function createSceneList(app) {
       el('span', {}, `${scene.parts.map((part) => t(`part.${part}`)).join(' + ')} · ${targetNames(app, scene)}`),
       ...(scene.automation.enabled ? [el('span', {}, t('scenes.autoEnergy', { levels: energyText(scene.automation) }))] : []),
       active);
-    return [scene.id, { link, active }];
+    return [scene.id, { item: el('li', {}, link), active, parts: scene.parts }];
   }));
+  const parts = ['', ...usefulParts(app)];
+  if (!parts.includes(chosenPart)) chosenPart = '';
+  const noneHere = el('p', { className: 'empty', role: 'status' });
+  const chips = parts.map((part) => button(t(part ? `part.${part}` : 'scenes.allParts'), () => {
+    chosenPart = part;
+    showPart();
+  }, 'chip'));
+  function showPart() {
+    chips.forEach((chip, i) => { chip.ariaPressed = String(parts[i] === chosenPart); });
+    let count = 0;
+    for (const { item, parts: controlled } of items.values()) {
+      item.hidden = chosenPart !== '' && !controlled.includes(chosenPart);
+      if (!item.hidden) ++count;
+    }
+    noneHere.hidden = count > 0;
+    noneHere.textContent = count > 0 ? '' : t('scenes.noneOfPart');
+  }
+  showPart();
   return {
     element: el('div', { className: 'stack' },
       el('div', { className: 'bar' },
         el('h2', {}, t('nav.scenes')),
         el('a', { href: '#/scenes/new', className: 'button primary' }, t('scenes.add'))),
-      items.size > 0
-        ? el('ul', { className: 'list' }, ...[...items.values()].map(({ link }) => el('li', {}, link)))
-        : el('p', { className: 'empty' }, t('scenes.none'))),
+      ...(items.size > 0
+        ? [el('div', { className: 'colors', role: 'group', ariaLabel: t('scenes.filter') }, ...chips),
+          el('ul', { className: 'list' }, ...[...items.values()].map(({ item }) => item)), noneHere]
+        : [el('p', { className: 'empty' }, t('scenes.none'))])),
     showState(state) {
       for (const [id, { active }] of items) {
         const shown = layers.sceneState(state, id);
@@ -93,11 +115,11 @@ const newMovement = () => ({
 });
 
 // kind is 'group' or 'fixture'. New targets take part in the first effects.
-function newTarget(scene, kind, id) {
+function newTarget(scene, kind, id, beam = {}) {
   const first = (list) => (scene[list].length > 0 ? 0 : null);
   return {
     [kind]: id,
-    base: { dimmer: 1 },
+    base: { dimmer: 1, ...beam },
     gradient: first('gradients'),
     gradientOffset: 0,
     movement: first('movements'),
@@ -130,11 +152,13 @@ function withoutUnusedParts(scene) {
   const result = structuredClone(scene);
   for (const part of PARTS) {
     if (scene.parts.includes(part)) continue;
-    const { list, key } = EFFECTS[part];
-    result[list] = [];
+    const { list, key } = EFFECTS[part] ?? {};
+    if (list) result[list] = [];
     for (const target of result.targets) {
-      target[key] = null;
-      target[`${key}Offset`] = 0;
+      if (key) {
+        target[key] = null;
+        target[`${key}Offset`] = 0;
+      }
       for (const name of PART_CAPABILITIES[part]) delete target.base[name];
     }
   }
@@ -603,14 +627,15 @@ export async function createSceneEditor(app, id) {
 
   function setPart(part, on) {
     scene.parts = PARTS.filter((name) => (name === part ? on : scene.parts.includes(name)));
-    const { list, key } = EFFECTS[part];
+    const { list, key } = EFFECTS[part] ?? {};
     if (on && part === 'brightness') {
       for (const target of scene.targets) target.base.dimmer ??= 1;
-    } else if (on && scene[list].length === 0) {
+    } else if (on && list && scene[list].length === 0) {
       scene[list].push(part === 'color' ? newGradient(['#ff8400', '#ff1800']) : newMovement());
       useOnFreeTargets(key, 0);
     }
     renderEffects();
+    beam.render();
     renderTargets();
     changed();
   }
@@ -619,8 +644,9 @@ export async function createSceneEditor(app, id) {
 
   function setTargets(kind, ids, on) {
     scene.targets = on
-      ? [...scene.targets, ...ids.filter((id) => !hasTarget(kind, id)).map((id) => newTarget(scene, kind, id))]
+      ? [...scene.targets, ...ids.filter((id) => !hasTarget(kind, id)).map((id) => newTarget(scene, kind, id, beam.values()))]
       : scene.targets.filter((target) => !ids.includes(target[kind]));
+    beam.render();
     renderTargets();
     changed();
   }
@@ -678,12 +704,29 @@ export async function createSceneEditor(app, id) {
     if (assignment.movement === null) {
       for (const name of ['pan', 'tilt']) if (has(name)) fraction(name, 0.5);
     }
-    for (const name of ['colorWheel', 'gobo']) {
-      if (!has(name)) continue;
-      const slider = createSlider({
-        label: t(`function.${name}`), min: 0, max: 255, format: (value) => formatNumber(value), onInput: set(name),
+    if (has('colorTemperature')) {
+      // Without a choice, each fixture uses its own normal one.
+      const show = () => {
+        slider.hidden = base.colorTemperature === undefined;
+      };
+      let last = base.colorTemperature ?? 0.5;
+      const slider = createBeamSlider('colorTemperature', last, (value) => {
+        last = value;
+        set('colorTemperature')(value);
       });
-      slider.set(base[name] ?? 0);
+      show();
+      controls.push(checkbox(t('scenes.setColorTemperature'), base.colorTemperature !== undefined, (checked) => {
+        if (checked) base.colorTemperature = last;
+        else delete base.colorTemperature;
+        show();
+        changed();
+      }), slider);
+    }
+    if (has('colorWheel')) {
+      const slider = createSlider({
+        label: t('function.colorWheel'), min: 0, max: 255, format: (value) => formatNumber(value), onInput: set('colorWheel'),
+      });
+      slider.set(base.colorWheel ?? 0);
       controls.push(slider.element);
     }
     if (has('shutter')) {
@@ -714,9 +757,14 @@ export async function createSceneEditor(app, id) {
 
   const keyOf = (target) => (target.group === undefined ? `fixture${target.fixture}` : `group${target.group}`);
 
-  function targetCard(target) {
+  function nameOf(target) {
     const list = target.group === undefined ? app.fixtures : app.groups;
-    const name = list.find((entry) => entry.id === (target.group ?? target.fixture))?.name ?? '';
+    return list.find((entry) => entry.id === (target.group ?? target.fixture))?.name ?? '';
+  }
+
+  const beam = createBeamEditor({ scene, capabilitiesOf: targetCapabilities, nameOf, changed });
+
+  function targetCard(target) {
     const capabilities = targetCapabilities(target);
     const can = (part) => scene.parts.includes(part) && suits(part, capabilities);
     const content = [];
@@ -733,7 +781,7 @@ export async function createSceneEditor(app, id) {
     content.push(...baseControls(target, capabilities));
     const key = keyOf(target);
     const details = el('details', { className: 'card', open: open.has(key) },
-      el('summary', {}, el('strong', {}, name)),
+      el('summary', {}, el('strong', {}, nameOf(target))),
       ...(content.length > 0 ? content : [el('p', { className: 'muted' }, t('scenes.nothingToSet'))]));
     details.dataset.target = key;
     details.addEventListener('toggle', () => {
@@ -746,7 +794,7 @@ export async function createSceneEditor(app, id) {
   // After a change, the focus returns to the control that caused it.
   function renderTargets(focusTarget, focusKey) {
     targetList.replaceChildren(...scene.targets.map(targetCard));
-    targetPanel.hidden = scene.targets.length === 0 || scene.parts.length === 0;
+    targetPanel.hidden = scene.targets.length === 0 || scene.parts.every((part) => part === 'beam');
     const all = [...new Set(scene.targets.flatMap(targetCapabilities))];
     cannot.textContent = scene.targets.length > 0
       ? scene.parts.filter((part) => !suits(part, all)).map((part) => t(`scenes.cannot.${part}`)).join(' ') : '';
@@ -832,7 +880,7 @@ export async function createSceneEditor(app, id) {
     el('section', { className: 'panel' },
       el('h3', {}, t('scenes.what')),
       el('div', { className: 'colors', role: 'group', ariaLabel: t('scenes.what') },
-        ...PARTS.map((part) => toggle(t(`part.${part}`), scene.parts.includes(part), (on) => setPart(part, on)))),
+        ...usefulParts(app).map((part) => toggle(t(`part.${part}`), scene.parts.includes(part), (on) => setPart(part, on)))),
       el('small', {}, t('scenes.whatHint'))),
     el('section', { className: 'panel' },
       el('h3', {}, t('scenes.forWhom')),
@@ -846,6 +894,7 @@ export async function createSceneEditor(app, id) {
     gradients,
     dimmers,
     movements,
+    beam.element,
     targetPanel,
     el('section', { className: 'panel' },
       beatSelect(t('scenes.fade'), FADE_BEATS, scene.fadeBeats, [[0, t('scenes.inSeconds')]], (beats) => {
@@ -868,6 +917,7 @@ export async function createSceneEditor(app, id) {
       }),
       levels));
   renderEffects();
+  beam.render();
   renderTargets();
   changed();
 

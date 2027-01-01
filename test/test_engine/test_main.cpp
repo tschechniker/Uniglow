@@ -833,15 +833,15 @@ static const FixtureProfile kRgb = [] {
   return profile;
 }();
 
-// Two pairs of RGB heads and separate scenes for color, brightness and
-// movement, two of each. Each effect is different.
+// Two pairs of RGB heads and separate scenes for color, brightness, movement and
+// beam, two of each. Each effect is different.
 struct LayerFixture : Fixture {
-  enum : size_t { kRed, kBlue, kPulse, kWave, kCircle, kLine };
+  enum : size_t { kRed, kBlue, kPulse, kWave, kCircle, kLine, kStars, kRings };
 
   LayerFixture() {
     show->patch.remove(0);
     lastFixtureId = 0;
-    show->sceneCount = 6;
+    show->sceneCount = 8;
     for (size_t g = 0; g < 2; ++g) {
       show->groupInfo[g].id = static_cast<uint32_t>(g + 1);
       for (size_t i = 0; i < 2; ++i) {
@@ -849,7 +849,7 @@ struct LayerFixture : Fixture {
       }
     }
     show->groupCount = 2;
-    for (size_t i = 0; i < 6; ++i) {
+    for (size_t i = 0; i < 8; ++i) {
       Scene& scene = scenes[i];
       scene = Scene();
       show->sceneInfo[i] = {static_cast<uint32_t>(i + 1), 1};
@@ -876,6 +876,10 @@ struct LayerFixture : Fixture {
     scenes[kBlue].gradients[0].colors[0].blue = kFullValue;
     scenes[kWave].dimmers[0].shape = DimmerShape::Triangle;
     scenes[kLine].movements[0].shape = MovementShape::Line;
+    for (size_t g = 0; g < 2; ++g) {
+      scenes[kStars].targets[g].choose(Capability::Gobo, 20);
+      scenes[kRings].targets[g].choose(Capability::Gobo, 30);
+    }
   }
 };
 
@@ -896,7 +900,7 @@ static void test_swapping_one_part_does_not_affect_the_others() {
     LayerFixture f;
     TestEngine engine(f);
     TestEngine reference(f);
-    for (const size_t scene : {F::kRed, F::kPulse, F::kCircle}) {
+    for (const size_t scene : {F::kRed, F::kPulse, F::kCircle, F::kStars}) {
       engine.selectScene(scene);
       reference.selectScene(scene);
     }
@@ -914,7 +918,8 @@ static void test_swapping_one_part_does_not_affect_the_others() {
     TEST_ASSERT_FALSE(engine.universe().get(0) == reference.universe().get(0) &&
                       engine.universe().get(1) == reference.universe().get(1) &&
                       engine.universe().get(3) == reference.universe().get(3) &&
-                      engine.universe().get(4) == reference.universe().get(4));
+                      engine.universe().get(4) == reference.universe().get(4) &&
+                      engine.universe().get(5) == reference.universe().get(5));
   }
 }
 
@@ -1147,7 +1152,7 @@ static void test_filters_without_a_dimmer_get_dark() {
   for (const uint32_t address : {11U, 12U, 13U}) TEST_ASSERT_EQUAL_UINT8(255, at(address));
 }
 
-// Neither scenes nor darkness change the beam.
+// Darkness and scenes for other parts do not change the beam.
 static void test_beam_stays_at_rest() {
   Fixture f;
   FixtureProfile head = profileOf({Capability::Dimmer, Capability::Zoom, Capability::Iris,
@@ -1174,6 +1179,80 @@ static void test_beam_stays_at_rest() {
   engine.setBlackout(true);
   runTo(engine, now, 5100);
   expect(0);
+}
+
+// What a scene does not choose stays in the normal position of each fixture.
+static void test_scenes_control_the_beam() {
+  Fixture f;
+  FixtureProfile head =
+      profileOf({Capability::Zoom, Capability::Focus, Capability::Prism, Capability::Gobo,
+                 Capability::GoboRotation, Capability::ColorTemperature});
+  head.beam[Capability::Zoom].rest = 0;
+  head.beam[Capability::Focus].rest = kFullValue;
+  head.beam[Capability::GoboRotation].stop = 191;
+  f.addFixture(head, 1);
+  Scene& beam = f.scenes[0];
+  beam = Scene();
+  beam.name.set("Stars");
+  beam.control(ScenePart::Beam);
+  beam.fadeMs = 1000;
+  beam.targetCount = 1;
+  beam.targets[0].id = 2;
+  beam.targets[0]
+      .choose(Capability::Zoom, kFullValue)
+      .choose(Capability::Prism, 1)
+      .choose(Capability::Gobo, 40)
+      .choose(Capability::GoboRotation, kFullValue)
+      .choose(Capability::ColorTemperature, 0);  // belongs to the color
+  TestEngine engine(f);
+  const auto expect = [&](std::initializer_list<int> values) {
+    size_t i = 0;
+    for (const int value : values) TEST_ASSERT_EQUAL_UINT8(value, engine.universe().get(i++));
+  };
+  uint32_t now = 0;
+  engine.update(now);
+  expect({0, 255, 0, 0, 191, 0});
+  engine.selectScene(0);
+  runTo(engine, now, 400);
+  // Zoom fades, the prism and the gobo switch in the middle.
+  const uint8_t zoom = engine.universe().get(0);
+  TEST_ASSERT_TRUE(zoom > 50 && zoom < 128);
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(2));
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(3));
+  runTo(engine, now, 700);
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(2));
+  TEST_ASSERT_EQUAL_UINT8(40, engine.universe().get(3));
+  runTo(engine, now, 1100);
+  expect({255, 255, 255, 40, 255, 0});
+  engine.setBlackout(true);
+  runTo(engine, now, 1200);
+  expect({255, 255, 255, 40, 255, 0});
+  engine.clear(ScenePart::Beam);
+  runTo(engine, now, 5000);
+  expect({0, 255, 0, 0, 191, 0});
+}
+
+static void test_color_temperature_belongs_to_the_color() {
+  Fixture f;
+  FixtureProfile light = profileOf({Capability::Dimmer, Capability::ColorTemperature});
+  light.beam[Capability::ColorTemperature] = {0, 255, 0, kFullValue};
+  f.addFixture(light, 1);
+  f.addFixture(light, 11);
+  Scene& warm = f.scenes[0];
+  warm = Scene();
+  warm.name.set("Warm");
+  warm.control(ScenePart::Color);
+  warm.fadeMs = 0;
+  warm.targetCount = 2;
+  warm.targets[0].id = 2;
+  warm.targets[0].choose(Capability::ColorTemperature, 0);
+  warm.targets[1].id = 3;
+  TestEngine engine(f);
+  engine.selectScene(0);
+  engine.update(0);
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(0));  // a color turns on the light
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(1));
+  TEST_ASSERT_EQUAL_UINT8(255, engine.universe().get(11));  // not chosen
 }
 
 // Counts flashes of a fixture whose color and brightness come from two scenes.
@@ -1359,6 +1438,8 @@ int main() {
   RUN_TEST(test_filters_turn_white_for_a_brightness);
   RUN_TEST(test_filters_without_a_dimmer_get_dark);
   RUN_TEST(test_beam_stays_at_rest);
+  RUN_TEST(test_scenes_control_the_beam);
+  RUN_TEST(test_color_temperature_belongs_to_the_color);
   RUN_TEST(test_flash_limit_covers_several_scenes);
   RUN_TEST(test_edits_only_affect_their_own_layers);
   RUN_TEST(test_new_fixture_does_not_take_over_old_layers);

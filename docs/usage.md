@@ -11,7 +11,7 @@ A scene says which properties it controls and for which groups or single fixture
 - **The last one wins,** for each fixture and property. Only what changes is faded.
 - **Partly active:** a scene that has lost some of its fixtures or properties to another one has a dashed button. Tap it to take everything back.
 - **Choose a group** in the live view, and all buttons only act on that group.
-- **Off** makes the light dark until you start a scene for the brightness. Without a color scene the light is white, without a movement the head stays in the center.
+- **Off** makes the light dark until you start a scene for the brightness. Without a color scene the light is white, without a movement the head stays in the center, and without a beam scene zoom, gobo and the like are in their normal position.
 - **Music changes the speed** of effects, and scenes only in the [automatic mode](music.md#automatic-scene-changes). For each effect, choose whether it runs on the beats, follows the tempo or ignores the music.
 
 ## Movements
@@ -74,7 +74,7 @@ Moving heads and spotlights often have more channels than light, color and movem
 
 <img src="images/beam.png" alt="The channels of a spotlight: gobo rotation, prism and zoom, each with a line for its DMX values. Those of the zoom are open: narrow 0, wide 255 and a normal position of 30 percent." width="480">
 
-| Function | Values | What Uniglow sends |
+| Function | Values | Without a scene |
 |---|---|---|
 | Zoom | narrow, wide | the normal position that you set |
 | Focus | near, far | the normal position that you set |
@@ -84,7 +84,24 @@ Moving heads and spotlights often have more channels than light, color and movem
 | Prism | off, on | off |
 | Gobo rotation, prism rotation | stopped, slow, fast | stopped |
 
-Scenes cannot change these functions yet. Uniglow always sends the values in the last column, also during a blackout.
+A blackout does not change these functions.
+
+### Change the beam in scenes
+
+<img src="images/beam-scene.png" alt="A scene for the beam: zoom at 15 percent between narrow and wide, gobo 40 and the prism switched on. Below is a button to add a setting." width="480">
+
+Choose **Beam** in a scene. It starts empty, and **Add a setting** offers what the chosen lights can do. Everything that you do not add stays in the normal position of each light.
+
+- **One slider for all:** a setting applies to all chosen groups and fixtures that have this function, even if they use different DMX values. Open **Separately for each group and fixture** for exceptions.
+- **Combine freely:** start a beam scene with any color, brightness and movement. Without one, the beam is normal again.
+- **Fading:** zoom, focus, iris, frost and rotations fade, gobo and prism switch in the middle of it.
+- **Gobos** are numbers from 0 to 255 for now. The manual of the light says which value shows which one.
+- **Color temperature** belongs to the color. Set it in a scene for the color, under the settings for each group and fixture.
+- **Only where it is useful:** if no light has such a function, Uniglow does not show the beam in scenes.
+
+In earlier versions, the gobo belonged to the color. Scenes that have both now control color and beam, and look the same as before. Color scenes without a gobo no longer remove it: use **None** under **Beam**, or a scene for the beam.
+
+### Set up the channels
 
 - **Only one range:** if a channel can do more, for example pulse or rotate in both directions, enter the range that you want to use. Uniglow never sends values outside of it.
 - **Reversed channels:** the first value may be higher than the second one, for example if 255 is narrow and 0 is wide.

@@ -9,7 +9,7 @@ pio run -e native
 .pio/build/native/uniglow
 ```
 
-Then open <http://localhost:8080>. On the first start, Uniglow creates two RGB spots, two moving heads, a group for each and 18 scenes. At first, the music is simulated: you set its tempo and level in the audio view.
+Then open <http://localhost:8080>. On the first start, Uniglow creates two RGB spots, two moving heads, a group for each and 24 scenes. At first, the music is simulated: you set its tempo and level in the audio view.
 
 The [options](linux.md#options) are the same as in a release.
 
