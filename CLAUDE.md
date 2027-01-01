@@ -78,6 +78,7 @@ src/platform/esp32/  ESP32-Anbindung
 src/platform/linux/  Linux-Anbindung und simulierte Ausgabe
 src/platform/sockets/ Servercode für Linux und ESP32 (POSIX-Sockets, dort über lwIP)
 web/                 Weboberfläche
+skills/              Skill für KI-Apps, die eine Show schreiben (auch in der Oberfläche und im Release)
 test/                Unit-Tests
 scripts/             Hilfsskripte
 packaging/debian/    Dateien des Debian-Pakets (Benutzerdienst, Konfiguration, Paketskripte)
@@ -181,6 +182,7 @@ pio test -e native     # Unit-Tests ohne Hardware
 pio run -e native      # Linux-Programm bauen
 test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
 test/web/run.py        # Tests für Export und Import in der Oberfläche, braucht das Linux-Programm und Firefox
+test/skill/run.py      # vergleicht den Skill für KI-Apps mit dem Linux-Programm
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
 test/alsa/run.py       # Tests für Soundkarten ohne Audiodienst, mit simuliertem Kernel
 test/udmx/run.py       # Tests für den uDMX-Adapter, mit simuliertem Kernel

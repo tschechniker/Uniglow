@@ -13,6 +13,7 @@
 | `uniglow-@VERSION@-esp32s3_n16r8-full.bin` | ESP32-S3-DevKitC-1 N16R8 |
 | `uniglow-@VERSION@-lolin_s3-full.bin` | LOLIN S3 (not tested on a real board) |
 | `uniglow-@VERSION@-arduino_nano_esp32-full.bin` | Arduino Nano ESP32 (not tested on a real board) |
+| `uniglow-@VERSION@-setup-skill.zip` | AI apps that can install skills and [write a show](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/docs/usage.md#set-up-with-an-ai) |
 
 On Debian, Ubuntu and Raspberry Pi OS, the [APT repository](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/docs/linux.md#debian-ubuntu-and-raspberry-pi-os) installs the package and its updates.
 

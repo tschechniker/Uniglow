@@ -2,19 +2,22 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compresses the web interface and writes it as a C++ header.
 
-Usage: scripts/embed_web.py WEB_DIRECTORY OUTPUT_HEADER
+Usage: scripts/embed_web.py WEB_DIRECTORY SKILL_DIRECTORY OUTPUT_HEADER
 
-Fails if the compressed files exceed the size budget or if a file does not
-belong to a web interface. Uses only the Python standard library.
+The interface also offers the skill for AI apps as text, so it becomes a
+generated script. Fails if the compressed files exceed the size budget or if a
+file does not belong to a web interface. Uses only the Python standard library.
 """
 
 import gzip
+import json
 import pathlib
 import re
 import sys
 
 BUDGET_BYTES = 100 * 1024
 TYPES = {".html", ".css", ".js", ".svg"}
+SKILL_PATH = "/js/ai-setup.js"  # imported by web/js/views/show.js
 
 
 class EmbedError(Exception):
@@ -36,9 +39,28 @@ def collect(directory):
         # The same rules as in web_files.cpp.
         if file.suffix not in TYPES or not re.fullmatch(r"(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+", path):
             raise EmbedError(f"{path} does not belong to the web interface")
-        # Without a time stamp, the same input always gives the same output.
-        files.append((path, gzip.compress(file.read_bytes(), 9, mtime=0)))
+        files.append((path, compress(file.read_bytes())))
     return files
+
+
+def read_skill(directory):
+    """Returns the instruction of a skill and its example as a single text."""
+    directory = pathlib.Path(directory)
+    try:
+        skill = (directory / "SKILL.md").read_text(encoding="utf-8")
+        example = (directory / "example.json").read_text(encoding="utf-8")
+    except OSError as error:
+        raise EmbedError(f"the skill is not complete: {error}") from error
+    # Only apps that install skills need the metadata.
+    parts = re.fullmatch(r"---\n.*?\n---\n+(.+)", skill, re.S)
+    if not parts:
+        raise EmbedError("SKILL.md does not start with its metadata")
+    return f"{parts[1].rstrip()}\n\n## example.json\n\n```json\n{example.rstrip()}\n```\n"
+
+
+def compress(content):
+    # Without a time stamp, the same input always gives the same output.
+    return gzip.compress(content, 9, mtime=0)
 
 
 def check_budget(files):
@@ -65,9 +87,13 @@ def render(files):
     return "\n".join(lines)
 
 
-def embed(directory, output):
+def embed(directory, skill, output):
     """Writes the header if it changed and returns the compressed size."""
     files = collect(directory)
+    if any(path == SKILL_PATH for path, _ in files):
+        raise EmbedError(f"{SKILL_PATH} is a generated file")
+    script = f"export default {json.dumps(read_skill(skill), ensure_ascii=False)};\n"
+    files.append((SKILL_PATH, compress(script.encode())))
     size = check_budget(files)
     text = render(files)
     output = pathlib.Path(output)
@@ -78,7 +104,7 @@ def embed(directory, output):
 
 
 def main(arguments):
-    if len(arguments) != 2:
+    if len(arguments) != 3:
         print(__doc__, file=sys.stderr)
         return 2
     try:

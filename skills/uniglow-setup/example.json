@@ -1,0 +1,49 @@
+{
+  "uniglow": 16,
+  "fixtures": [
+    { "id": 1, "name": "PAR left", "address": 1, "footprint": 4, "channels": [
+      { "type": "dimmer", "channel": 1 },
+      { "type": "red", "channel": 2 }, { "type": "green", "channel": 3 }, { "type": "blue", "channel": 4 }] },
+    { "id": 2, "name": "PAR right", "address": 5, "footprint": 4, "channels": [
+      { "type": "dimmer", "channel": 1 },
+      { "type": "red", "channel": 2 }, { "type": "green", "channel": 3 }, { "type": "blue", "channel": 4 }] },
+    { "id": 3, "name": "Head left", "address": 9, "footprint": 11, "panRange": 540, "tiltRange": 180,
+      "shutterOpen": 255, "shutterClosed": 0, "gobos": [{ "name": "Open", "value": 0 }, { "name": "Stars", "value": 42 }],
+      "channels": [
+        { "type": "pan", "channel": 1, "fine": 2 }, { "type": "tilt", "channel": 3, "fine": 4 },
+        { "type": "dimmer", "channel": 5 }, { "type": "shutter", "channel": 6 },
+        { "type": "red", "channel": 7 }, { "type": "green", "channel": 8 }, { "type": "blue", "channel": 9 },
+        { "type": "gobo", "channel": 10 }] },
+    { "id": 4, "name": "Head right", "address": 20, "footprint": 11, "panRange": 540, "tiltRange": 180,
+      "shutterOpen": 255, "shutterClosed": 0, "gobos": [{ "name": "Open", "value": 0 }, { "name": "Stars", "value": 42 }],
+      "channels": [
+        { "type": "pan", "channel": 1, "fine": 2 }, { "type": "tilt", "channel": 3, "fine": 4 },
+        { "type": "dimmer", "channel": 5 }, { "type": "shutter", "channel": 6 },
+        { "type": "red", "channel": 7 }, { "type": "green", "channel": 8 }, { "type": "blue", "channel": 9 },
+        { "type": "gobo", "channel": 10 }] }
+  ],
+  "groups": [
+    { "id": 1, "name": "Spots", "fixtures": [1, 2] },
+    { "id": 2, "name": "Heads", "fixtures": [3, 4] }
+  ],
+  "scenes": [
+    { "name": "Warm white", "parts": ["color"], "automation": { "enabled": true, "energy": ["calm"] },
+      "gradients": [{ "colors": ["#ffac4e"] }],
+      "targets": [{ "group": 1, "gradient": 0 }, { "group": 2, "gradient": 0 }] },
+    { "name": "Ocean", "parts": ["color"], "automation": { "enabled": true, "energy": ["normal", "strong"] },
+      "gradients": [{ "colors": ["#0020ff", "#00d6a4"], "beatsPerColor": 2, "spread": "alternate" }],
+      "targets": [{ "group": 1, "gradient": 0 }, { "group": 2, "gradient": 0, "gradientOffset": 0.5 }] },
+    { "name": "Full", "parts": ["brightness"],
+      "targets": [{ "group": 1, "base": { "dimmer": 1 } }, { "group": 2, "base": { "dimmer": 1 } }] },
+    { "name": "Breathe", "parts": ["brightness"], "automation": { "enabled": true, "energy": ["calm", "normal"] },
+      "dimmers": [{ "shape": "sine", "low": 0.1, "beatsPerCycle": 8 }],
+      "targets": [{ "group": 1, "base": { "dimmer": 1 }, "dimmer": 0 }, { "group": 2, "base": { "dimmer": 1 }, "dimmer": 0 }] },
+    { "name": "Chase", "parts": ["brightness"], "automation": { "enabled": true, "energy": ["strong"] },
+      "dimmers": [{ "shape": "chase", "pattern": "forward", "width": 1, "fade": 0.5, "beatsPerCycle": 1 }],
+      "targets": [{ "group": 1, "base": { "dimmer": 1 }, "dimmer": 0 }, { "group": 2, "base": { "dimmer": 1 }, "dimmer": 0 }] },
+    { "name": "Circle", "parts": ["movement"], "automation": { "enabled": true, "energy": ["calm", "normal", "strong"] },
+      "movements": [{ "shape": "circle", "center": [0, 30], "size": [15, 15], "beatsPerCycle": 16 }],
+      "targets": [{ "group": 2, "movement": 0 }] },
+    { "name": "Stars", "parts": ["beam"], "targets": [{ "group": 2, "base": { "gobo": "Stars" } }] }
+  ]
+}

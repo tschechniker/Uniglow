@@ -205,6 +205,28 @@ class ShowTest(unittest.TestCase):
         self.assertEqual([], self.start(replace=True))
         self.assertEqual(["Sunset", "Full"], self.names("scenes"))
 
+    def test_example_of_the_skill(self):
+        self.check((ROOT / "skills/uniglow-setup/example.json").read_text())
+        self.assertEqual([], self.start(replace=True))
+        self.assertEqual(["PAR left", "PAR right", "Head left", "Head right"], self.names("fixtures"))
+        self.assertIn("Breathe", self.names("scenes"))
+
+    def test_instruction_for_an_ai(self):
+        """It is the skill, and its example can be imported."""
+        text, status = self.browser.run(HELPERS + """
+            element('Show the instruction').click();
+            const field = await until(() => [...document.querySelectorAll('#view textarea[readonly]')]
+              .find((text) => text.checkVisibility()));
+            const panel = field.closest('section');
+            [...panel.querySelectorAll('button')].find((b) => b.textContent === 'Copy').click();
+            return [field.value, panel.querySelector('[role=status]').textContent];""")
+        skill = (ROOT / "skills/uniglow-setup/SKILL.md").read_text()
+        self.assertTrue(text.startswith("# Set up Uniglow\n"))
+        self.assertIn(text.split("\n## example.json\n")[0].strip(), skill)
+        self.assertTrue(status.startswith("Copied.") or "please copy it yourself" in status, status)
+        self.check(text.split("```json\n")[1].split("```")[0])
+        self.assertEqual([], self.start(replace=True))
+
     def test_same_channels(self):
         problems = ["Fixtures “PAR”: Shares channels with Spot 1."]
         self.assertEqual(problems, self.check(SMALL))

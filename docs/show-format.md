@@ -1,6 +1,6 @@
 # The format of a show
 
-An [export](usage.md#back-up-and-move-a-show) is a JSON file with the whole show. You can also write one yourself. Uniglow only imports valid JSON without any text around it, and only in exactly the format that it uses itself.
+An [export](usage.md#back-up-and-move-a-show) is a JSON file with the whole show. You can also write one yourself, or [let an AI do it](usage.md#set-up-with-an-ai). Uniglow only imports valid JSON without any text around it, and only in exactly the format that it uses itself.
 
 > **No conversion yet:** Uniglow is at an early stage. If an update changes the format, it no longer imports older files. The show on the device itself is not affected.
 

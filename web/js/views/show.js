@@ -70,6 +70,34 @@ function createExport() {
   return { element, start };
 }
 
+// The text for AI apps that cannot install the skill. It is large, so it only loads if someone wants it.
+function createAiSetup() {
+  const status = el('p', { className: 'muted', role: 'status' });
+  const text = textField(t('ai.text'), { readOnly: true });
+  const copyButton = button(t('export.copy'), () => {
+    status.textContent = t(copy(text) ? 'ai.copied' : 'export.selected');
+  }, 'primary');
+  const result = el('div', { className: 'stack tight', hidden: true }, copyButton, text);
+  // A separate step, because browsers only allow copying right after a tap.
+  const show = button(t('ai.show'), async () => {
+    show.disabled = true;
+    try {
+      text.value = (await import('../ai-setup.js')).default;
+      status.textContent = '';
+      show.hidden = true;
+      result.hidden = false;
+      copyButton.focus();
+    } catch {
+      status.textContent = t('ai.failed');
+    }
+    show.disabled = false;
+  });
+  return el('section', { className: 'panel' },
+    el('h3', {}, t('ai.title')),
+    el('p', { className: 'muted' }, t('ai.hint')),
+    show, status, result);
+}
+
 // What the file contains, above all what has to fit the real lights.
 function describe(show) {
   const names = (list) => show[list].map(({ name }) => name).join(', ') || t('import.nothing');
@@ -240,7 +268,7 @@ export function createShowView(app) {
   return {
     element: el('div', { className: 'stack' },
       el('div', { className: 'bar' }, el('h2', {}, t('show.title'))),
-      exporting.element, importing.element),
+      exporting.element, importing.element, createAiSetup()),
     isDirty: importing.isDirty,
     keepsContent: true, // an export, also while a phone changes the Wi-Fi
   };
