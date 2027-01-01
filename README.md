@@ -2,7 +2,7 @@
 
 <img src="web/firefly.svg" alt="The Uniglow mascot, a waving firefly with a glowing tail" width="120" align="right">
 
-**Control DMX lights and moving heads from your phone, in time with the music.** Uniglow runs on an ESP32 or on Linux. It needs no cloud, no account and no app: the interface opens in your browser.
+**Control all your DMX lights from your phone, in time with the music:** spots, LED bars, moving heads and more. Uniglow runs on an ESP32 or on Linux. It needs no cloud, no account and no app: the interface opens in your browser.
 
 [Install](#install) · [Documentation](#documentation) · [What works](#what-works) · [Releases](https://github.com/tschechniker/Uniglow/releases)
 
@@ -26,8 +26,8 @@
       <p><a href="docs/usage.md#combine-scenes">More about scenes</a></p>
     </td>
     <td width="50%" valign="top">
-      <h3>Draw with moving heads</h3>
-      <p>Choose a circle, line, figure eight, rectangle, star, random path or your own points. Different heads draw the same shape.</p>
+      <h3>Move the light</h3>
+      <p>For every light with pan and tilt: choose a circle, line, figure eight, rectangle, star, random path or your own points. Different moving heads draw the same shape.</p>
       <img src="docs/images/movement.png" alt="The editor for movements with a preview of a star and sliders for its position.">
       <p><a href="docs/usage.md#movements">More about movements</a></p>
     </td>
