@@ -98,6 +98,7 @@ jobs:
         run: scripts/set_version.py "$VERSION"
       - run: test/commit-msg/run.sh
       - run: test/embed_web/run.py
+      - run: test/docs/run.py
       - run: test/hardware/run.py
       - run: test/storage/run.py
       - run: test/pulse/run.py
@@ -123,8 +124,9 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           name="uniglow-$VERSION-linux-$ARCH"
-          mkdir -p "dist/$name"
+          mkdir -p "dist/$name/docs"
           cp .pio/build/linux_release/uniglow LICENSE README.md scripts/60-uniglow-udmx.rules "dist/$name/"
+          cp docs/*.md "dist/$name/docs/"
           strip "dist/$name/uniglow"
           "dist/$name/uniglow" --demo --fast --seconds 1 | grep -F "Uniglow $VERSION "
           tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"

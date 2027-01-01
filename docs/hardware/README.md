@@ -16,7 +16,7 @@ This guide shows how to build a Uniglow device with a DMX output and one central
 
 | Part | Amount | Note |
 |---|---|---|
-| Supported ESP32 board | 1 | With 16 MB of flash and 8 MB of PSRAM, see the [README](../../README.md#install-on-the-esp32) |
+| Supported ESP32 board | 1 | With 16 MB of flash and 8 MB of PSRAM, see [Uniglow on the ESP32](../esp32.md#install-on-the-esp32) |
 | RS485 module with MAX485, 5 V | 1 | With the pins DI, DE, RE and RO |
 | XLR socket, 3 pins, female, for a panel | 1 | |
 | USB-C socket for a panel, 2 wires | 1 | Better: one with **5.1 kΩ resistors on CC1 and CC2**. It also works with C-to-C cables. |
@@ -127,20 +127,20 @@ The ESP32 board is **not** inserted. On the Nano, the internal USB-C plug is not
 ### 7. Flash the firmware
 
 1. Unplug the 5 V supply and the DMX cable. On the Nano, also pull the internal USB-C plug.
-2. Connect the computer to the USB port of the board and follow [Install on the ESP32](../../README.md#install-on-the-esp32). The preparation of the Nano is described there as well.
+2. Connect the computer to the USB port of the board and follow [Install on the ESP32](../esp32.md#install-on-the-esp32). The preparation of the Nano is described there as well.
 3. Unplug the computer. On the Nano, connect the internal USB-C plug again.
 
 The MAX485 module has no power during flashing on the Nano and on most clones of the DevKitC-1. This is expected.
 
 ### 8. Test
 
-1. Connect the 5 V supply, but no light. After a few seconds, the Wi-Fi network appears. [Connect to it](../../README.md#connect-to-the-esp32).
+1. Connect the 5 V supply, but no light. After a few seconds, the Wi-Fi network appears. [Connect to it](../esp32.md#connect-to-the-esp32).
 2. Open the DMX monitor in the web interface. It must not show an error.
 3. Unplug the power supply. Connect **one** light, and a terminator with 120 Ω between pins 2 and 3 at the last light.
 4. Set the address and the channel mode of the light to match a fixture in Uniglow. Connect the power supply and change the brightness.
 5. After ten minutes, unplug the power supply and check that no part is hot.
 
-For the DevKitC-1, there is also a [self-test of the DMX signal](../../README.md#build-the-firmware).
+For the DevKitC-1, there is also a [self-test of the DMX signal](../development.md#build-the-firmware).
 
 ## Optional: line input
 

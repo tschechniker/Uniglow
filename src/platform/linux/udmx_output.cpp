@@ -29,7 +29,7 @@ const char* textOf(Problem problem) {
       return "the uDMX adapter is not connected, waiting for it";
     case Problem::Denied:
       return "no permission to use the uDMX adapter, please install 60-uniglow-udmx.rules as "
-             "described in the README";
+             "described in docs/linux.md";
     case Problem::Busy:
       return "another program uses the uDMX adapter";
     case Problem::Failed:

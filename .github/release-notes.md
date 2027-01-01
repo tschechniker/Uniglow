@@ -14,9 +14,9 @@
 | `uniglow-@VERSION@-lolin_s3-full.bin` | LOLIN S3 (not tested on a real board) |
 | `uniglow-@VERSION@-arduino_nano_esp32-full.bin` | Arduino Nano ESP32 (not tested on a real board) |
 
-On Debian, Ubuntu and Raspberry Pi OS, the [APT repository](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/README.md#debian-ubuntu-and-raspberry-pi-os) installs the package and its updates.
+On Debian, Ubuntu and Raspberry Pi OS, the [APT repository](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/docs/linux.md#debian-ubuntu-and-raspberry-pi-os) installs the package and its updates.
 
 The `full` files are complete images for address `0x0`. The `app` files contain only the application for address `0x10000`. Boards without PSRAM are not supported.
 
-The [README](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/README.md#install-a-release) explains the installation.
+The documentation explains the installation on [Linux](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/docs/linux.md) and on the [ESP32](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/docs/esp32.md).
 

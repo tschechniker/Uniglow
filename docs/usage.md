@@ -1,0 +1,73 @@
+# Use Uniglow
+
+How to combine scenes, move heads and control special functions. The [documentation for music](music.md) explains automatic scene changes and the music sources.
+
+## Combine scenes
+
+<img src="images/scenes.png" alt="Buttons for scenes, sorted by color, brightness and movement. Ocean, Wave and Circle are active." width="480">
+
+A scene says which properties it controls and for which groups or single fixtures. When you start it, it takes over exactly these. Everything else keeps running, so you can change the movement and keep the color.
+
+- **The last one wins,** for each fixture and property. Only what changes is faded.
+- **Partly active:** a scene that has lost some of its fixtures or properties to another one has a dashed button. Tap it to take everything back.
+- **Choose a group** in the live view, and all buttons only act on that group.
+- **Off** makes the light dark until you start a scene for the brightness. Without a color scene the light is white, without a movement the head stays in the center.
+- **Music changes the speed** of effects, and scenes only in the [automatic mode](music.md#automatic-scene-changes). For each effect, choose whether it runs on the beats, follows the tempo or ignores the music.
+
+## Movements
+
+<img src="images/movement.png" alt="The editor for movements with a preview of a star and sliders for its position." width="480">
+
+You choose the center and the size of a movement in degrees, and Uniglow computes pan and tilt for each head. So a circle looks like a circle, and different heads draw the same shape.
+
+- **Range of the head:** enter in the fixture how far pan and tilt turn in total, for example 540° and 270°. The manual of the light says it. Without the right values, shapes are distorted.
+- **Center pan** counts from the middle of the pan range, **center tilt** from the pan axis: 0° points straight away from the base, 90° at a right angle to it. Uniglow assumes that the light points along the pan axis in the middle of the tilt range.
+- **Around the pan axis:** a circle with a center tilt of 0° goes around the point straight above the base. Pan cannot turn on forever, so such a shape goes one round forwards and one back. This needs a pan range of 360° or more, a rectangle or an off-center shape up to 540°.
+- **Next to the pan axis,** pan would have to turn around at once. Shapes that come too close get smaller, and small ones move onto the axis. The editor says so.
+- **On a wall or ceiling,** a circle only looks round if the light hits it straight on. With a slanted center, it gets oval, like with a flashlight.
+- **At the end of the range,** a head stops. With 180° of tilt, it does not get beyond 90°.
+- **Your own points** are shares of the pan and tilt range instead, so they depend on the head.
+
+Earlier versions stored the center and size of movements as shares of the range. These cannot be converted: such movements now start with a center tilt of 0° and a size of ±15°. Everything else stays.
+
+The live view shows where each head points, seen along the pan axis: in the center, the light points straight away from the base, and the ring is the end of the tilt range. It is computed only from the pan and tilt values that are sent. Uniglow does not know where the head really is, for example while it still turns.
+
+## Fixtures with sections
+
+Some lights have parts that can be controlled separately, for example the four sections of an LED bar or the ring around a moving head. Patch such a light once and enter the number of its sections. Groups, scenes and effects then treat each section like a fixture, so a chase can run through the bar.
+
+- **Channels:** choose the section for each channel, or let a template fill them in. Sections can differ from each other and have names.
+- **Shared dimmer or shutter:** choose **All together** as the section. The dimmer follows the brightest section, and the others get darker with their own color channels. A section without a dimmer or colors of its own, for example a lamp with a color wheel, cannot do that: it lights up with the brightest one.
+- **Effects:** choose for each effect whether every section counts separately or the whole fixture moves as one.
+
+## Switches
+
+Switches trigger special functions by hand, for example a fog machine or the strobe program of a light. You can create up to five of them. Their buttons are in the live view, right below the preview of the lights.
+
+1. Add the device under **Fixtures** if it is not there yet. A fog machine needs no function: just enter its address and the number of its channels, and leave them unused.
+2. Create a switch under **Fixtures** and choose its type:
+   - **On/off switch:** stays on until you press it again.
+   - **Push button:** is only on while you hold it.
+3. Add the channels that it controls: choose the fixture and the channel, and enter the value that is sent while the switch is on. For several equal lights, **Add channel** suggests the same channel of the next one.
+
+- **While it is off,** the channel does what it usually does. A channel without a function then sends 0. If the device needs another value, choose **Fixed value** for this channel in the fixture.
+- **Several channels:** a switch can control up to 32 channels, also of different fixtures. If several switches use the same channel, the one that was switched on last counts.
+- **Only switches:** scenes and groups do not list a fixture without functions.
+- **Blackout** suppresses all switches. Those that are still on work again when it ends. The master dimmer does not affect them.
+- **Only by hand:** scenes, the music and the automation never operate a switch.
+- **Lost connection:** a push button goes off after about 1.5 seconds if the browser no longer reports that you hold it. An on/off switch stays on.
+- **After a restart,** all switches are off.
+
+> **Strobes:** the flash limit of Uniglow does not cover switches, see [Safety](#safety).
+
+## Channels with a fixed value
+
+Many lights choose their mode with a DMX channel, and only obey the other channels in the right one. Look up the value in the manual, open the fixture, choose **Fixed value** for this channel and enter it. A fixture can have up to 64 of these channels.
+
+Uniglow always sends the value, even without a scene and during a blackout. Scenes cannot change it.
+
+> **Strobe programs:** a fixed value can start a program in the light. The flash limit of Uniglow does not cover it, see [Safety](#safety).
+
+## Safety
+
+Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Effects never use the strobe channels of fixtures, because the limit does not cover them. Two things are not checked and can start a strobe program in the light: channels with a [fixed value](#channels-with-a-fixed-value) and [switches](#switches). Switches are a deliberate exception, because only a person can operate them, and a blackout stops them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.

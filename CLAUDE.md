@@ -68,7 +68,7 @@ Der Weg ist immer: Audio-Eingang → Analyse → Merkmale → Reaktionsregeln �
 - Die Partition `show` enthält nur die Show und wird nie automatisch gelöscht, auch nicht bei Fehlern.
 - PSRAM ist eine Sache der Plattform: Der Kern kennt weder PSRAM noch `EXT_RAM_BSS_ATTR`.
 - Pins stehen nur in `src/platform/esp32/board_pins.h`. GPIO4 bis 7 sind für den I2S-Wandler reserviert.
-- Änderungen an der Firmware müssen für alle drei Boards bauen. Ein neues Board braucht die Zustimmung des Maintainers und einen Eintrag in `platformio.ini`, in der CI-Matrix, im README und in `.github/release-notes.md`.
+- Änderungen an der Firmware müssen für alle drei Boards bauen. Ein neues Board braucht die Zustimmung des Maintainers und einen Eintrag in `platformio.ini`, in der CI-Matrix, im README, in `docs/esp32.md` und in `.github/release-notes.md`.
 
 ### Ordner
 
@@ -82,6 +82,8 @@ test/                Unit-Tests
 scripts/             Hilfsskripte
 packaging/debian/    Dateien des Debian-Pakets (Benutzerdienst, Konfiguration, Paketskripte)
 packaging/apt/       Schlüssel, Quellendatei und Anleitung für das APT-Repository
+docs/                Dokumentation (README zeigt nur das Wichtigste)
+docs/images/         Bilder der Oberfläche, erzeugt von scripts/screenshots.py
 docs/hardware/       Bauanleitung, Verdrahtungspläne und Tabellen (erzeugt aus wiring.json)
 ```
 
@@ -183,8 +185,10 @@ test/alsa/run.py       # Tests für Soundkarten ohne Audiodienst, mit simulierte
 test/udmx/run.py       # Tests für den uDMX-Adapter, mit simuliertem Kernel
 test/debian/run.py     # Tests für das Debian-Paket, braucht linux_release; installiert nur in der CI
 test/apt/run.py        # Tests für das APT-Repository, mit echtem apt und Testschlüssel
+test/docs/run.py       # prüft Links und Bilder der Dokumentation
 test/hardware/run.py   # vergleicht Verdrahtungspläne und Tabellen mit board_pins.h
 test/release/run.py    # Tests für Versionsregeln und Changelog, vollständig nur mit git-cliff
+scripts/screenshots.py # erzeugt docs/images neu, braucht das Linux-Programm und Firefox
 pio run -e linux_release # statisch gelinktes Linux-Programm für Releases
 pio run -e esp32s3_n16r8      # Firmware für ESP32-S3-DevKitC-1 N16R8
 pio run -e lolin_s3           # Firmware für LOLIN S3

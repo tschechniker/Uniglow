@@ -207,13 +207,14 @@ class RepositoryTest(unittest.TestCase):
             self.assertIn(name, result.stderr)
             shutil.rmtree(self.root / "new", ignore_errors=True)
 
-    def test_readme_matches_the_files(self):
-        readme = (ROOT / "README.md").read_text()
-        for name in ("uniglow.asc", "uniglow.sources"):
-            self.assertIn(f"{URL}/{name}", readme)
-            self.assertTrue((self.site / name).is_file())
+    def test_instructions_match_the_files(self):
         key = re.search(r"^Signed-By: (.*)$", SOURCES.read_text(), re.M).group(1)
-        self.assertIn(key, readme)
+        for page in ("README.md", "docs/linux.md"):
+            text = (ROOT / page).read_text()
+            for name in ("uniglow.asc", "uniglow.sources"):
+                self.assertIn(f"{URL}/{name}", text)
+                self.assertTrue((self.site / name).is_file())
+            self.assertIn(key, text)
 
 
 if __name__ == "__main__":
