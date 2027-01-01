@@ -245,6 +245,11 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
     return request.method == HttpMethod::Get ? showEffects() : error(405, "method_not_allowed");
   }
 
+  constexpr std::string_view kCheck = "/api/check/";
+  if (path.substr(0, kCheck.size()) == kCheck) {
+    return handleCheck(request, body, path.substr(kCheck.size()));
+  }
+
   uint32_t id = 0;
   std::string_view rest;
   if (readId(path, "/api/fixtures/", id, rest) && rest.empty()) {
@@ -416,6 +421,41 @@ ApiResponse Api::handleSettings(const HttpRequest& request, std::string_view bod
   JsonWriter json = writer();
   writeSettings(json, controller_.show().config, controller_.live().revisions.settings);
   return finish(json);
+}
+
+// Checks an entry of a list, or the settings, without saving it. An import uses
+// this to find problems before it changes the show. Fixtures and groups that the
+// entry refers to do not have to exist yet, so they are not checked.
+ApiResponse Api::handleCheck(const HttpRequest& request, std::string_view body,
+                             std::string_view list) {
+  const bool isSettings = list == "settings";
+  if (!isSettings && list != "fixtures" && list != "groups" && list != "scenes" &&
+      list != "switches") {
+    return error(404, "not_found");
+  }
+  if (request.method != HttpMethod::Post) return error(405, "method_not_allowed");
+  ApiResponse failed;
+  if (!parseBody(request, body, failed)) return failed;
+
+  const JsonValue root = document_.root();
+  const Show& show = controller_.show();
+  JsonProblem problem;
+  bool isValid = false;
+  if (isSettings) {
+    EngineConfig config;
+    isValid = readSettings(root, config, problem);
+  } else if (list == "fixtures") {
+    isValid = readFixture(root, fixtureDraft_, problem);
+  } else if (list == "groups") {
+    FixtureGroup group;
+    isValid = readGroup(root, show, true, group, problem);
+  } else if (list == "scenes") {
+    isValid = readScene(root, show, true, sceneDraft_, problem);
+  } else {
+    ShowSwitch entry;
+    isValid = readSwitch(root, show, true, entry, problem);
+  }
+  return isValid ? done() : error(400, problem.code, problem.field);
 }
 
 // --- Scenes ---
@@ -777,6 +817,7 @@ void Api::writeState(JsonWriter& json) const {
   const LiveState live = controller_.live();
   json.beginObject()
       .member("version", version())
+      .member("format", kStorageFormat)
       .member("savesShow", controller_.savesShow())
       .member("storage", storageName(controller_.storageState()))
       .member("dmx", dmxName(live.dmx))

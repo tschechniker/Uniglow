@@ -74,6 +74,7 @@ git config core.hooksPath scripts   # once: check commit messages
 pio test -e native                  # unit tests
 pio run -e native                   # build the program
 test/integration/run.py             # tests of the running program
+test/web/run.py                     # tests of export and import in the interface, needs Firefox
 test/embed_web/run.py               # tests of the script that embeds the web files
 test/storage/run.py                 # tests of the storage, with ESP-IDF also for the ESP32
 test/udmx/run.py                    # tests of the uDMX adapter, with a simulated kernel
