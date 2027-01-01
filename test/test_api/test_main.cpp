@@ -42,6 +42,9 @@ static void test_reads_the_state() {
                        R"("layers":[[1,1,4,null,null],[2,1,4,null,null],[3,1,4,7,19],[4,1,4,7,19]])") !=
                    std::string::npos);
   TEST_ASSERT_TRUE(json.root()["version"].is(JsonType::String));
+  uint32_t format = 0;
+  TEST_ASSERT_TRUE(json.root()["format"].get(format));
+  TEST_ASSERT_EQUAL_UINT32(kStorageFormat, format);
   bool savesShow = true;
   TEST_ASSERT_TRUE(json.root()["savesShow"].get(savesShow));
   TEST_ASSERT_FALSE(savesShow);  // there is no storage in this test
@@ -597,6 +600,45 @@ static void test_switch_life_cycle() {
   expectError(409, "full", send(HttpMethod::Post, "/api/switches", fog));
 }
 
+// An import checks a whole show before it changes anything.
+static void test_checks_entries_without_saving() {
+  const auto check = [](const char* list, const std::string& body) {
+    return send(HttpMethod::Post, (std::string("/api/check/") + list).c_str(), body);
+  };
+  const auto read = [](const char* path) {
+    return std::string(send(HttpMethod::Get, path).body);
+  };
+  const LiveState before = controller->live();
+  const size_t scenes = controller->show().sceneCount;
+
+  // What the API writes is valid, also if its channels are in use.
+  for (const char* path : {"fixtures/1", "groups/1", "scenes/4", "scenes/7"}) {
+    const std::string body = read((std::string("/api/") + path).c_str());
+    const std::string list = std::string(path).substr(0, std::string(path).find('/'));
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(200, check(list.c_str(), body).status, path);
+  }
+  TEST_ASSERT_EQUAL_UINT16(200, check("settings", read("/api/settings")).status);
+  TEST_ASSERT_EQUAL_UINT16(200, check("switches", R"({"name":"Fog","mode":"momentary",
+      "channels":[{"fixture":999,"channel":1,"value":255}]})").status);
+  TEST_ASSERT_EQUAL_UINT16(200, check("groups", R"({"name":"New","fixtures":[998,999]})").status);
+
+  expectError(400, "invalid_value", check("fixtures", R"({"name":""})"));
+  expectError(400, "invalid_value", check("groups", R"({"name":"New","fixtures":["1"]})"));
+  expectError(400, "invalid_value", check("scenes", R"({"name":"New"})"));
+  expectError(400, "invalid_value", check("switches", R"({"name":"Fog","mode":"other"})"));
+  expectError(400, "invalid_value", check("settings", R"({"maxFlashHz":30,"tempoSpeed":{}})"));
+  expectError(400, "unknown_field", check("groups", R"({"name":"New","fixtures":[],"x":1})"));
+  expectError(400, "invalid_json", check("groups", R"({"name":"New","fixt)"));
+  expectError(404, "not_found", check("state", "{}"));
+  expectError(404, "not_found", check("", "{}"));
+  expectError(405, "method_not_allowed", send(HttpMethod::Get, "/api/check/groups"));
+  expectError(415, "json_required",
+              send(HttpMethod::Post, "/api/check/groups", "{}", "text/plain"));
+
+  TEST_ASSERT_EQUAL_UINT32(before.revisions.any, controller->live().revisions.any);
+  TEST_ASSERT_EQUAL_UINT32(scenes, controller->show().sceneCount);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_reads_the_state);
@@ -625,5 +667,6 @@ int main() {
   RUN_TEST(test_effects_list_all_movement_shapes);
   RUN_TEST(test_effects_list_all_brightness_effects);
   RUN_TEST(test_switch_life_cycle);
+  RUN_TEST(test_checks_entries_without_saving);
   return UNITY_END();
 }

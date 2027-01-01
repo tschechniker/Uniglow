@@ -180,6 +180,7 @@ Die CI prüft Commits mit demselben Skript.
 pio test -e native     # Unit-Tests ohne Hardware
 pio run -e native      # Linux-Programm bauen
 test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
+test/web/run.py        # Tests für Export und Import in der Oberfläche, braucht das Linux-Programm und Firefox
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche
 test/alsa/run.py       # Tests für Soundkarten ohne Audiodienst, mit simuliertem Kernel
 test/udmx/run.py       # Tests für den uDMX-Adapter, mit simuliertem Kernel

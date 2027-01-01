@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Tests the export and import of shows in the real interface with Firefox.
+
+Uses only the Python standard library and an installed Firefox.
+
+Usage: pio run -e native && test/web/run.py [unittest options]
+The environment variables UNIGLOW_BINARY and FIREFOX select other programs.
+"""
+
+import copy
+import http.client
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from screenshots import Browser, TIMEOUT, uniglow  # noqa: E402
+
+HELPERS = """
+    const element = (text) => [...document.querySelectorAll('#view button')].find((b) => b.textContent === text);
+    const until = async (accept) => {
+      for (let i = 0; i < 400; ++i) {
+        const value = accept();
+        if (value) return value;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw `timeout: ${document.querySelector('#view').innerText.slice(-600)}`;
+    };
+    const problems = () => [...document.querySelectorAll('#view .warnings p')].map((p) => p.textContent);
+    const input = document.querySelector('#view textarea:not([readonly])');
+"""
+
+PAR = {"id": 1, "name": "PAR", "address": 1, "footprint": 4,
+       "channels": [{"type": "dimmer", "channel": 1}, {"type": "red", "channel": 2},
+                    {"type": "green", "channel": 3}, {"type": "blue", "channel": 4}]}
+SMALL = {
+    "fixtures": [PAR],
+    "groups": [{"id": 1, "name": "All", "fixtures": [1]}],
+    "scenes": [{"name": "Warm", "parts": ["color"], "gradients": [{"colors": ["#ff8000", "#ff0000"]}],
+                "targets": [{"group": 1, "gradient": 0}]},
+               {"name": "On", "parts": ["brightness"], "targets": [{"group": 1, "base": {"dimmer": 1}}]}],
+}
+
+
+class ShowTest(unittest.TestCase):
+    def setUp(self):
+        data = tempfile.TemporaryDirectory()
+        self.addCleanup(data.cleanup)
+        program = uniglow(data.name)
+        self.port = program.__enter__()
+        self.addCleanup(program.__exit__, None, None, None)
+        self.format = self.api("GET", "/api/state")["format"]
+        self.browser.open(f"http://localhost:{self.port}/#/show", 390, 844, 1)
+        # Otherwise, the page asks before it closes because of the text in it.
+        self.addCleanup(self.browser.run,
+                        "for (const text of document.querySelectorAll('textarea')) text.value = '';")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.profile = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.profile.cleanup)
+        cls.browser = Browser(cls.profile.name)
+        cls.addClassCleanup(cls.browser.close)
+
+    def api(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=TIMEOUT)
+        try:
+            connection.request(method, path, None if body is None else json.dumps(body),
+                               {"Content-Type": "application/json"})
+            response = connection.getresponse()
+            content = json.loads(response.read())
+            self.assertLess(response.status, 300, content)
+            return content
+        finally:
+            connection.close()
+
+    def names(self, kind):
+        return [entry["name"] for entry in self.api("GET", f"/api/{kind}")]
+
+    def export(self):
+        return json.loads(self.browser.run(HELPERS + """
+            element('Export the show').click();
+            return (await until(() => element('Copy')?.checkVisibility()
+              && document.querySelector('#view textarea[readonly]'))).value;"""))
+
+    def check(self, show):
+        """Pastes a show and returns the problems, also those with the current show."""
+        text = show if isinstance(show, str) else json.dumps({"uniglow": self.format, **show})
+        return self.browser.run(HELPERS + """
+            input.value = args[0];
+            input.dispatchEvent(new Event('input'));
+            element('Check').click();
+            await until(() => !input.disabled && (problems().length > 0 || element('Import')));
+            return problems();""", text)
+
+    def start(self, replace=False, settings=False):
+        """Imports the checked show and returns the problems."""
+        return self.browser.run(HELPERS + """
+            if (args[1]) document.querySelector('#view .check input').click();
+            if (args[0]) element('Replace the show').click();
+            if (element('Import').disabled) return problems();
+            element('Import').click();
+            if (args[0]) (await until(() => document.querySelector('dialog .danger'))).click();
+            await until(() => !input.disabled && (input.value === '' || problems().length > 0));
+            return problems();""", replace, settings)
+
+    @staticmethod
+    def without_ids(show):
+        """Replaces each id by its place in the file."""
+        show = copy.deepcopy(show)
+        lights, groups = {}, {}
+        for fixture in show["fixtures"]:
+            lights.setdefault(fixture.pop("id"), len(lights))
+            for section in fixture.get("sections", []):
+                lights.setdefault(section["id"], len(lights))
+                section["id"] = lights[section["id"]]
+        for group in show["groups"]:
+            groups[group.pop("id")] = len(groups)
+            group["fixtures"] = [lights[light] for light in group["fixtures"]]
+        for scene in show["scenes"]:
+            for target in scene["targets"]:
+                kind, ids = ("group", groups) if "group" in target else ("fixture", lights)
+                target[kind] = ids[target[kind]]
+        for switch in show["switches"]:
+            for channel in switch["channels"]:
+                channel["fixture"] = lights[channel["fixture"]]
+        return show
+
+    def add_special_entries(self):
+        bar = self.api("POST", "/api/fixtures", {
+            "name": "Bar", "address": 500, "footprint": 13, "shutterOpen": 200, "shutterClosed": 3,
+            "dimmerLow": 8, "dimmerHigh": 134, "sections": [{"name": "Left"}, {"name": ""}],
+            "channels": [{"type": "dimmer", "channel": 1},
+                         *({"type": color, "channel": 2 + i + 3 * section, "section": section + 1}
+                           for section in range(2) for i, color in enumerate(("red", "green", "blue"))),
+                         {"type": "zoom", "channel": 8, "fine": 9, "section": 1},
+                         {"type": "gobo", "channel": 10, "section": 1},
+                         {"type": "fixed", "channel": 13, "value": 77}],
+            "beam": {"zoom": {"low": 200, "high": 10, "rest": 0.3}},
+            "gobos": [{"name": "Stars ★", "value": 42}]})
+        second = bar["sections"][1]["id"]
+        group = self.api("POST", "/api/groups", {"name": "Backwards", "fixtures": [second, bar["id"]]})
+        self.api("POST", "/api/scenes", {
+            "name": "Sections", "parts": ["color", "movement", "beam"], "fadeMs": 1234, "fadeBeats": 3,
+            "automation": {"enabled": True, "energy": ["calm", "strong"]}, "dimmers": [],
+            "gradients": [{"colors": ["#123456"], "cyclesPerSecond": -0.3, "beatsPerColor": 0,
+                           "followsTempo": False, "spread": "random", "wholeFixtures": True}],
+            "movements": [{"shape": "points", "center": [0, 0], "size": [15, 15], "rotation": 0.125, "seed": 7,
+                           "hold": 0.2, "points": [[0.1, 0.2], [0.33333, 0.9]], "cyclesPerSecond": 0.7,
+                           "beatsPerCycle": 4, "followsTempo": True, "spread": "row"}],
+            "targets": [
+                {"fixture": second, "base": {"red": 0.33333}, "gradient": 0, "gradientOffset": 0.37,
+                 "movement": None, "movementOffset": 0, "dimmer": None, "dimmerOffset": 0},
+                {"group": group["id"], "base": {"gobo": "Stars ★", "zoom": 0.123}, "gradient": None,
+                 "gradientOffset": 0, "movement": 0, "movementOffset": 0.5, "dimmer": None, "dimmerOffset": 0}]})
+        self.api("POST", "/api/switches", {"name": "Fog", "mode": "momentary", "channels": [
+            {"fixture": bar["id"], "channel": 13, "value": 255}]})
+        settings = self.api("GET", "/api/settings")
+        self.api("PUT", "/api/settings", {**settings, "maxFlashHz": 1.5})
+
+    def test_export_and_import_keep_everything(self):
+        self.add_special_entries()
+        before = self.export()
+        self.assertEqual(self.format, before["uniglow"])
+        self.assertEqual(1.5, before["settings"]["maxFlashHz"])
+        self.assertEqual(len(before["fixtures"]), len(self.check(before)))  # they share channels
+        settings = self.api("GET", "/api/settings")
+        self.api("PUT", "/api/settings", {**settings, "maxFlashHz": 2.5})
+        self.assertEqual([], self.start(replace=True, settings=True))
+        after = self.export()
+        # So the references were really translated.
+        self.assertTrue({f["id"] for f in before["fixtures"]}.isdisjoint(f["id"] for f in after["fixtures"]))
+        self.assertEqual(self.without_ids(before), self.without_ids(after))
+
+    def test_settings_stay_unless_chosen(self):
+        show = self.export()
+        show["settings"]["maxFlashHz"] = 1
+        before = self.api("GET", "/api/settings")
+        self.check(show)
+        self.assertEqual([], self.start(replace=True))
+        self.assertEqual(before, self.api("GET", "/api/settings"))
+
+    def test_adds_a_short_show(self):
+        """A file may leave out everything that has a usual value."""
+        show = copy.deepcopy(SMALL)
+        show["fixtures"][0]["address"] = 400
+        scenes, groups = self.names("scenes"), self.names("groups")
+        self.assertEqual([], self.check(show))
+        self.assertEqual([], self.start())
+        self.assertEqual([*scenes, "Warm", "On"], self.names("scenes"))
+        self.assertEqual([*groups, "All"], self.names("groups"))
+        # The ids 1 in the file must not lead to the group and fixture 1 of the old show.
+        group = self.api("GET", "/api/groups")[-1]
+        self.assertEqual([self.api("GET", "/api/fixtures")[-1]["id"]], group["fixtures"])
+        self.assertEqual([group["id"]], self.api("GET", "/api/scenes")[-1]["groups"])
+
+    def test_example_in_the_documentation(self):
+        text = (ROOT / "docs/show-format.md").read_text().split("```json\n")[1].split("```")[0]
+        self.check(text)
+        self.assertEqual([], self.start(replace=True))
+        self.assertEqual(["Sunset", "Full"], self.names("scenes"))
+
+    def test_same_channels(self):
+        problems = ["Fixtures “PAR”: Shares channels with Spot 1."]
+        self.assertEqual(problems, self.check(SMALL))
+        self.assertEqual(problems, self.start())
+        self.assertEqual([], self.start(replace=True))
+        self.assertEqual(["PAR"], self.names("fixtures"))
+        self.assertEqual([], self.names("switches"))
+
+    def test_rejects_wrong_files(self):
+        before = self.export()
+        text = json.dumps({"uniglow": self.format, **SMALL})
+        entry = lambda kind, **values: {**SMALL, kind: [{**SMALL[kind][0], **values}]}  # noqa: E731
+        cases = {
+            "is not valid JSON. The mistake is in line 1, column 1.": "Here is your show: " + text,
+            "is not valid JSON. The mistake is in line 2": text + "\nHave fun!",
+            "is not valid JSON.": text[:-20],
+            "is not a show": "[]",
+            "is not a show ": "null",
+            "has format 1,": json.dumps({**SMALL, "uniglow": 1}),
+            f'has format "{self.format}",': json.dumps({**SMALL, "uniglow": str(self.format)}),
+            "part “lamps”": {**SMALL, "lamps": []},
+            "part “scenes”": {**SMALL, "scenes": [1]},
+            "part “groups”": {**SMALL, "groups": {}},
+            "65 are too many": {"scenes": SMALL["scenes"][:1] * 65},
+            "Fixtures “PAR”: The id 1 is used twice.": {"fixtures": [PAR, {**PAR, "address": 9}]},
+            "no controllable fixture with the id 9": entry("groups", fixtures=[9]),
+            "The id 1 is listed twice": entry("groups", fixtures=[1, 1]),
+            "no group with the id 7": entry("scenes", targets=[{"group": 7}]),
+            "(channels)": entry("fixtures", channels=[{"type": "laser", "channel": 1}]),
+            "(address)": entry("fixtures", address=0),
+            "(footprint)": entry("fixtures", footprint="4"),
+            "(beam)": entry("fixtures", beam={"zoom": {}}),
+            "(gradients)": entry("scenes", gradients=[{}]),
+            "(movements)": entry("scenes", movements=[{"size": [5, 5]}]),
+            "Scenes “Warm”: A value is not allowed. (targets)": entry("scenes", gradients=[]),
+            "Scenes 1: A value is not allowed. (name)": entry("scenes", name=None),
+            "no channel 5": {**SMALL, "switches": [{"name": "Fog", "mode": "toggle", "channels": [
+                {"fixture": 1, "channel": 5, "value": 1}]}]},
+            "(tempoSpeed)": {**SMALL, "settings": {}},
+        }
+        for expected, show in cases.items():
+            with self.subTest(expected):
+                problems = self.check(show)
+                self.assertTrue(any(expected.strip() in problem for problem in problems), problems)
+        self.assertEqual(before, self.export())
+
+    def test_fixture_beyond_the_last_channel(self):
+        show = {"fixtures": [{**PAR, "address": 510}]}
+        self.assertIn("must fit into channels 1 to 512", self.check(show)[0])
+        show["fixtures"][0]["address"] = 509
+        self.assertEqual([], self.check(show))
+        self.assertEqual([], self.start())
+
+    def test_reports_what_is_missing(self):
+        show = copy.deepcopy(SMALL)
+        show["fixtures"][0]["address"] = 400
+        self.assertEqual([], self.check(show))
+        self.browser.run("""
+            const real = window.fetch;
+            window.fetch = (path, options) => (options?.method === 'POST' && path === 'api/scenes'
+              ? Promise.reject(new TypeError('offline')) : real(path, options));""")
+        problems = self.start()
+        self.assertIn("stopped at: Scenes “Warm”. Uniglow did not answer.", problems[0])
+        self.assertEqual("Not done: Scenes “Warm”, Scenes “On”", problems[1])
+        self.assertEqual("All", self.names("groups")[-1])
+
+    def test_edits_of_others_do_not_remove_the_export(self):
+        show = self.export()
+        self.api("POST", "/api/groups", {"name": "New", "fixtures": []})
+        self.assertEqual(show, json.loads(self.browser.run("""
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            return document.querySelector('#view textarea[readonly]').value;""")))
+
+    def test_is_in_the_menu(self):
+        self.assertEqual(["#/show", "Show"], self.browser.run("""
+            const link = document.querySelector('#navigation [aria-current]');
+            return [link.hash, link.textContent.trim()];"""))
+
+    def test_files(self):
+        show = {"uniglow": self.format, "fixtures": [{**PAR, "address": 400}]}
+        problems = self.browser.run(HELPERS + """
+            const files = new DataTransfer();
+            files.items.add(new File([args[0]], 'show.json'));
+            const file = document.querySelector('#view input[type=file]');
+            file.files = files.files;
+            file.dispatchEvent(new Event('change'));
+            await until(() => element('Import'));
+            return problems();""", json.dumps(show))
+        self.assertEqual([], problems)
+
+    def test_download_and_copy(self):
+        show = self.export()
+        name, text, status = self.browser.run(HELPERS + """
+            // The browser would save the file, so look at the link instead.
+            let link;
+            HTMLAnchorElement.prototype.click = function () { link = this; };
+            element('Download').click();
+            const text = await new Promise((resolve, reject) => {
+              const create = URL.createObjectURL;
+              URL.createObjectURL = (blob) => { blob.text().then(resolve, reject); return create(blob); };
+              element('Download').click();
+            });
+            element('Copy').click();
+            return [link.download, text, document.querySelector('#view [role=status]').textContent];""")
+        self.assertRegex(name, r"^uniglow-show-\d{4}-\d\d-\d\d\.json$")
+        self.assertEqual(show, json.loads(text))
+        self.assertIn(status, ("Copied", "Your browser does not allow this. The text is selected, please copy it yourself."))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -110,6 +110,7 @@ Uniglow controls dimmers, RGB, CMY, white, amber and UV, pan and tilt with 8 or 
 
 - [Use Uniglow](docs/usage.md): scenes, movements, fixtures, switches and safety
 - [Music and automatic scene changes](docs/music.md)
+- [The format of a show](docs/show-format.md) for export and import
 - [Uniglow on Linux](docs/linux.md): installation, service, USB adapter and options
 - [Uniglow on the ESP32](docs/esp32.md): installation, Wi-Fi, wiring and storage
 - [Build guide](docs/hardware/README.md) for a complete device with an ESP32

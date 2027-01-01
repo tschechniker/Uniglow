@@ -5,6 +5,7 @@ import {
   ask, button, checkbox, editorBar, field, isNameValid, nameInput, numberInput, select,
 } from '../controls.js';
 import { el } from '../dom.js';
+import { ENERGY_LEVELS, newDimmer, newGradient, newMovement } from '../effects.js';
 import { capabilitiesOf, loadGobos, sectionIds } from '../fixture-model.js';
 import { formatNumber, t } from '../i18n.js';
 import {
@@ -15,7 +16,6 @@ import { createSlider } from '../slider.js';
 
 const USUAL_MAX_SPEED = 2; // cycles per second
 const EXAMPLE_BPM = 120;
-const ENERGY_LEVELS = ['calm', 'normal', 'strong'];
 const FADE_BEATS = [1, 2, 4, 8, 16];
 const COLOR_BEATS = [1, 2, 4, 8, 16];
 const CYCLE_BEATS = [1, 2, 4, 8, 16, 32, 64];
@@ -83,36 +83,6 @@ export function createSceneList(app) {
     },
   };
 }
-
-const newGradient = (colors) => ({
-  colors, cyclesPerSecond: 0.1, beatsPerColor: 4, followsTempo: true, spread: 'alternate',
-});
-const newDimmer = () => ({
-  shape: 'sine',
-  low: 0,
-  high: 1,
-  hold: 0.5,
-  fade: 0.2,
-  pattern: 'forward',
-  width: 1,
-  cyclesPerSecond: 0.5,
-  beatsPerCycle: 4,
-  followsTempo: true,
-  spread: 'same',
-});
-const newMovement = () => ({
-  shape: 'circle',
-  center: [0, 0],
-  size: [15, 15],
-  rotation: 0,
-  seed: 1,
-  hold: 0,
-  points: [],
-  cyclesPerSecond: 0.1,
-  beatsPerCycle: 16,
-  followsTempo: true,
-  spread: 'alternate',
-});
 
 // kind is 'group' or 'fixture'. New targets take part in the first effects.
 function newTarget(scene, kind, id, beam = {}) {

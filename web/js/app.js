@@ -11,6 +11,7 @@ import { createFixtureEditor, createFixtureList } from './views/fixtures.js';
 import { createGroupEditor } from './views/groups.js';
 import { createLiveView } from './views/live.js';
 import { createSceneEditor, createSceneList } from './views/scenes.js';
+import { createShowView } from './views/show.js';
 import { createSwitchEditor } from './views/switches.js';
 
 const MESSAGE_MS = 5000;
@@ -20,7 +21,8 @@ const page = Object.fromEntries(
     .map((id) => [id, document.getElementById(id)]));
 
 // Each view returns its element and, if needed, tools for the header, controls
-// for the footer, showState(), showFrame(), isDirty() and destroy().
+// for the footer, showState(), showFrame(), isDirty() and destroy(). One with
+// keepsContent does not depend on the show and stays when the show changes.
 const views = {
   live: createLiveView,
   scenes: (context, id) => (id ? createSceneEditor(context, id) : createSceneList(context)),
@@ -28,6 +30,7 @@ const views = {
   // The lists of groups and switches are part of the fixture list.
   groups: (context, id) => (id ? createGroupEditor(context, id) : createFixtureList(context)),
   switches: (context, id) => (id ? createSwitchEditor(context, id) : createFixtureList(context)),
+  show: createShowView,
   audio: createAudioView,
   dmx: createDmxView,
 };
@@ -75,6 +78,17 @@ const app = {
       if (error.code === 'conflict') await resolveConflict();
       else showError(error);
       return null;
+    } finally {
+      --saving;
+    }
+  },
+  // For many edits in a row. Returns the result of the function.
+  async edit(run) {
+    ++saving;
+    try {
+      const result = await run();
+      await loadShow().catch(showError); // without a connection, it happens later
+      return result;
     } finally {
       --saving;
     }
@@ -188,7 +202,8 @@ function parseRoute() {
 
 // Shows new data, but never at the cost of unsaved input.
 async function refreshView() {
-  if (!isDirty()) await openView(true);
+  if (isDirty() || (view?.keepsContent && route === location.hash)) return;
+  await openView(true);
 }
 
 async function openView(isRefresh = false) {

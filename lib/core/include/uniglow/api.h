@@ -58,6 +58,8 @@ class Api {
   ApiResponse handleSwitch(const HttpRequest& request, std::string_view body, uint32_t id);
   ApiResponse handleSwitchState(const HttpRequest& request, std::string_view body, uint32_t id);
 
+  ApiResponse handleCheck(const HttpRequest& request, std::string_view body, std::string_view list);
+
   ApiResponse saveScene(const HttpRequest& request, std::string_view body, uint32_t id);
   ApiResponse saveFixture(const HttpRequest& request, std::string_view body, uint32_t id);
   ApiResponse saveGroup(const HttpRequest& request, std::string_view body, uint32_t id);

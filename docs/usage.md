@@ -138,6 +138,20 @@ Uniglow always sends the value, even without a scene and during a blackout. Scen
 
 > **Strobe programs:** a fixed value can start a program in the light. The flash limit of Uniglow does not cover it, see [Safety](#safety).
 
+## Back up and move a show
+
+Open **Show** in the menu. **Export the show** collects all fixtures, groups, scenes, switches and settings. Then choose **Download** for a file, or **Copy** for the text.
+
+To import a show, choose a file or paste its text and press **Check**. Uniglow checks everything before it changes anything, and shows what the show contains: the address of each light with its DIP switches, channels with a fixed value, and the names of everything else. Then choose:
+
+- **Add:** the current show stays. The new lights need free channels.
+- **Replace the show:** deletes all fixtures, groups, scenes and switches first. Export the current show before, because nothing else can bring it back. The lights go dark until you start a scene.
+- **Settings** such as the flash limit only change if you tick the box.
+
+Keep the page open until the import is done. If the connection breaks, Uniglow lists what is missing. Imported scenes do not start on their own, except in the [automatic mode](music.md#automatic-scene-changes) if they allow it.
+
+Uniglow only imports files in exactly its own format. An update can change it, and older exports then no longer work. The [description of the format](show-format.md) helps if you want to write or change a file yourself.
+
 ## Safety
 
 Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Effects never use the strobe channels of fixtures, because the limit does not cover them. Three things are not checked and can start a strobe program in the light: a [dimmer that can also strobe](#dimmers-that-can-also-strobe) without the right range, channels with a [fixed value](#channels-with-a-fixed-value) and [switches](#switches). Switches are a deliberate exception, because only a person can operate them, and a blackout stops them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
