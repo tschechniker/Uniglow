@@ -2,6 +2,7 @@
 #include <initializer_list>
 #include <new>
 #include <type_traits>
+#include <utility>
 
 #include "uniglow/show.h"
 
@@ -41,6 +42,13 @@ void fillHead(FixtureProfile& profile) {
   profile.mappings[8] = {Capability::GoboRotation, 10};
   profile.mappings[9] = {Capability::Prism, 11};
   profile.mappings[10] = {Capability::Zoom, 12};
+  const std::pair<const char*, uint8_t> gobos[] = {
+      {"Open", 0}, {"Stars", 40}, {"Rings", 80}, {"Spirals", 120}};
+  for (const auto& [name, value] : gobos) {
+    Gobo& gobo = profile.gobos[profile.goboCount++];
+    gobo.name.set(name);
+    gobo.value = value;
+  }
 }
 
 void addFixture(Show& show, const FixtureProfile& profile, uint32_t address, const char* name) {
@@ -123,17 +131,29 @@ SceneTarget& shapeBeam(Scene& scene, float zoom) {
                                  static_cast<uint16_t>(zoom * static_cast<float>(kFullValue)));
 }
 
+SceneTarget& chooseGobo(Scene& scene, const char* gobo) {
+  Name name;
+  name.set(gobo);
+  scene.chooseGobo(scene.targets[0], name);
+  return scene.targets[0];
+}
+
 }  // namespace
 
 void fillSampleShow(Show& show) {
-  FixtureProfile spot;
-  FixtureProfile head;
-  fillSpot(spot);
-  fillHead(head);
-  addFixture(show, spot, 1, "Spot 1");
-  addFixture(show, spot, 5, "Spot 2");
-  addFixture(show, head, 11, "Head 1");
-  addFixture(show, head, 24, "Head 2");
+  // One after the other, because they are large for the stack of a small device.
+  {
+    FixtureProfile spot;
+    fillSpot(spot);
+    addFixture(show, spot, 1, "Spot 1");
+    addFixture(show, spot, 5, "Spot 2");
+  }
+  {
+    FixtureProfile head;
+    fillHead(head);
+    addFixture(show, head, 11, "Head 1");
+    addFixture(show, head, 24, "Head 2");
+  }
   const uint32_t spots = addGroup(show, "Spots", {0, 1});
   const uint32_t heads = addGroup(show, "Heads", {2, 3});
 
@@ -197,14 +217,17 @@ void fillSampleShow(Show& show) {
       .beatsPerCycle = 4;
 
   shapeBeam(addScene("Wide", ScenePart::Beam, calm), 1.0F);
-  shapeBeam(addScene("Stars", ScenePart::Beam, calm), 0.6F)
-      .choose(Capability::Gobo, 40)
-      .choose(Capability::GoboRotation, kFullValue / 10);
+  Scene& stars = addScene("Stars", ScenePart::Beam, calm);
+  shapeBeam(stars, 0.6F);
+  chooseGobo(stars, "Stars").choose(Capability::GoboRotation, kFullValue / 10);
   shapeBeam(addScene("Narrow", ScenePart::Beam, normal), 0.1F);
-  shapeBeam(addScene("Rings", ScenePart::Beam, normal), 0.4F).choose(Capability::Gobo, 80);
+  Scene& rings = addScene("Rings", ScenePart::Beam, normal);
+  shapeBeam(rings, 0.4F);
+  chooseGobo(rings, "Rings");
   shapeBeam(addScene("Needles", ScenePart::Beam, strong), 0.0F).choose(Capability::Prism, 1);
-  shapeBeam(addScene("Whirl", ScenePart::Beam, strong), 0.5F)
-      .choose(Capability::Gobo, 120)
+  Scene& whirl = addScene("Whirl", ScenePart::Beam, strong);
+  shapeBeam(whirl, 0.5F);
+  chooseGobo(whirl, "Spirals")
       .choose(Capability::GoboRotation, kFullValue / 2)
       .choose(Capability::Prism, 1);
 }

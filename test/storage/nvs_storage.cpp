@@ -17,11 +17,11 @@ namespace {
 constexpr size_t kSmall = 16 * 4096;      // so that pages are reused often
 constexpr size_t kReal = 0x200000;        // as in partitions.csv
 // All limits used up, with names and numbers that need many characters.
-constexpr size_t kLargestFixture = 12000;
+constexpr size_t kLargestFixture = 13200;
 // The largest fixture uses 320 channels, so only one fits into the universe.
 // The others stay below this size on average.
 constexpr uint32_t kLargestFixtures = 1;
-constexpr size_t kOtherFixture = 1698;
+constexpr size_t kOtherFixture = 2860;
 constexpr size_t kLargestGroup = 1000;
 constexpr size_t kLargestSwitch = 2000;
 

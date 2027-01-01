@@ -117,8 +117,9 @@ def create_spot(api):
         "name": "Profile spot", "address": 101, "footprint": len(functions), "shutterOpen": 255, "shutterClosed": 0,
         "beam": {"goboRotation": {"stop": 0, "low": 10, "high": 120}, "prism": {"low": 0, "high": 128},
                  "zoom": {"low": 0, "high": 255, "rest": 0.3}},
+        "gobos": [{"name": name, "value": 20 * i} for i, name in enumerate(("Open", "Stars", "Rings", "Leaves"))],
         "channels": [{"type": name, "channel": i} for i, name in enumerate(functions, 1)]})["id"]
-    scene = create_beam_scene(api, "Needles", {"fixture": spot}, {"zoom": 0.15, "gobo": 40, "prism": 1})
+    scene = create_beam_scene(api, "Needles", {"fixture": spot}, {"zoom": 0.15, "gobo": "Stars", "prism": 1})
     return {"spot": spot, "scene": scene}
 
 
@@ -384,6 +385,7 @@ PARTS = [
     ("fixture", "fixtures/3", 560, "#view .panel:nth-of-type(2)"),
     ("dmx", "dmx", 560, "#view > *"),
     ("beam", "fixtures/{spot}", 560, ".channels li:nth-of-type(7)"),
+    ("gobos", "fixtures/{spot}", 440, ".channels li:nth-of-type(6)"),
     ("beam-scene", "scenes/{scene}", 560, ".panel:has(.setting)"),
 ]
 
@@ -409,7 +411,8 @@ def take_pictures(browser, address, api):
         browser.open(address + view.format(**(spot or {})), PART_WIDTH, height, 2)
         browser.run("for (const bar of document.querySelectorAll('header, footer')) bar.style.display = 'none';")
         if spot:
-            browser.run("document.querySelector('.beam[data-function=zoom]')?.toggleAttribute('open', true);")
+            browser.run("document.querySelector(`.beam[data-function=${args[0]}]`)?.toggleAttribute('open', true);",
+                        "gobo" if name == "gobos" else "zoom")
         browser.scroll(top)
         yield name, browser.picture()
         if spot:

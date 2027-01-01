@@ -46,19 +46,19 @@ export function numberInput({ value, min, max, step = 1, onChange }) {
   return input;
 }
 
-export function nameInput(value, onChange) {
-  const input = el('input', { type: 'text', value, maxLength: MAX_NAME_BYTES, required: true, autocomplete: 'off' });
+export function nameInput(value, onChange, maxBytes = MAX_NAME_BYTES) {
+  const input = el('input', { type: 'text', value, maxLength: maxBytes, required: true, autocomplete: 'off' });
   input.addEventListener('input', () => {
     const text = input.value.trim();
     const bytes = new TextEncoder().encode(text).length;
-    input.setCustomValidity(bytes > MAX_NAME_BYTES ? t('form.nameTooLong') : '');
+    input.setCustomValidity(bytes > maxBytes ? t('form.nameTooLong') : '');
     onChange(text);
   });
   return input;
 }
 
-export function isNameValid(name) {
-  return name !== '' && new TextEncoder().encode(name).length <= MAX_NAME_BYTES;
+export function isNameValid(name, maxBytes = MAX_NAME_BYTES) {
+  return name !== '' && new TextEncoder().encode(name).length <= maxBytes;
 }
 
 // A save button that can be switched off. It keeps the keyboard focus then,

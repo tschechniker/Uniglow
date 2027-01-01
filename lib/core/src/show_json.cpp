@@ -79,6 +79,10 @@ bool readName(const JsonValue& value, Name& name) {
   return value.getText(buffer, sizeof(buffer), text) && name.set(text);
 }
 
+bool readGoboName(const JsonValue& value, Name& name) {
+  return readName(value, name) && name.view().size() <= kMaxGoboNameBytes;
+}
+
 bool findCapability(std::string_view name, Capability& result) {
   for (size_t i = 0; i < kCapabilityCount; ++i) {
     result = static_cast<Capability>(i);
@@ -279,13 +283,19 @@ bool readDimmer(const JsonValue& value, DimmerEffect& dimmer) {
          dimmer.isValid();
 }
 
-bool readBase(const JsonValue& value, SceneTarget& target) {
+bool readBase(const JsonValue& value, Scene& scene, SceneTarget& target) {
   if (!value.is(JsonType::Object)) return false;
   target.base = FixtureState();
   target.chosen = CapabilitySet();
+  target.gobo = SceneTarget::kNone;
   for (JsonValue v = value.first(); v.exists(); v = v.next()) {
     Capability capability = Capability::Dimmer;
     if (!findCapability(v.key(), capability)) return false;
+    if (capability == Capability::Gobo && v.is(JsonType::String)) {
+      Name name;
+      if (!readGoboName(v, name) || !scene.chooseGobo(target, name)) return false;
+      continue;
+    }
     uint16_t number = 0;
     if (isDiscrete(capability)) {
       uint32_t whole = 0;
@@ -314,10 +324,10 @@ bool readEffect(const JsonValue& value, uint8_t count, int8_t& result) {
 }
 
 // Everything but the id.
-bool readTarget(const JsonValue& value, const Scene& scene, SceneTarget& target) {
+bool readTarget(const JsonValue& value, Scene& scene, SceneTarget& target) {
   return hasOnlyMembers(value, {"group", "fixture", "base", "gradient", "gradientOffset", "movement",
                                 "movementOffset", "dimmer", "dimmerOffset"}) &&
-         readBase(value["base"], target) &&
+         readBase(value["base"], scene, target) &&
          readEffect(value["gradient"], scene.gradientCount, target.gradient) &&
          readOffset(value["gradientOffset"], target.gradientOffset) &&
          readEffect(value["movement"], scene.movementCount, target.movement) &&
@@ -533,6 +543,23 @@ CapabilitySet beamOf(const FixtureProfile& profile) {
   return result;
 }
 
+// Fixtures without names for their gobos do not have them.
+bool readGobos(const JsonValue& value, FixtureProfile& profile) {
+  if (!value.exists()) return true;
+  if (!value.is(JsonType::Array)) return false;
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    if (profile.goboCount >= profile.gobos.size()) return false;
+    Gobo& gobo = profile.gobos[profile.goboCount++];
+    uint32_t number = 0;
+    if (!hasOnlyMembers(v, {"name", "value"}) || !readGoboName(v["name"], gobo.name) ||
+        !readWhole(v["value"], 0, 255, number)) {
+      return false;
+    }
+    gobo.value = static_cast<uint8_t>(number);
+  }
+  return profile.isValid();  // no name twice, and there is a channel
+}
+
 // Functions without values keep the usual ones.
 bool readBeam(const JsonValue& value, FixtureProfile& profile) {
   if (!value.exists()) return true;
@@ -590,6 +617,16 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
       .member("tiltRange", uint32_t{profile.motion.tilt});
   const CapabilitySet beam = beamOf(profile);
   if (!beam.isEmpty()) writeBeam(json, profile, beam);
+  if (profile.goboCount > 0) {
+    json.key("gobos").beginArray();
+    for (size_t i = 0; i < profile.goboCount; ++i) {
+      json.beginObject()
+          .member("name", profile.gobos[i].name.view())
+          .member("value", uint32_t{profile.gobos[i].value})
+          .endObject();
+    }
+    json.endArray();
+  }
   if (hasSections) {
     json.key("sections").beginArray();
     for (size_t i = 0; i < profile.sectionCount; ++i) {
@@ -653,7 +690,7 @@ bool readSections(const JsonValue& value, FixtureDraft& draft) {
 bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& problem) {
   if (!hasOnlyMembers(value, {"id", "revision", "name", "address", "footprint", "shutterOpen",
                               "shutterClosed", "dimmerOff", "dimmerLow", "dimmerHigh", "panRange",
-                              "tiltRange", "beam", "sections", "channels"})) {
+                              "tiltRange", "beam", "gobos", "sections", "channels"})) {
     return fail(problem, {}, "unknown_field");
   }
   if (!readName(value["name"], draft.name)) return fail(problem, "name");
@@ -736,7 +773,8 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
     }
   }
   if (!profile.isValid()) return fail(problem, "channels");
-  return readBeam(value["beam"], profile) || fail(problem, "beam");
+  if (!readBeam(value["beam"], profile)) return fail(problem, "beam");
+  return readGobos(value["gobos"], profile) || fail(problem, "gobos");
 }
 
 // --- Scenes ---
@@ -838,6 +876,10 @@ void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
     json.key("base").beginObject();
     for (size_t k = 0; k < kCapabilityCount; ++k) {
       const auto capability = static_cast<Capability>(k);
+      if (capability == Capability::Gobo && target.gobo != SceneTarget::kNone) {
+        json.member("gobo", scene.gobos[static_cast<size_t>(target.gobo)].view());
+        continue;
+      }
       const uint16_t value = target.base.get(capability);
       if (value == defaults.get(capability) && !target.chosen.has(capability)) continue;
       if (isDiscrete(capability)) {
@@ -862,6 +904,7 @@ bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene
     return fail(problem, {}, "unknown_field");
   }
   scene.targetCount = scene.gradientCount = scene.movementCount = scene.dimmerCount = 0;
+  scene.goboCount = 0;
   if (!readName(value["name"], scene.name)) return fail(problem, "name");
   if (!readWhole(value["fadeMs"], 0, kMaxFadeMs, scene.fadeMs)) return fail(problem, "fadeMs");
   if (!readBeats(value["fadeBeats"], kMaxBeats, scene.fadeBeats)) return fail(problem, "fadeBeats");

@@ -345,6 +345,28 @@ static void test_largest_list_of_groups_fits() {
   bodyOf(send(HttpMethod::Get, "/api/groups"));
 }
 
+static void test_largest_list_of_gobos_fits() {
+  std::string gobos;
+  for (size_t i = 0; i < kMaxGobos; ++i) {
+    gobos += std::string(i > 0 ? "," : "") + R"({"name":")";
+    for (size_t k = 0; k < kMaxGoboNameBytes - 2; ++k) gobos += "\\\"";
+    gobos += std::to_string(10 + i) + R"(","value":255})";
+  }
+  for (uint32_t id = 1; id <= 4; ++id) {
+    bodyOf(send(HttpMethod::Delete, ("/api/fixtures/" + std::to_string(id)).c_str()));
+  }
+  for (int i = 0; i < 64; ++i) {
+    bodyOf(send(HttpMethod::Post, "/api/fixtures",
+                R"({"name":"F","address":)" + std::to_string(i + 1) +
+                    R"(,"footprint":1,"shutterOpen":255,"shutterClosed":0,"gobos":[)" + gobos +
+                    R"(],"channels":[{"type":"gobo","channel":1}]})"),
+           201);
+  }
+  const std::string list = bodyOf(send(HttpMethod::Get, "/api/gobos"));
+  TEST_ASSERT_TRUE(list.substr(0, 27) == R"([{"fixture":25,"gobos":[["\)");
+  expectError(405, "method_not_allowed", send(HttpMethod::Post, "/api/gobos", "{}"));
+}
+
 // All scenes with all fixtures, and the live state of a full show.
 static void test_largest_answers_fit() {
   std::string scene = R"({"name":")";
@@ -591,6 +613,7 @@ int main() {
   RUN_TEST(test_fixture_life_cycle);
   RUN_TEST(test_group_life_cycle);
   RUN_TEST(test_largest_list_of_groups_fits);
+  RUN_TEST(test_largest_list_of_gobos_fits);
   RUN_TEST(test_largest_answers_fit);
   RUN_TEST(test_settings_and_simulation);
   RUN_TEST(test_audio_sources);

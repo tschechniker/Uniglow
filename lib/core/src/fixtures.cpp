@@ -68,6 +68,13 @@ FixtureState FixtureProfile::restState() const {
   return state;
 }
 
+const Gobo* FixtureProfile::findGobo(std::string_view name) const {
+  const auto end = gobos.begin() + goboCount;
+  const auto found = std::find_if(gobos.begin(), end,
+                                  [&](const Gobo& gobo) { return gobo.name.view() == name; });
+  return found == end ? nullptr : &*found;
+}
+
 bool FixtureProfile::isValid() const {
   if (footprint < 1 || footprint > kUniverseSize) return false;
   if (mappingCount > mappings.size()) return false;
@@ -116,6 +123,17 @@ bool FixtureProfile::isValid() const {
   }
   for (size_t i = 0; i < sectionCount; ++i) {
     if (!hasChannel[i] && (sectionCount > 1 || mappingCount > 0)) return false;
+  }
+  if (goboCount > gobos.size()) return false;
+  const auto isGobo = [](const ChannelMapping& mapping) {
+    return mapping.capability == Capability::Gobo;
+  };
+  if (goboCount > 0 && std::none_of(mappings.begin(), mappings.begin() + mappingCount, isGobo)) {
+    return false;
+  }
+  for (size_t i = 0; i < goboCount; ++i) {
+    const std::string_view name = gobos[i].name.view();
+    if (name.empty() || name.size() > kMaxGoboNameBytes || findGobo(name) != &gobos[i]) return false;
   }
   if (fixedCount > fixedChannels.size()) return false;
   for (size_t i = 0; i < fixedCount; ++i) {

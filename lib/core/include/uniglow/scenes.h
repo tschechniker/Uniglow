@@ -13,6 +13,7 @@ namespace uniglow {
 
 constexpr size_t kMaxSceneEffects = 8;  // per scene and effect type
 constexpr size_t kMaxSceneTargets = 64;
+constexpr size_t kMaxSceneGobos = 16;
 
 // A scene controls one or more parts of its fixtures. Different scenes can
 // control the parts of the same fixture at the same time.
@@ -45,6 +46,9 @@ struct SceneTarget {
   int8_t gradient = kNone;  // index in Scene::gradients
   int8_t movement = kNone;  // index in Scene::movements
   int8_t dimmer = kNone;    // index in Scene::dimmers, scales the base dimmer
+  // Index in Scene::gobos, replaces the one in base. Each fixture uses its own
+  // value for this name, or none if it does not have such a gobo.
+  int8_t gobo = kNone;
   // Shift within the cycle, in addition to the spread of the effect.
   uint32_t gradientOffset = 0;
   uint32_t movementOffset = 0;
@@ -57,6 +61,7 @@ struct SceneTarget {
   SceneTarget& choose(Capability capability, uint16_t value) {
     base.set(capability, value);
     chosen.add(capability);
+    if (capability == Capability::Gobo) gobo = kNone;
     return *this;
   }
 };
@@ -87,10 +92,12 @@ struct Scene {
   std::array<ColorGradient, kMaxSceneEffects> gradients{};
   std::array<Movement, kMaxSceneEffects> movements{};
   std::array<DimmerEffect, kMaxSceneEffects> dimmers{};
+  std::array<Name, kMaxSceneGobos> gobos{};  // the names that the targets use
   uint8_t targetCount = 0;
   uint8_t gradientCount = 0;
   uint8_t movementCount = 0;
   uint8_t dimmerCount = 0;
+  uint8_t goboCount = 0;
   uint32_t fadeMs = 2000;  // how long it takes to fade to this scene
   uint8_t fadeBeats = 0;   // not 0: fade for this many beats instead
   SceneAutomation automation{};
@@ -100,6 +107,10 @@ struct Scene {
     parts[static_cast<size_t>(part)] = enabled;
     return *this;
   }
+
+  // Chooses a gobo by its name for this target of the scene. Returns false if the
+  // scene already uses too many names.
+  bool chooseGobo(SceneTarget& target, const Name& wanted);
 
   // True if the scene controls something, all counts and references are in
   // range and no target appears twice. Does not check whether targets exist.

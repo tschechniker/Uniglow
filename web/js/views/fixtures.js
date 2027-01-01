@@ -6,8 +6,8 @@ import {
 import { createDipSwitches } from '../dip-switches.js';
 import { el } from '../dom.js';
 import {
-  BEAM, FILTERS, findOverlaps, FIXED, fromFunctions, FUNCTION_GROUPS, hasLight, lastChannel, MAX_FUNCTIONS,
-  MAX_SECTIONS, nextFreeAddress, sectionIds, SHAREABLE, SHARED, TEMPLATES, toFixedValues, toFunctions, toSectionNumbers,
+  BEAM, FILTERS, findOverlaps, FIXED, fromFunctions, FUNCTION_GROUPS, hasLight, lastChannel, loadGobos,
+  MAX_FUNCTIONS, MAX_GOBO_BYTES, MAX_GOBOS, MAX_SECTIONS, nextFreeAddress, sectionIds, SHAREABLE, SHARED, TEMPLATES, toFixedValues, toFunctions, toSectionNumbers,
   UNIVERSE,
 } from '../fixture-model.js';
 import { t } from '../i18n.js';
@@ -56,6 +56,7 @@ export async function createFixtureEditor(app, id) {
   const fixture = isNew
     ? { name: '', address: 1, footprint: 4, shutterOpen: 255, shutterClosed: 0, ...DIMMER_RANGE, panRange: 540, tiltRange: 270, channels: [] }
     : await request('GET', `api/fixtures/${id}`);
+  const otherGobos = await loadGobos(app.devices.filter((device) => device.id !== fixture.id));
   const model = {
     name: fixture.name,
     address: fixture.address,
@@ -70,6 +71,7 @@ export async function createFixtureEditor(app, id) {
     tiltRange: fixture.tiltRange,
     beam: Object.fromEntries(Object.entries(BEAM).map(([name, usual]) => [name, { ...usual, ...fixture.beam?.[name] }])),
   };
+  model.gobos = (fixture.gobos ?? []).map((gobo) => ({ ...gobo }));
   let { revision } = fixture;
   let sectionCount = model.sectionNames.length;
   const savedCount = isNew ? 0 : sectionCount;
@@ -103,6 +105,7 @@ export async function createFixtureEditor(app, id) {
       ...Object.fromEntries([...Object.keys(DIMMER_RANGE), ...Object.values(RANGES)].map(
         (key) => [key, Number.isInteger(model[key]) ? model[key] : fixture[key]])),
       beam: Object.fromEntries(beamFunctions(current.functions).map((name) => [name, model.beam[name]])),
+      ...(current.functions.includes('gobo') && { gobos: model.gobos }),
       ...(sectionCount > 1 && { sections: current.sectionNames.map((name) => ({ name })) }),
       channels: fromFunctions(current),
     };
@@ -178,6 +181,14 @@ export async function createFixtureEditor(app, id) {
       if (!Object.values(model.beam[name]).every(Number.isFinite)) {
         problems.push(t('fixtures.beamInvalid', { name: functionName(name) }));
       }
+    }
+    if (functions.includes('gobo')) {
+      if (!model.gobos.every(({ name, value }) => isNameValid(name, MAX_GOBO_BYTES) && Number.isInteger(value))) {
+        problems.push(t('fixtures.goboInvalid'));
+      }
+      const names = model.gobos.map(({ name }) => name);
+      const twice = names.find((name, i) => name && names.indexOf(name) !== i);
+      if (twice) problems.push(t('fixtures.goboTwice', { name: twice }));
     }
     // An invalid number is only a problem while its field is visible.
     if (Object.entries(RANGES).some(([name, key]) => functions.includes(name) && !Number.isInteger(model[key]))) {
@@ -335,11 +346,11 @@ export async function createFixtureEditor(app, id) {
     const functions = model.functions.map((_, i) => functionOf(i));
     [...channels.children].forEach((row, i) => {
       const name = functions[i];
-      const shown = name in BEAM && functions.indexOf(name) === i ? name : '';
+      const shown = (name in BEAM || name === 'gobo') && functions.indexOf(name) === i ? name : '';
       const current = row.querySelector('.beam');
       if ((current?.dataset.function ?? '') === shown) return;
       current?.remove();
-      if (shown) row.append(createBeamValues(shown));
+      if (shown) row.append(shown === 'gobo' ? createGobos() : createBeamValues(shown));
     });
   }
 
@@ -374,6 +385,89 @@ export async function createFixtureEditor(app, id) {
         }))));
     element.dataset.function = name;
     return element;
+  }
+
+  // The names of the gobos, so that scenes can offer them instead of numbers.
+  function createGobos() {
+    const summary = el('span', {});
+    const list = el('div', { className: 'stack tight' });
+    const suggestions = el('datalist', { id: 'gobo-names' }, ...[...new Set(
+      [...otherGobos.values()].flat().map(({ name }) => name))].map((name) => el('option', { value: name })));
+    const describe = () => {
+      summary.textContent = model.gobos.length > 0
+        ? model.gobos.map(({ name, value }) => `${name || '?'} ${Number.isInteger(value) ? value : '?'}`).join(' · ')
+        : t('gobos.none');
+      copy.element.hidden = copy.lists.every((gobos) => JSON.stringify(gobos) === JSON.stringify(model.gobos));
+      add.hidden = model.gobos.length >= MAX_GOBOS;
+    };
+    const changed = () => {
+      describe();
+      update();
+    };
+    const add = button(t('gobos.add'), () => {
+      model.gobos.push({ name: '', value: NaN });
+      renderList();
+      changed();
+      list.lastElementChild.querySelector('input').focus();
+    });
+    const copy = createGoboCopy(() => {
+      renderList();
+      changed();
+      add.focus();
+    });
+
+    function renderList() {
+      list.replaceChildren(...model.gobos.map((gobo, i) => {
+        const name = nameInput(gobo.name, (text) => { gobo.name = text; changed(); }, MAX_GOBO_BYTES);
+        name.setAttribute('list', suggestions.id);
+        name.placeholder = t('form.name');
+        name.ariaLabel = t('gobos.name', { number: i + 1 });
+        const value = numberInput({
+          value: Number.isInteger(gobo.value) ? gobo.value : '',
+          min: 0,
+          max: 255,
+          onChange: (number) => { gobo.value = number; changed(); },
+        });
+        value.placeholder = 'DMX';
+        value.ariaLabel = t('gobos.value', { number: i + 1 });
+        const remove = button('×', () => {
+          model.gobos.splice(i, 1);
+          renderList();
+          changed();
+          add.focus();
+        }, 'quiet');
+        remove.ariaLabel = remove.title = t('gobos.remove', { number: i + 1 });
+        return el('div', { className: 'gobo' }, name, value, remove);
+      }));
+    }
+
+    const element = el('details', { className: 'beam' }, el('summary', {}, summary),
+      el('div', { className: 'stack tight' }, el('small', {}, t('gobos.hint')), list, add, copy.element, suggestions));
+    element.dataset.function = 'gobo';
+    renderList();
+    describe();
+    return element;
+  }
+
+  // Lights of the same type have the same gobos, so each list appears once.
+  function createGoboCopy(onCopy) {
+    const choices = new Map();
+    for (const device of app.devices) {
+      const gobos = otherGobos.get(device.id);
+      if (!gobos) continue;
+      const key = JSON.stringify(gobos);
+      choices.set(key, { gobos, names: [...(choices.get(key)?.names ?? []), device.name] });
+    }
+    const entries = [...choices.values()];
+    const choice = select(
+      [['', t('gobos.copy')], ...entries.map(({ names }, i) => [i, names.join(', ')])], '', (i) => {
+        if (i === '') return;
+        model.gobos = entries[i].gobos.map((gobo) => ({ ...gobo }));
+        choice.value = '';
+        onCopy();
+      });
+    choice.ariaLabel = t('gobos.copy');
+    return { element: choice, lists: entries.map(({ gobos }) => gobos) };
   }
 
   function renderShutter() {

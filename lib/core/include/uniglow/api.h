@@ -64,6 +64,7 @@ class Api {
   ApiResponse saveSwitch(const HttpRequest& request, std::string_view body, uint32_t id);
   ApiResponse listScenes();
   ApiResponse listFixtures();
+  ApiResponse handleGobos(const HttpRequest& request);
   ApiResponse listGroups();
   ApiResponse listSwitches();
   ApiResponse showScene(uint32_t id, uint16_t status = 200);

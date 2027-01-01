@@ -25,6 +25,9 @@ static void test_sample_show_is_valid() {
   for (size_t i = 0; i < show->sceneCount; ++i) {
     TEST_ASSERT_TRUE(show->scenes[i].isValid());
     TEST_ASSERT_FALSE(show->scenes[i].name.view().empty());
+    for (size_t k = 0; k < show->scenes[i].goboCount; ++k) {
+      TEST_ASSERT_NOT_NULL(show->patch.profile(2).findGobo(show->scenes[i].gobos[k].view()));
+    }
   }
   // For each part, the automation can change between scenes in all music.
   for (size_t part = 0; part < kScenePartCount; ++part) {

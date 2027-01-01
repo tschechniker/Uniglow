@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the interface knows about fixtures and DMX addresses.
+import { request } from './api.js';
 
 export const UNIVERSE = 512;
 export const MAX_FUNCTIONS = 128;
@@ -41,6 +42,8 @@ export const BEAM = {
   prismRotation: { stop: 0, low: 0, high: 255 },
   colorTemperature: { low: 255, high: 0, rest: 1 },
 };
+export const MAX_GOBOS = 16; // with a name, per fixture
+export const MAX_GOBO_BYTES = 24;
 // Everything that scenes control.
 export const ALL_CAPABILITIES = [...CAPABILITIES, ...Object.keys(BEAM)];
 
@@ -72,6 +75,14 @@ export const sectionIds = (device) => device.sections?.map(({ id }) => id) ?? [d
 export function capabilitiesOf(fixture) {
   const names = fixture.channels.map((name) => FILTERS[name] ?? name);
   return ALL_CAPABILITIES.filter((name) => names.includes(name));
+}
+
+// The named gobos of each fixture that has some, also by the ids of its sections.
+export async function loadGobos(devices) {
+  const lists = new Map((await request('GET', 'api/gobos')).map(({ fixture, gobos }) => [
+    fixture, gobos.map(([name, value]) => ({ name, value }))]));
+  return new Map(devices.filter(({ id }) => lists.has(id)).flatMap(
+    (device) => sectionIds(device).map((id) => [id, lists.get(device.id)])));
 }
 
 export function hasLight(capabilities) {

@@ -372,6 +372,7 @@ summary strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .channels label { display: grid; grid-template-columns: 7.5rem 1fr; align-items: center; gap: .5rem; }
 .beam summary { justify-content: start; min-height: 2.75rem; color: var(--muted); }
 .beam label { margin-top: .5rem; }
+.gobo { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem auto; gap: .5rem; }
 .number { font-variant-numeric: tabular-nums; color: var(--muted); }
 
 /* The channels of a switch: two lines each, one on wide screens. */

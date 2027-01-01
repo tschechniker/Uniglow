@@ -114,6 +114,11 @@ void SceneUses::resolve(const Show& show, const Scene& scene) {
         if (!hasOwnRest(capability) || target.chosen.has(capability)) continue;
         use.base.set(capability, patch.profile(fixture).beam[capability].rest);
       }
+      if (target.gobo != kNone) {
+        const Name& name = scene.gobos[static_cast<size_t>(target.gobo)];
+        const Gobo* gobo = patch.profile(fixture).findGobo(name.view());
+        use.base.set(Capability::Gobo, gobo ? gobo->value : 0);
+      }
       if (isUsed(ScenePart::Color, target.gradient)) {
         const auto effect = static_cast<size_t>(target.gradient);
         use.gradient = target.gradient;

@@ -456,6 +456,29 @@ class EventsTest(ServerTest):
         self.api("POST", "/api/layers", {"clear": "beam"})
         events.wait_for("dmx", lambda data: data.endswith("0064bf00"))
 
+    def test_gobos_with_names(self):
+        ids = []
+        for address, value in ((509, 30), (511, 200)):
+            fixture = self.api("POST", "/api/fixtures", {
+                "name": "Spot", "address": address, "footprint": 2, "shutterOpen": 255, "shutterClosed": 0,
+                "gobos": [{"name": "Open", "value": 0}, {"name": "Blätter", "value": value}],
+                "channels": [{"type": "dimmer", "channel": 1}, {"type": "gobo", "channel": 2}]}, 201)
+            self.addCleanup(self.api, "DELETE", f"/api/fixtures/{fixture['id']}")
+            ids.append(fixture["id"])
+        self.assertIn({"fixture": ids[1], "gobos": [["Open", 0], ["Blätter", 200]]}, self.api("GET", "/api/gobos"))
+        # The same name has another value for each light.
+        scene = self.api("POST", "/api/scenes", {
+            "name": "Forest", "parts": ["beam"], "fadeMs": 0, "fadeBeats": 0,
+            "gradients": [], "movements": [], "dimmers": [], "targets": [{
+                "fixture": fixture, "base": {"gobo": "Blätter"},
+                "gradient": None, "gradientOffset": 0, "movement": None, "movementOffset": 0,
+                "dimmer": None, "dimmerOffset": 0} for fixture in ids]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/scenes/{scene['id']}")
+        self.assertEqual({"gobo": "Blätter"}, scene["targets"][0]["base"])
+        events = self.events("/api/events/dmx")
+        self.api("POST", "/api/layers", {"scene": scene["id"]})
+        events.wait_for("dmx", lambda data: (data[-6:-4], data[-2:]) == ("1e", "c8"))
+
     def test_dimmer_range(self):
         fixture = self.api("POST", "/api/fixtures", {
             "name": "Spot", "address": 512, "footprint": 1, "shutterOpen": 255, "shutterClosed": 0,
@@ -752,7 +775,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (16, "newer")):
+        for version, name in ((3, "older"), (17, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 

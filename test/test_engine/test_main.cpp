@@ -1232,6 +1232,43 @@ static void test_scenes_control_the_beam() {
   expect({0, 255, 0, 0, 191, 0});
 }
 
+static void test_gobos_have_the_same_name_but_other_values() {
+  Fixture f;
+  const auto lightWith = [](std::initializer_list<std::pair<const char*, uint8_t>> gobos) {
+    FixtureProfile profile = profileOf({Capability::Gobo});
+    for (const auto& [name, value] : gobos) {
+      Gobo& gobo = profile.gobos[profile.goboCount++];
+      gobo.name.set(name);
+      gobo.value = value;
+    }
+    return profile;
+  };
+  f.addFixture(lightWith({{"Open", 5}, {"Stars", 40}}), 1);
+  f.addFixture(lightWith({{"Stars", 200}, {"Rings", 90}}), 2);
+  f.addFixture(lightWith({{"Rings", 70}}), 3);  // has no stars
+  Scene& scene = f.scenes[0];
+  scene = Scene();
+  scene.control(ScenePart::Beam);
+  scene.fadeMs = 0;
+  scene.targetCount = 3;
+  Name stars;
+  stars.set("Stars");
+  for (uint32_t i = 0; i < 3; ++i) {
+    scene.targets[i].id = i + 2;
+    scene.chooseGobo(scene.targets[i], stars);
+  }
+  TestEngine engine(f);
+  uint32_t now = 0;
+  engine.update(now);
+  engine.selectScene(0);
+  runTo(engine, now, 100);
+  TEST_ASSERT_EQUAL_UINT8(40, engine.universe().get(0));
+  TEST_ASSERT_EQUAL_UINT8(200, engine.universe().get(1));
+  TEST_ASSERT_EQUAL_UINT8(0, engine.universe().get(2));
+  scene.targets[0].choose(Capability::Gobo, 77);  // a number replaces the name
+  TEST_ASSERT_EQUAL_INT8(SceneTarget::kNone, scene.targets[0].gobo);
+}
+
 static void test_color_temperature_belongs_to_the_color() {
   Fixture f;
   FixtureProfile light = profileOf({Capability::Dimmer, Capability::ColorTemperature});
@@ -1439,6 +1476,7 @@ int main() {
   RUN_TEST(test_filters_without_a_dimmer_get_dark);
   RUN_TEST(test_beam_stays_at_rest);
   RUN_TEST(test_scenes_control_the_beam);
+  RUN_TEST(test_gobos_have_the_same_name_but_other_values);
   RUN_TEST(test_color_temperature_belongs_to_the_color);
   RUN_TEST(test_flash_limit_covers_several_scenes);
   RUN_TEST(test_edits_only_affect_their_own_layers);
