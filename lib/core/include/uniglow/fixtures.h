@@ -4,9 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "uniglow/dmx.h"
 #include "uniglow/effects.h"
+#include "uniglow/name.h"
 
 namespace uniglow {
 
@@ -196,6 +198,17 @@ class BeamRanges {
   std::array<BeamRange, kBeamCount> ranges_{};
 };
 
+constexpr size_t kMaxGobos = 16;
+// So that the lists of all fixtures fit into one answer of the Api.
+constexpr size_t kMaxGoboNameBytes = 24;
+
+// A place on the gobo wheel. Scenes refer to it by name, so that the same scene
+// fits lights with different wheels.
+struct Gobo {
+  Name name;
+  uint8_t value = 0;  // raw DMX
+};
+
 // The channel layout of a fixture type. Its sections, for example the parts of
 // an LED bar, are controlled like separate fixtures.
 struct FixtureProfile {
@@ -213,6 +226,9 @@ struct FixtureProfile {
   DimmerRange dimmer{};
   BeamRanges beam{};     // of all channels with the same function
   MotionRange motion{};  // only matters with pan or tilt
+  // Only with a channel for the gobo. Each name appears once.
+  uint8_t goboCount = 0;
+  std::array<Gobo, kMaxGobos> gobos{};
 
   // A fixture without sections may have no function at all, for example a fog
   // machine that only a switch controls.
@@ -221,6 +237,8 @@ struct FixtureProfile {
   CapabilitySet capabilities(size_t section = 0) const;
   // True if the section mixes its colors with cyan, magenta and yellow.
   bool hasFilters(size_t section) const;
+  // The gobo with this name, or nullptr.
+  const Gobo* findGobo(std::string_view name) const;
   // Dark, and the beam as it is without a scene.
   FixtureState restState() const;
 };

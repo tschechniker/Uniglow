@@ -5,7 +5,7 @@ import {
   ask, button, checkbox, editorBar, field, isNameValid, nameInput, numberInput, select,
 } from '../controls.js';
 import { el } from '../dom.js';
-import { sectionIds } from '../fixture-model.js';
+import { capabilitiesOf, loadGobos, sectionIds } from '../fixture-model.js';
 import { formatNumber, t } from '../i18n.js';
 import {
   capabilitiesOfAll, createLayers, fixturesOfGroups, PART_CAPABILITIES, PARTS, suits, targetNames, usefulParts,
@@ -251,8 +251,8 @@ function hexPart(value) {
 
 export async function createSceneEditor(app, id) {
   const isNew = id === 'new';
-  const [effects, loaded] = await Promise.all([
-    request('GET', 'api/effects'), isNew ? newScene(app) : request('GET', `api/scenes/${id}`)]);
+  const [effects, namedGobos, loaded] = await Promise.all([
+    request('GET', 'api/effects'), loadGobos(app.devices), isNew ? newScene(app) : request('GET', `api/scenes/${id}`)]);
   const { id: sceneId, revision: loadedRevision, ...scene } = loaded;
   let revision = loadedRevision;
   let saved = isNew ? '' : JSON.stringify(withoutUnusedParts(scene));
@@ -278,6 +278,12 @@ export async function createSceneEditor(app, id) {
   const targetCapabilities = (target) => {
     const ids = fixtureIdsOf(target);
     return capabilitiesOfAll(app.fixtures.filter(({ id: fixture }) => ids.includes(fixture)));
+  };
+
+  const gobosOf = (target) => {
+    const ids = fixtureIdsOf(target);
+    return app.fixtures.filter((fixture) => ids.includes(fixture.id) && capabilitiesOf(fixture).includes('gobo'))
+      .map((fixture) => namedGobos.get(fixture.id) ?? []);
   };
 
   // --- Effects ---
@@ -762,7 +768,7 @@ export async function createSceneEditor(app, id) {
     return list.find((entry) => entry.id === (target.group ?? target.fixture))?.name ?? '';
   }
 
-  const beam = createBeamEditor({ scene, capabilitiesOf: targetCapabilities, nameOf, changed });
+  const beam = createBeamEditor({ scene, capabilitiesOf: targetCapabilities, nameOf, gobosOf, changed });
 
   function targetCard(target) {
     const capabilities = targetCapabilities(target);

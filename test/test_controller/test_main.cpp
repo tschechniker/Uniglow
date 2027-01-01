@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <pthread.h>
 #include <unity.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "uniglow/controller.h"
 
@@ -22,6 +25,9 @@ static void test_sample_show_is_valid() {
   for (size_t i = 0; i < show->sceneCount; ++i) {
     TEST_ASSERT_TRUE(show->scenes[i].isValid());
     TEST_ASSERT_FALSE(show->scenes[i].name.view().empty());
+    for (size_t k = 0; k < show->scenes[i].goboCount; ++k) {
+      TEST_ASSERT_NOT_NULL(show->patch.profile(2).findGobo(show->scenes[i].gobos[k].view()));
+    }
   }
   // For each part, the automation can change between scenes in all music.
   for (size_t part = 0; part < kScenePartCount; ++part) {
@@ -34,6 +40,43 @@ static void test_sample_show_is_valid() {
       TEST_ASSERT_EQUAL_INT(2, count);
     }
   }
+}
+
+// Returns how many bytes of its stack a thread needs for the function.
+static size_t stackUse(void* (*function)(void*), void* argument) {
+  static constexpr size_t kSize = 1024 * 1024;
+  static constexpr uint8_t kUnused = 0xA5;
+  const auto measure = [&](void* (*start)(void*)) {
+    std::vector<uint8_t> memory(kSize + 4096, kUnused);
+    uint8_t* const stack = memory.data() + 4096 - reinterpret_cast<uintptr_t>(memory.data()) % 4096;
+    pthread_attr_t attributes;
+    pthread_t thread;
+    TEST_ASSERT_EQUAL_INT(0, pthread_attr_init(&attributes));
+    TEST_ASSERT_EQUAL_INT(0, pthread_attr_setstack(&attributes, stack, kSize));
+    TEST_ASSERT_EQUAL_INT(0, pthread_create(&thread, &attributes, start, argument));
+    TEST_ASSERT_EQUAL_INT(0, pthread_join(thread, nullptr));
+    pthread_attr_destroy(&attributes);
+    const uint8_t* const used =
+        std::find_if(stack, stack + kSize, [](uint8_t byte) { return byte != kUnused; });
+    return static_cast<size_t>(stack + kSize - used);
+  };
+  const size_t empty = measure([](void*) -> void* { return nullptr; });
+  const size_t all = measure(function);
+  return all > empty ? all - empty : 0;
+}
+
+// The ESP32 creates the sample show whenever it starts, in a task with 8 KB of
+// stack. A single scene on the stack already takes most of it.
+static void test_sample_show_needs_little_stack() {
+  auto show = std::make_unique<Show>();
+  const size_t used = stackUse(
+      [](void* argument) -> void* {
+        fillSampleShow(*static_cast<Show*>(argument));
+        return nullptr;
+      },
+      show.get());
+  TEST_ASSERT_EQUAL_size_t(24, show->sceneCount);
+  TEST_ASSERT_LESS_THAN_size_t(4096, used);
 }
 
 static void test_changes_reach_the_next_frame() {
@@ -201,6 +244,7 @@ static void test_automation_changes_the_look() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sample_show_is_valid);
+  RUN_TEST(test_sample_show_needs_little_stack);
   RUN_TEST(test_changes_reach_the_next_frame);
   RUN_TEST(test_invalid_changes_have_no_effect);
   RUN_TEST(test_simulated_music_can_be_controlled);

@@ -64,17 +64,29 @@ uint8_t SceneAutomation::distance(EnergyLevel level) const {
   return static_cast<uint8_t>(smallest);
 }
 
+bool Scene::chooseGobo(SceneTarget& target, const Name& wanted) {
+  size_t index = 0;
+  while (index < goboCount && gobos[index].view() != wanted.view()) ++index;
+  if (index == gobos.size()) return false;
+  if (index == goboCount) gobos[goboCount++] = wanted;
+  target.choose(Capability::Gobo, 0);
+  target.gobo = static_cast<int8_t>(index);
+  return true;
+}
+
 bool Scene::isValid() const {
   if (!automation.isValid()) return false;
   if (std::none_of(parts.begin(), parts.end(), [](bool part) { return part; })) return false;
   if (targetCount > targets.size() || !areValid(gradients, gradientCount) ||
-      !areValid(movements, movementCount) || !areValid(dimmers, dimmerCount)) {
+      !areValid(movements, movementCount) || !areValid(dimmers, dimmerCount) ||
+      goboCount > gobos.size()) {
     return false;
   }
   for (size_t i = 0; i < targetCount; ++i) {
     const SceneTarget& target = targets[i];
     if (target.id == 0 || !isEffect(target.gradient, gradientCount) ||
-        !isEffect(target.movement, movementCount) || !isEffect(target.dimmer, dimmerCount)) {
+        !isEffect(target.movement, movementCount) || !isEffect(target.dimmer, dimmerCount) ||
+        !isEffect(target.gobo, goboCount)) {
       return false;
     }
     for (size_t k = 0; k < i; ++k) {

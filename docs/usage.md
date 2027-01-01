@@ -88,18 +88,30 @@ A blackout does not change these functions.
 
 ### Change the beam in scenes
 
-<img src="images/beam-scene.png" alt="A scene for the beam: zoom at 15 percent between narrow and wide, gobo 40 and the prism switched on. Below is a button to add a setting." width="480">
+<img src="images/beam-scene.png" alt="A scene for the beam: zoom at 15 percent between narrow and wide, the gobo “Stars” and the prism switched on. Below is a button to add a setting." width="480">
 
 Choose **Beam** in a scene. It starts empty, and **Add a setting** offers what the chosen lights can do. Everything that you do not add stays in the normal position of each light.
 
 - **One slider for all:** a setting applies to all chosen groups and fixtures that have this function, even if they use different DMX values. Open **Separately for each group and fixture** for exceptions.
 - **Combine freely:** start a beam scene with any color, brightness and movement. Without one, the beam is normal again.
 - **Fading:** zoom, focus, iris, frost and rotations fade, gobo and prism switch in the middle of it.
-- **Gobos** are numbers from 0 to 255 for now. The manual of the light says which value shows which one.
+- **Gobos** have a button for each [name that you gave them](#name-the-gobos). Without names, there is a slider for the DMX value from 0 to 255.
 - **Color temperature** belongs to the color. Set it in a scene for the color, under the settings for each group and fixture.
 - **Only where it is useful:** if no light has such a function, Uniglow does not show the beam in scenes.
 
 In earlier versions, the gobo belonged to the color. Scenes that have both now control color and beam, and look the same as before. Color scenes without a gobo no longer remove it: use **None** under **Beam**, or a scene for the beam.
+
+### Name the gobos
+
+<img src="images/gobos.png" alt="The gobo channel of a spotlight is open: a list with the names Open, Stars, Rings and Leaves and their DMX values, and a button to add a gobo." width="480">
+
+Open the line below the gobo channel in the fixture, and enter a name and the DMX value from the manual for each gobo that you use. Up to 16 are possible. Scenes then offer these names as buttons.
+
+- **The same name for the same gobo:** lights with different gobo wheels can share a scene. If both have “Stars”, one button chooses the right value for each of them.
+- **Several lights of the same type:** enter the names once. In the others, choose **Use the gobos of …** and save.
+- **Lights without this gobo** stay at DMX value 0. The scene tells you if that applies to some of them.
+- **After renaming a gobo,** choose it again in the scenes that use it. Changing only its DMX value needs nothing else.
+- **Scenes with a number** keep it. Choose a name there whenever you like.
 
 ### Set up the channels
 

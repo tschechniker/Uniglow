@@ -31,13 +31,47 @@ export function createBeamSlider(name, value, onInput) {
   return slider.element;
 }
 
-function createControl(name, value, onInput) {
-  const label = t(`function.${name}`);
-  if (name === 'gobo') {
-    const slider = createSlider({ label, min: 0, max: 255, format: (number) => formatNumber(number), onInput });
-    slider.set(value);
-    return slider.element;
+// Lights with names for their gobos have a button for each. lists has the named gobos of each light,
+// empty for lights without names. Those need the DMX value.
+function createGoboControl(label, value, onInput, lists) {
+  const slider = createSlider({
+    label: lists.some(({ length }) => length > 0) ? t('gobos.dmx') : label,
+    min: 0,
+    max: 255,
+    format: (number) => formatNumber(number),
+    onInput: (number) => { last = number; onInput(number); },
+  });
+  let last = typeof value === 'number' ? value : 0;
+  slider.set(last);
+  const names = [...new Set(lists.flat().map(({ name }) => name))];
+  if (typeof value === 'string' && !names.includes(value)) names.push(value);
+  if (names.length === 0) return slider.element;
+
+  const canUseNumber = typeof value === 'number' || lists.some(({ length }) => length === 0);
+  const note = el('small', { role: 'status' });
+  const chips = [...names, ...(canUseNumber ? [null] : [])].map((name) => {
+    const chip = button(name ?? t('gobos.dmx'), () => {
+      show(name);
+      onInput(name ?? last);
+    }, 'chip');
+    return [name, chip];
+  });
+  function show(chosen) {
+    for (const [name, chip] of chips) chip.ariaPressed = String(name === chosen);
+    slider.element.hidden = chosen !== null;
+    const count = lists.filter((gobos) => gobos.some(({ name }) => name === chosen)).length;
+    note.textContent = chosen === null || count === lists.length ? ''
+      : t(count === 0 ? 'gobos.missing' : 'gobos.partly');
   }
+  show(typeof value === 'string' ? value : null);
+  return el('div', { className: 'stack tight' }, el('span', {}, label),
+    el('div', { className: 'colors', role: 'group', ariaLabel: label }, ...chips.map(([, chip]) => chip)),
+    note, slider.element);
+}
+
+function createControl(name, value, onInput, lists) {
+  const label = t(`function.${name}`);
+  if (name === 'gobo') return createGoboControl(label, value, onInput, lists);
   if (name !== 'prism') return createBeamSlider(name, value, onInput);
   const choices = ['low', 'high'].map((end, i) => {
     const choice = button(t(`beam.prism.${end}`), () => {
@@ -51,8 +85,9 @@ function createControl(name, value, onInput) {
     el('div', { className: 'colors', role: 'group', ariaLabel: label }, ...choices));
 }
 
-// capabilitiesOf and nameOf tell about a target of the scene.
-export function createBeamEditor({ scene, capabilitiesOf, nameOf, changed }) {
+// capabilitiesOf, nameOf and gobosOf tell about a target of the scene. gobosOf returns the list of
+// named gobos for each light with a gobo.
+export function createBeamEditor({ scene, capabilitiesOf, nameOf, gobosOf, changed }) {
   const functions = PART_CAPABILITIES.beam;
   // What applies to all targets, also to those that are added later.
   const shared = new Map(functions.flatMap((name) => {
@@ -86,8 +121,13 @@ export function createBeamEditor({ scene, capabilitiesOf, nameOf, changed }) {
     for (const { base } of scene.targets) base[name] = value;
   }
 
+  function firstValue(name) {
+    const gobos = name === 'gobo' ? scene.targets.flatMap(gobosOf).flat() : [];
+    return (gobos.find(({ value }) => value > 0) ?? gobos[0])?.name ?? FIRST[name];
+  }
+
   function add(name) {
-    setAll(name, FIRST[name]);
+    setAll(name, firstValue(name));
     isChoosing = false;
     render();
     settings.querySelector(`[data-key="${name}"] :is(input, button)`).focus();
@@ -113,7 +153,7 @@ export function createBeamEditor({ scene, capabilitiesOf, nameOf, changed }) {
       renderSingle();
       showNotes();
       changed();
-    }), close, note);
+    }, scene.targets.flatMap(gobosOf)), close, note);
     setting.dataset.key = name;
     return setting;
   }
@@ -148,7 +188,7 @@ export function createBeamEditor({ scene, capabilitiesOf, nameOf, changed }) {
           target.base[name] = value;
           showNotes();
           changed();
-        }))))));
+        }, gobosOf(target)))))));
   }
 
   function render() {

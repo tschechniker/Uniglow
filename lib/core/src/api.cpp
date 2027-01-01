@@ -238,6 +238,7 @@ ApiResponse Api::handle(const HttpRequest& request, std::string_view body) {
   if (path == "/api/settings") return handleSettings(request, body);
   if (path == "/api/scenes") return handleScenes(request, body);
   if (path == "/api/fixtures") return handleFixtures(request, body);
+  if (path == "/api/gobos") return handleGobos(request);
   if (path == "/api/groups") return handleGroups(request, body);
   if (path == "/api/switches") return handleSwitches(request, body);
   if (path == "/api/effects") {
@@ -606,6 +607,28 @@ ApiResponse Api::listFixtures() {
     json.endArray();
     if (profile.sectionCount > 1) writeSections(json, show, i);
     json.endObject();
+  }
+  json.endArray();
+  return finish(json);
+}
+
+// The names and DMX values of all fixtures that have some, as pairs to save space.
+ApiResponse Api::handleGobos(const HttpRequest& request) {
+  if (request.method != HttpMethod::Get) return error(405, "method_not_allowed");
+  const Show& show = controller_.show();
+  JsonWriter json = writer();
+  json.beginArray();
+  for (size_t i = 0; i < show.patch.size(); ++i) {
+    if (!show.patch.isFixture(i) || show.patch.profile(i).goboCount == 0) continue;
+    const FixtureProfile& profile = show.patch.profile(i);
+    json.beginObject().member("fixture", show.fixtures[i].id).key("gobos").beginArray();
+    for (size_t k = 0; k < profile.goboCount; ++k) {
+      json.beginArray()
+          .value(profile.gobos[k].name.view())
+          .value(uint32_t{profile.gobos[k].value})
+          .endArray();
+    }
+    json.endArray().endObject();
   }
   json.endArray();
   return finish(json);

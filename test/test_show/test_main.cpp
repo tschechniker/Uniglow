@@ -891,6 +891,117 @@ static void test_beam_of_a_scene_survives() {
   TEST_ASSERT_FALSE(readsScene(replaced(text, "\"zoom\":0", "\"zoom\":1.5"), scene));
 }
 
+static void setGobos(FixtureProfile& profile,
+                     std::initializer_list<std::pair<const char*, uint8_t>> gobos) {
+  profile.goboCount = 0;
+  for (const auto& [name, value] : gobos) {
+    Gobo& gobo = profile.gobos[profile.goboCount++];
+    TEST_ASSERT_TRUE(gobo.name.set(name));
+    gobo.value = value;
+  }
+}
+
+static void test_gobo_names_survive_a_restart() {
+  FixtureDraft draft = dimmerAt(508);
+  draft.profile.footprint = 2;
+  draft.profile.mappings[1] = {Capability::Gobo, 1};
+  draft.profile.mappingCount = 2;
+  setGobos(draft.profile, {{"Stars", 255}, {"Blätter \"1\"", 0}});
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveFixture(id, 0, draft) == EditResult::Ok);
+  const std::string good = storage.fixture(id);
+  const std::string gobos =
+      R"("gobos":[{"name":"Stars","value":255},{"name":"Blätter \"1\"","value":0}],)";
+  TEST_ASSERT_TRUE(good.find(gobos) != std::string::npos);
+  restart();
+  const FixtureProfile& profile =
+      controller->show().patch.profile(controller->show().findFixture(id));
+  TEST_ASSERT_EQUAL_UINT8(2, profile.goboCount);
+  TEST_ASSERT_EQUAL_UINT8(255, profile.findGobo("Stars")->value);
+  TEST_ASSERT_EQUAL_UINT8(0, profile.findGobo("Blätter \"1\"")->value);
+  TEST_ASSERT_NULL(profile.findGobo("stars"));
+
+  TEST_ASSERT_TRUE(readsFixture(replaced(good, gobos, "")));
+  TEST_ASSERT_TRUE(readsFixture(replaced(good, gobos, "\"gobos\":[],")));
+  const std::string longest(kMaxGoboNameBytes, 'a');
+  TEST_ASSERT_TRUE(readsFixture(replaced(good, "Stars", longest)));
+  const std::pair<std::string, std::string> broken[] = {
+      {gobos, "\"gobos\":{},"},
+      {gobos, "\"gobos\":null,"},
+      {gobos, "\"gobos\":[7],"},
+      {"\"value\":255", "\"value\":256"},
+      {"\"value\":255", "\"value\":-1"},
+      {"\"value\":255", "\"value\":1.5"},
+      {",\"value\":255", ""},
+      {",\"value\":255", ",\"value\":255,\"more\":1"},
+      {"\"Stars\"", "7"},
+      {"\"Stars\"", "\"\""},
+      {"\"Stars\"", "\" \""},
+      {"\"Stars\"", "\"" + longest + "a\""},
+      {"\"Stars\"", R"("Blätter \"1\"")"},       // twice
+      {"\"type\":\"gobo\"", "\"type\":\"red\""},  // no channel for it
+  };
+  for (const auto& [from, to] : broken) {
+    TEST_ASSERT_FALSE_MESSAGE(readsFixture(replaced(good, from, to)), to.c_str());
+  }
+  std::string many;
+  for (size_t i = 0; i <= kMaxGobos; ++i) {
+    many += R"({"name":"G)" + std::to_string(i) + R"(","value":1},)";
+  }
+  TEST_ASSERT_FALSE(readsFixture(
+      replaced(good, gobos, "\"gobos\":[" + many.substr(0, many.size() - 1) + "],")));
+  for (size_t length = 0; length < good.size(); ++length) {
+    TEST_ASSERT_FALSE(readsFixture(good.substr(0, length)));
+  }
+}
+
+static void test_scenes_refer_to_gobos_by_name() {
+  static Scene scene;
+  scene = Scene();
+  scene.name.set("Gobos");
+  scene.control(ScenePart::Beam);
+  scene.targetCount = 2;
+  scene.targets[0].id = 3;
+  scene.targets[1].id = 4;
+  Name name;
+  name.set("Rings");
+  TEST_ASSERT_TRUE(scene.chooseGobo(scene.targets[0], name));
+  TEST_ASSERT_TRUE(scene.chooseGobo(scene.targets[1], name));
+  TEST_ASSERT_EQUAL_UINT8(1, scene.goboCount);
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveScene(id, 0, scene) == EditResult::Ok);
+  const std::string text = storage.documents[{StorageKind::Scene, id}];
+  TEST_ASSERT_TRUE(text.find(R"({"fixture":3,"base":{"gobo":"Rings"},)") != std::string::npos);
+  restart();
+  const Show& show = controller->show();
+  const Scene& loaded = show.scenes[show.findScene(id)];
+  TEST_ASSERT_EQUAL_UINT8(1, loaded.goboCount);
+  TEST_ASSERT_EQUAL_STRING("Rings", loaded.gobos[0].c_str());
+  TEST_ASSERT_EQUAL_INT8(0, loaded.targets[1].gobo);
+  TEST_ASSERT_TRUE(loaded.targets[1].chosen.has(Capability::Gobo));
+  // Names and numbers can be mixed. What was read before does not stay.
+  const std::string first = R"("fixture":3,"base":{"gobo":"Rings"})";
+  TEST_ASSERT_TRUE(readsScene(replaced(text, first, R"("fixture":3,"base":{"gobo":9})"), scene));
+  TEST_ASSERT_EQUAL_UINT8(1, scene.goboCount);
+  TEST_ASSERT_EQUAL_INT8(SceneTarget::kNone, scene.targets[0].gobo);
+  TEST_ASSERT_EQUAL_UINT16(9, scene.targets[0].base.get(Capability::Gobo));
+  for (const char* bad : {"\"\"", "\" \"", "\"1234567890123456789012345\"", "[]", "null", "256"}) {
+    const std::string to = std::string(R"("fixture":3,"base":{"gobo":)") + bad + "}";
+    TEST_ASSERT_FALSE_MESSAGE(readsScene(replaced(text, first, to), scene), bad);
+  }
+  TEST_ASSERT_FALSE(
+      readsScene(replaced(text, first, R"("fixture":3,"base":{"prism":"Rings"})"), scene));
+  TEST_ASSERT_TRUE(readsScene(text, scene));
+  scene.targets[0].gobo = static_cast<int8_t>(scene.goboCount);
+  TEST_ASSERT_FALSE(scene.isValid());
+
+  scene = Scene();
+  for (size_t i = 0; i <= kMaxSceneGobos; ++i) {
+    name.set("G" + std::to_string(i));
+    TEST_ASSERT_TRUE(scene.chooseGobo(scene.targets[0], name) == (i < kMaxSceneGobos));
+  }
+}
+
 // The flash must have space for all scenes.
 static void test_too_large_scenes_are_rejected() {
   static Scene scene;
@@ -1272,13 +1383,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":16}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":17}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":15,\"later\":true}";
+  format = "{\"format\":16,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1331,7 +1442,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":15}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":16}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -2135,6 +2246,8 @@ int main() {
   RUN_TEST(test_rejects_invalid_scenes);
   RUN_TEST(test_truncated_scenes_are_rejected);
   RUN_TEST(test_beam_of_a_scene_survives);
+  RUN_TEST(test_gobo_names_survive_a_restart);
+  RUN_TEST(test_scenes_refer_to_gobos_by_name);
   RUN_TEST(test_too_large_scenes_are_rejected);
   RUN_TEST(test_rejects_invalid_settings);
   RUN_TEST(test_fixture_edits);
