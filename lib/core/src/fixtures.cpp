@@ -13,6 +13,14 @@ uint16_t scale(uint16_t value, uint16_t factor) {
 
 }  // namespace
 
+uint8_t DimmerRange::toDmx(uint16_t level) const {
+  const int step = level >> 8;
+  if (step == 0) return off;
+  const int distance = high - low;
+  const int rounding = distance < 0 ? -127 : 127;
+  return static_cast<uint8_t>(low + (distance * step + rounding) / 255);
+}
+
 CapabilitySet FixtureProfile::capabilities(size_t section) const {
   CapabilitySet result;
   CapabilitySet shared;
@@ -61,6 +69,7 @@ bool FixtureProfile::isValid() const {
       if (mapping.fineOffset < 0 || mapping.fineOffset >= footprint) return false;
       if (mapping.fineOffset == mapping.offset) return false;
       if (isDiscrete(mapping.capability)) return false;
+      if (mapping.capability == Capability::Dimmer && !dimmer.isFull()) return false;
     }
     for (size_t j = 0; j < i; ++j) {
       if (mappings[j].capability == mapping.capability && mappings[j].section == mapping.section) {
@@ -217,6 +226,10 @@ bool Patch::write(size_t fixture, const FixtureStates& states, Universe& univers
     }
     if (isDiscrete(mapping.capability)) {
       universe.set(channel, static_cast<uint8_t>(value));
+      continue;
+    }
+    if (mapping.capability == Capability::Dimmer && !profile.dimmer.isFull()) {
+      universe.set(channel, profile.dimmer.toDmx(value));
       continue;
     }
     if (isEmitter(mapping.capability) && !hasDimmer[mapping.section]) {

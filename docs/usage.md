@@ -60,6 +60,16 @@ Switches trigger special functions by hand, for example a fog machine or the str
 
 > **Strobes:** the flash limit of Uniglow does not cover switches, see [Safety](#safety).
 
+## Dimmers that can also strobe
+
+Some lights have a single channel for dimming and strobing, for example 0–7 closed, 8–134 dimmer, 135–239 strobe and 240–255 open. Open the fixture, choose **Dimmer** for this channel and enter the values from the manual under **Dimmer range**. In this example, these are 0 for off, 8 for the darkest and 134 for the brightest light. Uniglow then never sends the other values to dim the light.
+
+- **Reversed dimmers:** the value for the brightest light may be lower than the one for the darkest.
+- **Several dimmers:** the range applies to all dimmer channels of the fixture.
+- **16 bits:** a dimmer with a fine channel always uses the full range.
+
+> **Strobes:** without the right range, such a light can strobe while it only gets brighter. The flash limit of Uniglow does not cover it, see [Safety](#safety).
+
 ## Channels with a fixed value
 
 Many lights choose their mode with a DMX channel, and only obey the other channels in the right one. Look up the value in the manual, open the fixture, choose **Fixed value** for this channel and enter it. A fixture can have up to 64 of these channels.
@@ -70,4 +80,4 @@ Uniglow always sends the value, even without a scene and during a blackout. Scen
 
 ## Safety
 
-Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Effects never use the strobe channels of fixtures, because the limit does not cover them. Two things are not checked and can start a strobe program in the light: channels with a [fixed value](#channels-with-a-fixed-value) and [switches](#switches). Switches are a deliberate exception, because only a person can operate them, and a blackout stops them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
+Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Effects never use the strobe channels of fixtures, because the limit does not cover them. Three things are not checked and can start a strobe program in the light: a [dimmer that can also strobe](#dimmers-that-can-also-strobe) without the right range, channels with a [fixed value](#channels-with-a-fixed-value) and [switches](#switches). Switches are a deliberate exception, because only a person can operate them, and a blackout stops them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.

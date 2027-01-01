@@ -404,6 +404,28 @@ class EventsTest(ServerTest):
         # The first channel is the dimmer of the first spot.
         events.wait_for("dmx", lambda data: data.startswith("00") and data.endswith("00ab"))
 
+    def test_dimmer_range(self):
+        fixture = self.api("POST", "/api/fixtures", {
+            "name": "Spot", "address": 512, "footprint": 1, "shutterOpen": 255, "shutterClosed": 0,
+            "dimmerOff": 3, "dimmerLow": 8, "dimmerHigh": 134,
+            "channels": [{"type": "dimmer", "channel": 1}]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/fixtures/{fixture['id']}")
+        self.assertEqual([3, 8, 134], [fixture[key] for key in ("dimmerOff", "dimmerLow", "dimmerHigh")])
+        scene = self.api("POST", "/api/scenes", {
+            "name": "Bright", "parts": ["brightness"], "fadeMs": 0, "fadeBeats": 0,
+            "gradients": [], "movements": [], "dimmers": [], "targets": [{
+                "fixture": fixture["id"], "base": {"dimmer": 1},
+                "gradient": None, "gradientOffset": 0, "movement": None, "movementOffset": 0,
+                "dimmer": None, "dimmerOffset": 0}]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/scenes/{scene['id']}")
+        self.addCleanup(self.api, "PATCH", "/api/state", {"blackout": False})
+        self.api("PATCH", "/api/state", {"master": 1, "blackout": False})
+        self.api("POST", "/api/layers", {"scene": scene["id"]})
+        events = self.events("/api/events/dmx")
+        events.wait_for("dmx", lambda data: data.endswith("86"))
+        self.api("PATCH", "/api/state", {"blackout": True})
+        events.wait_for("dmx", lambda data: data.endswith("03"))
+
     def test_held_switch_goes_off_when_the_browser_is_gone(self):
         fixture = self.api("POST", "/api/fixtures", {
             "name": "Fog machine", "address": 512, "footprint": 1, "shutterOpen": 255,
@@ -678,7 +700,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (12, "newer")):
+        for version, name in ((3, "older"), (13, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 

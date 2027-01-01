@@ -501,6 +501,9 @@ void writeFixture(JsonWriter& json, const FixtureInfo& info, const FixtureProfil
       .member("footprint", uint32_t{profile.footprint})
       .member("shutterOpen", uint32_t{profile.shutterOpen})
       .member("shutterClosed", uint32_t{profile.shutterClosed})
+      .member("dimmerOff", uint32_t{profile.dimmer.off})
+      .member("dimmerLow", uint32_t{profile.dimmer.low})
+      .member("dimmerHigh", uint32_t{profile.dimmer.high})
       .member("panRange", uint32_t{profile.motion.pan})
       .member("tiltRange", uint32_t{profile.motion.tilt});
   if (hasSections) {
@@ -565,8 +568,8 @@ bool readSections(const JsonValue& value, FixtureDraft& draft) {
 
 bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& problem) {
   if (!hasOnlyMembers(value, {"id", "revision", "name", "address", "footprint", "shutterOpen",
-                              "shutterClosed", "panRange", "tiltRange", "sections",
-                              "channels"})) {
+                              "shutterClosed", "dimmerOff", "dimmerLow", "dimmerHigh", "panRange",
+                              "tiltRange", "sections", "channels"})) {
     return fail(problem, {}, "unknown_field");
   }
   if (!readName(value["name"], draft.name)) return fail(problem, "name");
@@ -585,6 +588,16 @@ bool readFixture(const JsonValue& value, FixtureDraft& draft, JsonProblem& probl
   profile.shutterOpen = static_cast<uint8_t>(number);
   if (!readWhole(value["shutterClosed"], 0, 255, number)) return fail(problem, "shutterClosed");
   profile.shutterClosed = static_cast<uint8_t>(number);
+
+  // Fixtures from version 11 do not have them.
+  const std::pair<std::string_view, uint8_t*> dimmer[] = {{"dimmerOff", &profile.dimmer.off},
+                                                          {"dimmerLow", &profile.dimmer.low},
+                                                          {"dimmerHigh", &profile.dimmer.high}};
+  for (const auto& [name, field] : dimmer) {
+    if (!value[name].exists()) continue;
+    if (!readWhole(value[name], 0, 255, number)) return fail(problem, name);
+    *field = static_cast<uint8_t>(number);
+  }
 
   // Fixtures from version 9 do not have them.
   const std::pair<std::string_view, uint16_t*> ranges[] = {{"panRange", &profile.motion.pan},

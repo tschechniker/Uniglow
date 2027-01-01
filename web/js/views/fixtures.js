@@ -16,6 +16,7 @@ import { createSwitchList } from './switches.js';
 
 const MAX_FOOTPRINT = 128; // more is possible through the API
 const RANGES = { pan: 'panRange', tilt: 'tiltRange' }; // in degrees
+const DIMMER_RANGE = { dimmerOff: 0, dimmerLow: 0, dimmerHigh: 255 }; // raw DMX values
 const MIN_RANGE = 10;
 const MAX_RANGE = 1080;
 
@@ -53,7 +54,7 @@ export function createFixtureList(app) {
 export async function createFixtureEditor(app, id) {
   const isNew = id === 'new';
   const fixture = isNew
-    ? { name: '', address: 1, footprint: 4, shutterOpen: 255, shutterClosed: 0, panRange: 540, tiltRange: 270, channels: [] }
+    ? { name: '', address: 1, footprint: 4, shutterOpen: 255, shutterClosed: 0, ...DIMMER_RANGE, panRange: 540, tiltRange: 270, channels: [] }
     : await request('GET', `api/fixtures/${id}`);
   const model = {
     name: fixture.name,
@@ -64,6 +65,7 @@ export async function createFixtureEditor(app, id) {
     fixedValues: toFixedValues(fixture),
     shutterOpen: fixture.shutterOpen,
     shutterClosed: fixture.shutterClosed,
+    ...Object.fromEntries(Object.keys(DIMMER_RANGE).map((key) => [key, fixture[key]])),
     panRange: fixture.panRange,
     tiltRange: fixture.tiltRange,
   };
@@ -97,12 +99,13 @@ export async function createFixtureEditor(app, id) {
       footprint: model.functions.length,
       shutterOpen: model.shutterOpen,
       shutterClosed: model.shutterClosed,
-      ...Object.fromEntries(Object.values(RANGES).map(
+      ...Object.fromEntries([...Object.keys(DIMMER_RANGE), ...Object.values(RANGES)].map(
         (key) => [key, Number.isInteger(model[key]) ? model[key] : fixture[key]])),
       ...(sectionCount > 1 && { sections: current.sectionNames.map((name) => ({ name })) }),
       channels: fromFunctions(current),
     };
   };
+  const hasDimmerRange = () => Object.entries(DIMMER_RANGE).some(([key, value]) => model[key] !== value);
   const sectionText = (number) => model.sectionNames[number - 1] || String(number);
   let saved = isNew ? '' : JSON.stringify(content());
 
@@ -158,6 +161,13 @@ export async function createFixtureEditor(app, id) {
         && !(Number.isInteger(model.shutterOpen) && Number.isInteger(model.shutterClosed))) {
       problems.push(t('fixtures.shutterInvalid'));
     }
+    if (functions.includes('dimmer')) {
+      if (!Object.keys(DIMMER_RANGE).every((key) => Number.isInteger(model[key]))) {
+        problems.push(t('fixtures.dimmerInvalid'));
+      } else if (functions.includes('dimmer.fine') && hasDimmerRange()) {
+        problems.push(t('fixtures.dimmerFine'));
+      }
+    }
     // An invalid number is only a problem while its field is visible.
     if (Object.entries(RANGES).some(([name, key]) => functions.includes(name) && !Number.isInteger(model[key]))) {
       problems.push(t('fixtures.rangeInvalid', { min: MIN_RANGE, max: MAX_RANGE }));
@@ -169,6 +179,13 @@ export async function createFixtureEditor(app, id) {
   const range = el('p', { className: 'muted' });
   const channels = el('ol', { className: 'channels' });
   const shutter = el('div', { className: 'columns' });
+  const dimmerRange = el('details', { className: 'card', open: hasDimmerRange() },
+    el('summary', {}, el('strong', {}, t('fixtures.dimmerRange'))),
+    el('small', {}, t('fixtures.dimmerHint')),
+    el('div', { className: 'columns' }, ...Object.keys(DIMMER_RANGE).map((key) => field(t(`fixtures.${key}`),
+      numberInput({
+        value: model[key], min: 0, max: 255, onChange: (number) => { model[key] = number; update(); },
+      })))));
   const motion = el('div', { className: 'columns' }, ...Object.entries(RANGES).map(([name, key]) => {
     const input = numberInput({
       value: model[key], min: MIN_RANGE, max: MAX_RANGE, onChange: (value) => { model[key] = value; update(); },
@@ -340,6 +357,7 @@ export async function createFixtureEditor(app, id) {
     // Without a light source or a shutter, nothing is left that could turn it off.
     const { functions } = layout();
     for (const element of motion.children) element.hidden = !functions.includes(element.dataset.function);
+    dimmerRange.hidden = !functions.includes('dimmer');
     motion.hidden = motionHint.hidden = [...motion.children].every((element) => element.hidden);
     const staysOn = hasFixed && !functions.includes('shutter') && !hasLight(functions);
     // Such a device is only for switches. Sections always need a function.
@@ -403,6 +421,7 @@ export async function createFixtureEditor(app, id) {
       noFunctionHint,
       fixedHint,
       darkHint,
+      dimmerRange,
       shutter,
       motion,
       motionHint),
