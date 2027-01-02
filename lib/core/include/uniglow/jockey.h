@@ -72,8 +72,8 @@ class EnergySteps {
 // A look is a set of scenes that fit the energy of the music, for all fixtures
 // and parts. It changes with a new song. Because new songs are not always
 // recognizable, it also changes after a maximum time, then if possible at a turn
-// of the music. In between, only the movement or the brightness changes from
-// time to time, and both if they no longer fit the energy.
+// of the music. In between, only the movement, the brightness or the beam
+// changes from time to time, and all three if they no longer fit the energy.
 class LightJockey {
  public:
   // Returns true if it has changed the layers. Never changes held parts, nor
@@ -108,7 +108,7 @@ class LightJockey {
   bool isLookDue(const AutomationConfig& config) const;
   bool changeLook(const Show& show, const PartSet& held, LayerTable& layers);
   bool vary(const Show& show, const PartSet& held, LayerTable& layers);
-  // Replaces movement and brightness if other scenes fit the energy better.
+  // Replaces movement, brightness and beam if other scenes fit the energy better.
   bool followEnergy(const Show& show, const PartSet& held, LayerTable& layers);
   // How far the scene is from the energy of the music, 0 if it fits.
   uint8_t distance(const Scene& scene) const;

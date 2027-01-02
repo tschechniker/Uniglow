@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests the real interface with Firefox: export and import of shows, and the search for a light.
+"""Tests the real interface with Firefox: export and import of shows, the search for a light and effects for the beam.
 
 Uses only the Python standard library and an installed Firefox.
 
@@ -162,6 +162,10 @@ class ShowTest(WebTest):
             "movements": [{"shape": "points", "center": [0, 0], "size": [15, 15], "rotation": 0.125, "seed": 7,
                            "hold": 0.2, "points": [[0.1, 0.2], [0.33333, 0.9]], "cyclesPerSecond": 0.7,
                            "beatsPerCycle": 4, "followsTempo": True, "spread": "row"}],
+            "beams": [{"function": "gobo", "gobos": ["Stars ★", 7], "order": "random", "seed": 9,
+                       "cyclesPerSecond": -0.2, "beatsPerCycle": 0, "followsTempo": False, "spread": "row"},
+                      {"function": "focus", "shape": "rampUp", "low": 0.9, "high": 0.1, "cyclesPerSecond": 0.1,
+                       "beatsPerCycle": 3, "followsTempo": True, "spread": "same", "wholeFixtures": True}],
             "targets": [
                 {"fixture": second, "base": {"red": 0.33333}, "gradient": 0, "gradientOffset": 0.37,
                  "movement": None, "movementOffset": 0, "dimmer": None, "dimmerOffset": 0},
@@ -343,6 +347,74 @@ class ShowTest(WebTest):
         self.assertRegex(name, r"^uniglow-show-\d{4}-\d\d-\d\d\.json$")
         self.assertEqual(show, json.loads(text))
         self.assertIn(status, ("Copied", "Your browser does not allow this. The text is selected, please copy it yourself."))
+
+
+class BeamEffectTest(WebTest):
+    page = "scenes/20"  # Stars, with a zoom, a gobo and a slow rotation
+    HELPERS = HELPERS + """
+        const setting = (name) => document.querySelector(`#view .setting[data-key="${name}"]`);
+        const mode = (name, text) => [...setting(name).querySelectorAll('.chip')].find((b) => b.textContent === text);
+        const change = (control, value) => {
+          control.value = value;
+          control.dispatchEvent(new Event(control.type === 'range' ? 'input' : 'change'));
+        };
+        const control = (name, label) => [...setting(name).querySelectorAll('label')]
+          .find((l) => l.firstChild.textContent === label).querySelector('select, input');
+        const save = async () => {
+          await until(() => element('Save').ariaDisabled === 'false');
+          element('Save').click();
+          await until(() => element('Save').ariaDisabled === 'true');
+        };
+    """
+
+    def edit(self, script):
+        """Runs the script, saves the scene and returns it."""
+        self.browser.run(f"{self.HELPERS} await until(() => setting('gobo')); {script} await save();")
+        return self.api("GET", "/api/scenes/20")
+
+    def test_wave(self):
+        scene = self.edit("""
+            mode('zoom', 'Effect').click();
+            change(control('zoom', 'Shape'), 'triangle');
+            change(control('zoom', 'From'), 40);
+            change(control('zoom', 'To'), 60);
+            change(control('zoom', 'One cycle takes'), 16);
+            change(control('zoom', 'Spread across the fixtures'), 'row');""")
+        self.assertEqual([{"function": "zoom", "shape": "triangle", "low": 0.4, "high": 0.6, "cyclesPerSecond": 0.1,
+                           "beatsPerCycle": 16, "followsTempo": True, "spread": "row"}], scene["beams"])
+        self.assertEqual({"gobo": "Stars", "goboRotation": 0.1}, {
+            name: round(value, 2) if isinstance(value, float) else value
+            for name, value in scene["targets"][0]["base"].items()})
+
+    def test_gobos(self):
+        scene = self.edit("""
+            mode('gobo', 'Effect').click();
+            setting('gobo').querySelector('[aria-label="Add a gobo"]').click();
+            change(control('gobo', 'Gobo 1'), 'Rings');
+            change(control('gobo', 'Order'), 'bounce');
+            change(control('gobo', 'Next change after'), 2);""")
+        effect = scene["beams"][0]
+        self.assertEqual(["Rings", "Rings", "Spirals", "Open"], effect["gobos"])
+        self.assertEqual(("gobo", "bounce", 2), (effect["function"], effect["order"], effect["beatsPerCycle"]))
+        # Never fewer than two.
+        scene = self.edit("""
+            const remove = () => setting('gobo').querySelector('[aria-label="Remove the last gobo"]');
+            while (!remove().disabled) remove().click();""")
+        self.assertEqual(["Rings", "Rings"], scene["beams"][0]["gobos"])
+
+    def test_back_to_a_fixed_value(self):
+        scene = self.edit("mode('zoom', 'Effect').click(); mode('gobo', 'Effect').click();")
+        self.assertEqual(["zoom", "gobo"], [effect["function"] for effect in scene["beams"]])
+        scene = self.edit("""
+            mode('zoom', 'Fixed').click();
+            setting('gobo').querySelector('.quiet').click();""")
+        self.assertEqual([], scene["beams"])
+        self.assertEqual({"zoom", "goboRotation"}, set(scene["targets"][0]["base"]))
+
+    def test_part_that_is_turned_off(self):
+        """Its effects disappear from the scene."""
+        scene = self.edit("mode('zoom', 'Effect').click(); element('Color').click(); element('Beam').click();")
+        self.assertEqual((["color"], []), (scene["parts"], scene["beams"]))
 
 
 class LightSearchTest(WebTest):

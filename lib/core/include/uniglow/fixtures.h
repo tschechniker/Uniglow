@@ -114,6 +114,7 @@ class CapabilitySet {
   constexpr void add(Capability capability) { bits_ |= bit(capability); }
   constexpr bool has(Capability capability) const { return (bits_ & bit(capability)) != 0; }
   constexpr bool isEmpty() const { return bits_ == 0; }
+  constexpr bool operator==(const CapabilitySet& other) const { return bits_ == other.bits_; }
 
  private:
   static constexpr uint32_t bit(Capability capability) {

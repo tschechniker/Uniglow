@@ -1,5 +1,5 @@
 {
-  "uniglow": 16,
+  "uniglow": 17,
   "fixtures": [
     { "id": 1, "name": "PAR left", "address": 1, "footprint": 4, "channels": [
       { "type": "dimmer", "channel": 1 },
@@ -44,6 +44,9 @@
     { "name": "Circle", "parts": ["movement"], "automation": { "enabled": true, "energy": ["calm", "normal", "strong"] },
       "movements": [{ "shape": "circle", "center": [0, 30], "size": [15, 15], "beatsPerCycle": 16 }],
       "targets": [{ "group": 2, "movement": 0 }] },
-    { "name": "Stars", "parts": ["beam"], "targets": [{ "group": 2, "base": { "gobo": "Stars" } }] }
+    { "name": "Stars", "parts": ["beam"], "targets": [{ "group": 2, "base": { "gobo": "Stars" } }] },
+    { "name": "Gobos", "parts": ["beam"], "automation": { "enabled": true, "energy": ["normal", "strong"] },
+      "beams": [{ "function": "gobo", "gobos": ["Open", "Stars"], "order": "forward", "beatsPerCycle": 4 }],
+      "targets": [{ "group": 2 }] }
   ]
 }

@@ -20,11 +20,13 @@ const FADE_BEATS = [1, 2, 4, 8, 16];
 const COLOR_BEATS = [1, 2, 4, 8, 16];
 const CYCLE_BEATS = [1, 2, 4, 8, 16, 32, 64];
 const STEP_BEATS = [1, 2, 4, 8];
-// The effects of each part: their list in the scene and their name in a target. The beam has none.
+// The effects of each part: their list in the scene and their name in a target. Those of the beam apply
+// to all targets.
 const EFFECTS = {
   color: { list: 'gradients', key: 'gradient' },
   brightness: { list: 'dimmers', key: 'dimmer' },
   movement: { list: 'movements', key: 'movement' },
+  beam: { list: 'beams' },
 };
 const RGB = ['red', 'green', 'blue'];
 const letter = (index) => String.fromCharCode(65 + index);
@@ -109,6 +111,7 @@ function newScene(app) {
     gradients: [newGradient(['#ff8400', '#ff1800'])],
     movements: [],
     dimmers: [],
+    beams: [],
     targets: [],
   };
   scene.targets = app.groups.length > 0
@@ -122,8 +125,8 @@ function withoutUnusedParts(scene) {
   const result = structuredClone(scene);
   for (const part of PARTS) {
     if (scene.parts.includes(part)) continue;
-    const { list, key } = EFFECTS[part] ?? {};
-    if (list) result[list] = [];
+    const { list, key } = EFFECTS[part];
+    result[list] = [];
     for (const target of result.targets) {
       if (key) {
         target[key] = null;
@@ -226,7 +229,7 @@ export async function createSceneEditor(app, id) {
   const { id: sceneId, revision: loadedRevision, ...scene } = loaded;
   let revision = loadedRevision;
   let saved = isNew ? '' : JSON.stringify(withoutUnusedParts(scene));
-  const [gradientLimits, movementLimits, dimmerLimits] = ['gradient', 'movement', 'dimmer'].map(
+  const [gradientLimits, movementLimits, dimmerLimits, beamLimits] = ['gradient', 'movement', 'dimmer', 'beam'].map(
     (type) => effects.find((effect) => effect.type === type));
 
   const content = () => JSON.stringify(withoutUnusedParts(scene));
@@ -603,10 +606,10 @@ export async function createSceneEditor(app, id) {
 
   function setPart(part, on) {
     scene.parts = PARTS.filter((name) => (name === part ? on : scene.parts.includes(name)));
-    const { list, key } = EFFECTS[part] ?? {};
+    const { list, key } = EFFECTS[part];
     if (on && part === 'brightness') {
       for (const target of scene.targets) target.base.dimmer ??= 1;
-    } else if (on && list && scene[list].length === 0) {
+    } else if (on && key && scene[list].length === 0) {
       scene[list].push(part === 'color' ? newGradient(['#ff8400', '#ff1800']) : newMovement());
       useOnFreeTargets(key, 0);
     }
@@ -738,7 +741,23 @@ export async function createSceneEditor(app, id) {
     return list.find((entry) => entry.id === (target.group ?? target.fixture))?.name ?? '';
   }
 
-  const beam = createBeamEditor({ scene, capabilitiesOf: targetCapabilities, nameOf, gobosOf, changed });
+  const beam = createBeamEditor({
+    scene,
+    limits: beamLimits,
+    capabilitiesOf: targetCapabilities,
+    nameOf,
+    gobosOf,
+    timing: (effect, hasSteps) => [
+      ...speedControls(effect, {
+        key: 'beatsPerCycle',
+        label: hasSteps ? 'beam.nextChange' : 'scenes.beatsPerWave',
+        speedLabel: hasSteps ? 'scenes.stepSpeed' : 'scenes.effectSpeed',
+        choices: CYCLE_BEATS,
+        usual: hasSteps ? 4 : 8,
+      }, changed),
+      spreadControl(effect, beamLimits), ...unitControl(effect)],
+    changed,
+  });
 
   function targetCard(target) {
     const capabilities = targetCapabilities(target);

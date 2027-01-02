@@ -581,6 +581,29 @@ ApiResponse Api::showEffects() {
   range(json, "hold", 0.0F, 0.9F);
   range(json, "cyclesPerSecond", -5.0F, 5.0F);
   spreads(json);
+  json.endObject();
+  json.beginObject()
+      .member("type", "beam")
+      .member("list", "beams")
+      .member("maxPerScene", static_cast<uint32_t>(kMaxBeamEffects));
+  json.key("functions").beginArray();
+  for (size_t i = 0; i < kCapabilityCount; ++i) {
+    const auto capability = static_cast<Capability>(i);
+    if (partOf(capability) == ScenePart::Beam) json.value(capabilityName(capability));
+  }
+  json.endArray().key("shapes").beginArray();
+  for (size_t i = 0; i <= static_cast<size_t>(DimmerShape::RampDown); ++i) {
+    json.value(dimmerShapeName(static_cast<DimmerShape>(i)));
+  }
+  json.endArray().key("orders").beginArray();
+  for (size_t i = 0; i < kGoboOrderCount; ++i) {
+    json.value(goboOrderName(static_cast<GoboOrder>(i)));
+  }
+  json.endArray()
+      .member("minGobos", static_cast<uint32_t>(kMinGoboSteps))
+      .member("maxGobos", static_cast<uint32_t>(kMaxGoboSteps));
+  range(json, "cyclesPerSecond", -5.0F, 5.0F);
+  spreads(json);
   json.endObject().endArray();
   return finish(json);
 }

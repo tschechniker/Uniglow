@@ -121,6 +121,24 @@ Choose **Beam** in a scene. It starts empty, and **Add a setting** offers what t
 
 In earlier versions, the gobo belonged to the color. Scenes that have both now control color and beam, and look the same as before. Color scenes without a gobo no longer remove it: use **None** under **Beam**, or a scene for the beam.
 
+### Effects for the beam
+
+<img src="images/beam-effect.png" alt="The effect for the gobo in a scene: Stars, Rings and Leaves, with buttons for more or fewer gobos and the order “In a row”. At the top, buttons switch between a fixed value and the effect." width="480">
+
+Each setting of the beam is either **Fixed** or an **Effect**:
+
+- **Zoom, focus, iris, frost and rotations** move between two values: as a sine, as a triangle, rising or falling.
+- **Gobos** change one after the other. Choose two to eight, and whether they come in a row, there and back, or at random.
+- **The prism** switches on and off.
+
+Good to know:
+
+- **Speed:** effects follow the beats, the tempo or their own time, like those for color and movement.
+- **Several at once:** one scene can have an effect for each function, for example a focus wave and changing gobos.
+- **Spread across the fixtures:** the lights can do the same, or one after the other. With gobos and prisms, each light is then whole steps behind, so that all changes stay on the beat.
+- **Different lights:** each light does what it can. Without a focus, it ignores the focus. Where a gobo is missing, the one before stays.
+- **Gobos and prisms are mechanical,** so they change at most twice per second. With fast music, a step takes twice as many beats. Your lights may need even more time: then choose more beats.
+
 ### Name the gobos
 
 <img src="images/gobos.png" alt="The gobo channel of a spotlight is open: a list with the names Open, Stars, Rings and Leaves and their DMX values, and a button to add a gobo." width="480">
@@ -188,4 +206,4 @@ An AI app such as Claude or ChatGPT can write a show with your lights, groups an
 
 ## Safety
 
-Color and brightness effects are limited to three flashes per second by default. If both act on the same fixture, each gets half of the limit, even if they come from two scenes. Effects never use the strobe channels of fixtures, because the limit does not cover them. Three things are not checked and can start a strobe program in the light: a [dimmer that can also strobe](#dimmers-that-can-also-strobe) without the right range, channels with a [fixed value](#channels-with-a-fixed-value) and [switches](#switches). Switches are a deliberate exception, because only a person can operate them, and a blackout stops them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.
+Effects for color, brightness and iris are limited to three flashes per second by default. If several of them act on the same fixture, they share the limit equally, even if they come from different scenes. Effects never use the strobe channels of fixtures, because the limit does not cover them. Three things are not checked and can start a strobe program in the light: a [dimmer that can also strobe](#dimmers-that-can-also-strobe) without the right range, channels with a [fixed value](#channels-with-a-fixed-value) and [switches](#switches). Switches are a deliberate exception, because only a person can operate them, and a blackout stops them. This reduces the risk for people with photosensitive epilepsy, but does not remove it.

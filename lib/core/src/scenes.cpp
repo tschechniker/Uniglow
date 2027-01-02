@@ -64,13 +64,27 @@ uint8_t SceneAutomation::distance(EnergyLevel level) const {
   return static_cast<uint8_t>(smallest);
 }
 
-bool Scene::chooseGobo(SceneTarget& target, const Name& wanted) {
+int8_t Scene::findGobo(const Name& wanted) {
   size_t index = 0;
   while (index < goboCount && gobos[index].view() != wanted.view()) ++index;
-  if (index == gobos.size()) return false;
+  if (index == gobos.size()) return SceneTarget::kNone;
   if (index == goboCount) gobos[goboCount++] = wanted;
+  return static_cast<int8_t>(index);
+}
+
+bool Scene::chooseGobo(SceneTarget& target, const Name& wanted) {
+  const int8_t index = findGobo(wanted);
+  if (index == SceneTarget::kNone) return false;
   target.choose(Capability::Gobo, 0);
-  target.gobo = static_cast<int8_t>(index);
+  target.gobo = index;
+  return true;
+}
+
+bool Scene::addGobo(BeamEffect& effect, const Name& wanted) {
+  if (effect.goboCount >= effect.gobos.size()) return false;
+  const int8_t index = findGobo(wanted);
+  if (index == SceneTarget::kNone) return false;
+  effect.gobos[effect.goboCount++].name = index;
   return true;
 }
 
@@ -79,8 +93,19 @@ bool Scene::isValid() const {
   if (std::none_of(parts.begin(), parts.end(), [](bool part) { return part; })) return false;
   if (targetCount > targets.size() || !areValid(gradients, gradientCount) ||
       !areValid(movements, movementCount) || !areValid(dimmers, dimmerCount) ||
-      goboCount > gobos.size()) {
+      !areValid(beams, beamCount) || goboCount > gobos.size()) {
     return false;
+  }
+  CapabilitySet changed;
+  for (size_t i = 0; i < beamCount; ++i) {
+    const BeamEffect& effect = beams[i];
+    if (changed.has(effect.capability)) return false;
+    changed.add(effect.capability);
+    if (effect.capability != Capability::Gobo) continue;
+    if (!std::all_of(effect.gobos.begin(), effect.gobos.begin() + effect.goboCount,
+                     [&](const auto& step) { return isEffect(step.name, goboCount); })) {
+      return false;
+    }
   }
   for (size_t i = 0; i < targetCount; ++i) {
     const SceneTarget& target = targets[i];

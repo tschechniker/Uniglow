@@ -1328,6 +1328,63 @@ static void test_flash_limit_covers_several_scenes() {
   }
 }
 
+// Color, brightness and iris come from three scenes and get a third each.
+static void test_flash_limit_covers_the_iris() {
+  Show show;
+  FixtureProfile spot;
+  spot.footprint = 3;
+  spot.mappingCount = 3;
+  spot.mappings[0] = {Capability::Dimmer, 0};
+  spot.mappings[1] = {Capability::Red, 1};
+  spot.mappings[2] = {Capability::Iris, 2};
+  TEST_ASSERT_TRUE(show.patch.add(spot, *DmxAddress::fromNumber(1)) == PatchResult::Ok);
+  show.fixtures[0].id = 1;
+  show.config.maxFlashHz = 3.0F;
+  constexpr ScenePart kFlashing[] = {ScenePart::Color, ScenePart::Brightness, ScenePart::Beam};
+  LayerTable layers;
+  for (const ScenePart part : kFlashing) {
+    Scene& scene = show.scenes[show.sceneCount];
+    show.sceneInfo[show.sceneCount] = {static_cast<uint32_t>(show.sceneCount + 1), 1};
+    scene.control(part);
+    scene.fadeMs = 0;
+    scene.targetCount = 1;
+    scene.targets[0].id = 1;
+    layers.set(0, part, static_cast<uint32_t>(++show.sceneCount));
+  }
+  show.scenes[0].gradientCount = 1;
+  show.scenes[0].gradients[0].colors = {Rgb{65535, 0, 0}, Rgb{0, 0, 0}};
+  show.scenes[0].gradients[0].colorCount = 2;
+  show.scenes[0].gradients[0].cyclesPerSecond = 5.0F;
+  show.scenes[0].targets[0].gradient = 0;
+  show.scenes[1].dimmerCount = 1;
+  show.scenes[1].dimmers[0].shape = DimmerShape::RampDown;
+  show.scenes[1].dimmers[0].cyclesPerSecond = 5.0F;
+  show.scenes[1].targets[0].dimmer = 0;
+  show.scenes[1].targets[0].base.set(Capability::Dimmer, kFullValue);
+  show.scenes[2].beamCount = 1;
+  show.scenes[2].beams[0].capability = Capability::Iris;
+  show.scenes[2].beams[0].shape = DimmerShape::RampDown;
+  show.scenes[2].beams[0].cyclesPerSecond = 5.0F;
+
+  auto engine = std::make_unique<Engine>(show.config);
+  const auto show250Ms = [&] {
+    engine->update(0, {});
+    engine->sync(show, layers, true);
+    engine->update(0, {});
+    engine->update(250, {});
+    return engine->states()[0];
+  };
+  FixtureState state = show250Ms();  // at 1 Hz
+  TEST_ASSERT_UINT16_WITHIN(2, 32768, state.get(Capability::Red));
+  TEST_ASSERT_UINT16_WITHIN(2, 49151, state.get(Capability::Dimmer));
+  TEST_ASSERT_UINT16_WITHIN(2, 49151, state.get(Capability::Iris));
+  layers.set(0, ScenePart::Color, LayerTable::kNone);
+  engine = std::make_unique<Engine>(show.config);
+  state = show250Ms();  // at 1.5 Hz
+  TEST_ASSERT_UINT16_WITHIN(2, 40959, state.get(Capability::Dimmer));
+  TEST_ASSERT_UINT16_WITHIN(2, 40959, state.get(Capability::Iris));
+}
+
 // The rest of the light must not notice when a scene is edited.
 static void test_edits_only_affect_their_own_layers() {
   using F = LayerFixture;
@@ -1479,6 +1536,7 @@ int main() {
   RUN_TEST(test_gobos_have_the_same_name_but_other_values);
   RUN_TEST(test_color_temperature_belongs_to_the_color);
   RUN_TEST(test_flash_limit_covers_several_scenes);
+  RUN_TEST(test_flash_limit_covers_the_iris);
   RUN_TEST(test_edits_only_affect_their_own_layers);
   RUN_TEST(test_new_fixture_does_not_take_over_old_layers);
   RUN_TEST(test_all_scenes_can_run_at_the_same_time);

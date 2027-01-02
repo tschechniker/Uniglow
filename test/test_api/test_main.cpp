@@ -494,6 +494,11 @@ static void test_effects_list_all_brightness_effects() {
   TEST_ASSERT_TRUE(effects.find(R"("shapes":["sine","triangle","rampUp","rampDown","pulse",)"
                                 R"("chase"],"patterns":["forward","bounce","center","alternate",)"
                                 R"("fill"],"maxWidth":64)") != std::string::npos);
+  TEST_ASSERT_TRUE(
+      effects.find(R"("type":"beam","list":"beams","maxPerScene":8,"functions":["gobo","zoom",)"
+                   R"("focus","iris","frost","goboRotation","prism","prismRotation"],"shapes":)"
+                   R"(["sine","triangle","rampUp","rampDown"],"orders":["forward","bounce",)"
+                   R"("random"],"minGobos":2,"maxGobos":8)") != std::string::npos);
 }
 
 static void test_effects_list_all_movement_shapes() {

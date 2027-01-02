@@ -273,16 +273,19 @@ void Engine::freezePrevious() {
 void Engine::updateShares() {
   for (ScenePlayer& player : players_) player.clearShares();
   for (size_t i = 0; i < kMaxFixtures; ++i) {
-    const Layer& color = layer(i, ScenePart::Color);
-    const Layer& brightness = layer(i, ScenePart::Brightness);
-    for (const uint8_t a : {color.player, color.previous}) {
-      if (a == kNoPlayer || !players_[a].changesColor(i)) continue;
-      for (const uint8_t b : {brightness.player, brightness.previous}) {
-        if (b == kNoPlayer || !players_[b].changesBrightness(i)) continue;
-        players_[a].shareGradient(i);
-        players_[b].shareDimmer(i);
+    const auto forEach = [&](const auto& action) {
+      for (const ScenePart part : kParts) {
+        const Layer& used = layer(i, part);
+        for (const uint8_t p : {used.player, used.previous}) {
+          if (p != kNoPlayer && players_[p].canFlash(i, part)) action(players_[p], part);
+        }
       }
-    }
+    };
+    PartSet flashing{};
+    forEach([&](const ScenePlayer&, ScenePart part) { flashing[static_cast<size_t>(part)] = true; });
+    const auto count =
+        static_cast<uint8_t>(std::count(flashing.begin(), flashing.end(), true));
+    forEach([&](ScenePlayer& player, ScenePart part) { player.share(i, part, count); });
   }
 }
 

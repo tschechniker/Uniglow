@@ -34,6 +34,10 @@ struct FixtureUse {
   uint32_t movementOffset = 0;
   uint32_t dimmerOffset = 0;
   MotionRange motion{};  // of the fixture, if it has a movement
+  // For each effect of the beam.
+  CapabilitySet beams{};  // the functions that they change here
+  std::array<uint8_t, kMaxBeamEffects> beamPositions{};
+  std::array<uint8_t, kMaxGoboSteps> gobos{};  // raw DMX for each step
 
   bool operator==(const FixtureUse& other) const;
 };
@@ -43,14 +47,19 @@ struct FixtureUse {
 struct SceneUses {
   std::array<FixtureUse, kMaxFixtures> fixtures{};
   std::array<uint8_t, kMaxSceneEffects> chaseLengths{};  // for each brightness effect
+  std::array<uint8_t, kMaxBeamEffects> beamLengths{};    // the same for the beam
 
   // Only counts fixtures that an effect makes a difference for, so that chases
   // have no gaps. Sections count separately unless the effect is for whole
   // fixtures.
   void resolve(const Show& show, const Scene& scene);
   bool operator==(const SceneUses& other) const {
-    return chaseLengths == other.chaseLengths && fixtures == other.fixtures;
+    return chaseLengths == other.chaseLengths && beamLengths == other.beamLengths &&
+           fixtures == other.fixtures;
   }
+
+ private:
+  void resolveBeams(const Show& show, const Scene& scene, const SceneCast& cast);
 };
 
 // How fast effects run that are not set to beats.
@@ -81,14 +90,13 @@ class ScenePlayer {
   // Only sets the values that belong to the part.
   void render(size_t fixture, ScenePart part, FixtureState& state) const;
 
-  // Color and brightness of a fixture may both flash, also if they come from
-  // different scenes. Then each effect gets half of the flash limit, so that
-  // they stay below it together.
+  // Color, brightness and iris of a fixture may all flash, also if they come from
+  // different scenes. Then each effect gets the same share of the flash limit, so
+  // that they stay below it together.
+  bool canFlash(size_t fixture, ScenePart part) const;
   void clearShares();
-  void shareGradient(size_t fixture);
-  void shareDimmer(size_t fixture);
-  bool changesColor(size_t fixture) const;
-  bool changesBrightness(size_t fixture) const;
+  // count: how many parts of the fixture can flash, including this one.
+  void share(size_t fixture, ScenePart part, uint8_t count);
 
  private:
   SceneInfo info_{};
@@ -98,15 +106,21 @@ class ScenePlayer {
   std::array<DimmerEffect, kMaxSceneEffects> dimmers_{};
   uint8_t gradientCount_ = 0;
   uint8_t movementCount_ = 0;
+  std::array<BeamEffect, kMaxBeamEffects> beams_{};
   uint8_t dimmerCount_ = 0;
+  uint8_t beamCount_ = 0;
   std::array<Phase, kMaxSceneEffects> gradientPhases_{};
   std::array<Phase, kMaxSceneEffects> movementPhases_{};
   std::array<Phase, kMaxSceneEffects> dimmerPhases_{};
+  std::array<Phase, kMaxBeamEffects> beamPhases_{};
   std::array<BeatCycle, kMaxSceneEffects> gradientBeats_{};
   std::array<BeatCycle, kMaxSceneEffects> movementBeats_{};
   std::array<BeatCycle, kMaxSceneEffects> dimmerBeats_{};
-  std::array<bool, kMaxSceneEffects> gradientShares_{};
-  std::array<bool, kMaxSceneEffects> dimmerShares_{};
+  std::array<BeatCycle, kMaxBeamEffects> beamBeats_{};
+  // How many effects have to share the flash limit.
+  std::array<uint8_t, kMaxSceneEffects> gradientShares_{};
+  std::array<uint8_t, kMaxSceneEffects> dimmerShares_{};
+  uint8_t irisShare_ = 1;
 };
 
 }  // namespace uniglow

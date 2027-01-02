@@ -31,7 +31,7 @@ class Clock {
 // Several scenes run at the same time, each for its own fixtures and parts.
 // When a layer changes, only this layer fades, everything else continues. The
 // engine keeps copies of all it needs and never allocates memory. It takes
-// about 400 KB and does not belong on a stack.
+// about 600 KB and does not belong on a stack.
 class Engine {
  public:
   static constexpr float kMaxBaseSpeed = 4.0F;

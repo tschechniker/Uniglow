@@ -38,7 +38,7 @@ If Uniglow reports a problem, ask for its text, fix the cause and write the whol
 
 - Exactly one JSON object, as a file `uniglow-show.json` if you can create files, otherwise in a single code block. Nothing else belongs in the file or the block: no comments, no text, no `…`.
 - Always the whole file, never only a part of it.
-- `uniglow` is always 16. If an export has another number, this guide does not fit that version of Uniglow. Say so and stop.
+- `uniglow` is always 17. If an export has another number, this guide does not fit that version of Uniglow. Say so and stop.
 - Use only the members that are described here. Uniglow rejects all others.
 - **New lights next to a show that stays:** write only the new entries and choose free channels. The person imports them with **Add**.
 - **Changes to an existing show,** or new scenes for its lights: write the whole export with your changes, and leave everything else as it is. The person imports it with **Replace the show** and should keep the old export as a backup.
@@ -47,7 +47,7 @@ If Uniglow reports a problem, ask for its text, fix the cause and write the whol
 
 ## The file
 
-`{"uniglow": 16, "fixtures": [], "groups": [], "scenes": []}`
+`{"uniglow": 17, "fixtures": [], "groups": [], "scenes": []}`
 
 - At most 64 fixtures (each section counts as one), 16 groups and 64 scenes.
 - Names have up to 32 bytes in UTF-8. Keep them short, they are on buttons.
@@ -104,6 +104,7 @@ A good start: four to six scenes for the color, three or four for the brightness
 | `name`, `parts` | always needed | error |
 | `targets` | which groups or fixtures take part, and how | nothing |
 | `gradients`, `dimmers`, `movements` | up to 8 effects each for color, brightness and movement | none |
+| `beams` | effects for the beam, at most one for each function | none |
 | `fadeBeats` | length of the fade in beats, 0 to 64. With 0, `fadeMs` counts | 4 |
 | `fadeMs` | length of the fade in milliseconds, 0 to 60000 | 2000 |
 | `automation` | `{"enabled": true, "energy": ["calm"]}` lets Uniglow choose the scene for music that is `calm`, `normal` or `strong` | not enabled |
@@ -121,7 +122,7 @@ Use only what belongs to the parts of the scene and what the lights can do:
 - **Color:** a `gradient` for lights that mix colors. Lights with a color wheel need `colorWheel` in `base`. White, amber and UV only light up with a value in `base`.
 - **Brightness:** always `"base": {"dimmer": 1}`, also with an effect. Otherwise, the light stays dark. This also works for lights without a dimmer channel.
 - **Movement:** a `movement`, or `pan` and `tilt` in `base` for a fixed position.
-- **Beam:** only values in `base`.
+- **Beam:** values in `base`, or effects in `beams`. Those apply to all targets that have the function, so targets do not name them. Never use both for the same function.
 
 ### Effects
 
@@ -130,12 +131,13 @@ All effects can have `spread` (`same`, `row`, `center`, `alternate` or `random`)
 - **Gradient:** `{"colors": ["#ff8400", "#ff1800"], "beatsPerColor": 4}`. One to four colors, a single one is a plain color.
 - **Dimmer:** needs a `shape`: `sine`, `triangle`, `rampUp`, `rampDown`, `pulse` or `chase`. `low` and `high` are shares. `hold` is the share of a pulse with light, up to 0.9. `fade` softens a pulse or chase, as a share. A chase has a `pattern` (`forward`, `bounce`, `center`, `alternate` or `fill`) and a `width`, the number of lights that are on together.
 - **Movement:** needs a `shape`: `circle`, `line`, `eight`, `rectangle`, `star` or `random`. `center` is pan from -180 to 180 and tilt from 0 to 135 degrees, and tilt 0 points straight away from the base. `size` is width and height from 0 to 60 degrees. `rotation` is a share of a turn. Without a `beatsPerCycle`, a round takes 16 beats.
+- **Beam:** needs a `function`. `zoom`, `focus`, `iris`, `frost`, `goboRotation` and `prismRotation` move in a wave: `{"function": "focus", "shape": "sine", "low": 0.2, "high": 0.8, "beatsPerCycle": 8}`. Its `shape` is `sine`, `triangle`, `rampUp` or `rampDown`. The gobos change one after the other: `{"function": "gobo", "gobos": ["Stars", "Rings"], "order": "forward", "beatsPerCycle": 4}`. Use 2 to 8 names from `gobos` or DMX values, and the `order` `forward`, `bounce` or `random`. `{"function": "prism", "beatsPerCycle": 8}` switches the prism on and off. For gobos and the prism, the beats count for each change. Use at least 2, because they change at most twice per second.
 
 Calm scenes take 8 beats or more, strong ones 1 or 2. Do not build strobes: Uniglow limits flashes, and they can be dangerous for people with photosensitive epilepsy.
 
 ## Check before you answer
 
-1. The JSON is valid, and `uniglow` is 16.
+1. The JSON is valid, and `uniglow` is 17.
 2. No fixtures overlap, and none goes beyond channel 512.
 3. No `channel` or `fine` is higher than the `footprint` or used twice.
 4. Every id in groups and targets exists, and every effect that a target uses is in its scene.
