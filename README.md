@@ -97,7 +97,7 @@ Then open <http://localhost:8080>.
 | Feature | Linux | ESP32 |
 |---|---|---|
 | Scenes, effects, groups, [switches](docs/usage.md#switches) and the web interface | works | works, tested briefly on one board |
-| DMX output, one universe with 512 channels | through a [uDMX USB adapter](docs/linux.md#connect-lights-to-linux), tested with one adapter | over [RS485](docs/esp32.md#connect-lights), checked on one board without a light |
+| DMX output, one universe with 512 channels | through a [uDMX USB adapter](docs/linux.md#connect-lights-to-linux), tested with one adapter, also for an hour without a break | over [RS485](docs/esp32.md#connect-lights), checked on one board without a light |
 | Listening to real music | through PipeWire, PulseAudio or directly with the sound card | planned |
 | Automatic scene changes | works, tested with mixes made by a computer, not at a real event | only with simulated music |
 | Installation | tested on Ubuntu 24.04, not on a Raspberry Pi | the LOLIN S3 and the Arduino Nano ESP32 were not tested on a real board |

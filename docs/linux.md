@@ -82,6 +82,7 @@ Then plug the adapter in again. The rule allows all users of the computer to use
 - **At the end,** Uniglow sets all channels to 0. If it crashes or is killed, the adapter keeps repeating the last values: unplug it to stop them.
 - **One program at a time:** Uniglow reports a fault while another program uses the adapter.
 - **Short break:** according to its source code, the firmware sends a break of 88 µs. The standard asks for at least 92 µs, so a few lights may not react.
+- **Running for a long time:** one computer with one adapter ran for an hour without a fault or a pause in the output.
 
 ## Options
 
