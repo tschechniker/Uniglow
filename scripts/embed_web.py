@@ -39,8 +39,23 @@ def collect(directory):
         # The same rules as in web_files.cpp.
         if file.suffix not in TYPES or not re.fullmatch(r"(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+", path):
             raise EmbedError(f"{path} does not belong to the web interface")
-        files.append((path, compress(file.read_bytes())))
+        files.append((path, compress(strip_comments(file.read_bytes(), file.suffix))))
     return files
+
+
+def strip_comments(content, suffix):
+    """Leaves out whole lines of comments, which need almost a tenth of the space.
+
+    Comments behind code stay, because finding them safely needs a real parser.
+    """
+    if suffix == ".js":
+        comment = rb"^[ \t]*//[^\n]*(?:\n|\Z)"
+    elif suffix == ".css":
+        comment = rb"^[ \t]*/\*(?:(?!\*/).)*\*/[ \t]*(?:\n|\Z)"
+    else:
+        return content
+    first, newline, rest = content.partition(b"\n")
+    return first + newline + re.sub(comment, b"", rest, flags=re.M | re.S)
 
 
 def read_skill(directory):

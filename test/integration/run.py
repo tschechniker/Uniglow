@@ -24,9 +24,11 @@ import time
 import unittest
 
 sys.dont_write_bytecode = True
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from embed_web import strip_comments  # noqa: E402
 from pulse_server import PulseServer  # noqa: E402
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 BINARY = os.environ.get("UNIGLOW_BINARY", str(ROOT / ".pio/build/native/uniglow"))
 TIMEOUT = 5
 # Never reads the configuration of the person who runs the tests.
@@ -838,7 +840,7 @@ class EmbeddedFilesTest(ServerTest):
             response, content = self.request("GET", "/" + file.relative_to(web).as_posix())
             self.assertEqual(200, response.status, file)
             self.assertEqual("gzip", response.getheader("Content-Encoding"))
-            self.assertEqual(file.read_bytes(), gzip.decompress(content), file)
+            self.assertEqual(strip_comments(file.read_bytes(), file.suffix), gzip.decompress(content), file)
         response, content = self.request("GET", "/")
         self.assertEqual("text/html; charset=utf-8", response.getheader("Content-Type"))
         self.assertEqual((web / "index.html").read_bytes(), gzip.decompress(content))

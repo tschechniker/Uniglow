@@ -50,6 +50,26 @@ class EmbedWebTest(unittest.TestCase):
         text = re.fullmatch(r"export default (.+);\n", script.decode())[1]
         self.assertEqual("# Set “up”\n\n---\n\n## example.json\n\n```json\n{}\n```\n", json.loads(text))
 
+    def embedded(self):
+        """Returns the texts of the web files by their path."""
+        text = self.output.read_text()
+        arrays = [bytes(int(number) for number in body.replace("\n", "").split(",") if number.strip())
+                  for body in re.findall(r"\[\] = \{\n([\d, \n]+)\}", text)]
+        return dict(zip(re.findall(r'\{"([^"]+)"', text), (gzip.decompress(array).decode() for array in arrays)))
+
+    def test_comments(self):
+        """Only whole lines of comments are left out, never code."""
+        (self.web / "js/app.js").write_text(
+            "// license\n// more\nconst a = 'http://x'; // behind\n  // indented\n\nconst b = `/*\n*/`;\n// last")
+        (self.web / "app.css").write_text(
+            "/* license */\na {}\n/* one\n * two */\n  /* x */ b {}\nc { /* y */ d: e; }\n/* f */\n/* g */\n")
+        (self.web / "index.html").write_text("<!doctype html>\n// text\n/* text */\n")
+        self.assertEqual(0, self.run_script().returncode)
+        files = self.embedded()
+        self.assertEqual("// license\nconst a = 'http://x'; // behind\n\nconst b = `/*\n*/`;\n", files["/js/app.js"])
+        self.assertEqual("/* license */\na {}\n  /* x */ b {}\nc { /* y */ d: e; }\n", files["/app.css"])
+        self.assertEqual("<!doctype html>\n// text\n/* text */\n", files["/index.html"])
+
     def test_skill_changes_the_header(self):
         self.run_script()
         before = self.output.read_text()
