@@ -13,6 +13,7 @@ import gzip
 import http.client
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -218,6 +219,14 @@ class ImportTest(unittest.TestCase):
         channels = {"Red": "IntensityRed", "Empty": "NoFunction"}
         self.assertEqual([["Mode", "red" + " -" * 511]], self.convert(channels, {"Mode": (["Red"] + ["Empty"] * 511, [])})[0])
         self.assert_left_out("more than 512 channels", channels, {"Mode": (["Red"] + ["Empty"] * 512, [])})
+
+    def test_long_texts_take_no_time(self):
+        """Regular expressions must not try all combinations of repeated separators."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import import_fixtures as i\n"
+                "part = i.Range(0, 255, '', sys.argv[2], ()); i.falls(part); i.dimmer_range([part])")
+        for text in ("0" + "->" * 500, "0." + ".." * 500, "100" + "->" * 500, "100." + ".." * 500, "0" + "=>" * 500):
+            with self.subTest(text[:6]):
+                subprocess.run([sys.executable, "-B", "-c", code, ROOT / "scripts", text], check=True, timeout=10)
 
     def test_only_reads_the_known_version(self):
         with tempfile.TemporaryDirectory() as directory:

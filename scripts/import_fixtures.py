@@ -163,7 +163,7 @@ def falls(part):
         return True
     if part.preset in ("SlowToFast", "SmallToBig", "NearToFar"):
         return False
-    numbers = re.search(r"(\d+) ?(%|°|k\b|deg\w*)? ?(-|–|to|>|->|=>|\.\.+|~|→|\.)+ ?(\d+)", part.text, re.I)
+    numbers = re.search(r"(\d+) ?(%|°|k\b|deg\w*)? ?(to|=>|[-–>~→.])+ ?(\d+)", part.text, re.I)
     if numbers and int(numbers[1]) != int(numbers[4]):
         return int(numbers[1]) > int(numbers[4])
     more = r"(max|bright|open|wide|big|large|far|full|on\b|fast|hard)"
@@ -179,7 +179,7 @@ def falls(part):
     return None
 
 
-DIMS = r"dim|intens|bright|master|\b0 ?%? ?(-|–|to|>|->|\.\.+|~)+ ?100 ?%?|100 ?%? ?(-|–|to|>|->|\.\.+|~)+ ?0\b"
+DIMS = r"dim|intens|bright|master|\b0 ?%? ?(to|[-–>~.])+ ?100 ?%?|100 ?%? ?(to|[-–>~.])+ ?0\b"
 
 
 def dimmer_range(ranges):
