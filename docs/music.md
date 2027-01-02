@@ -42,8 +42,8 @@ Allow it for each scene with **Use automatically**, and choose the music that it
 | less than 1:30 minutes | no new look |
 | 1:30 to 5 minutes | a new look as soon as Uniglow notices a new song |
 | 5 minutes | a new look when the beat stops or returns, at the latest after 30 seconds |
-| every minute in between | either the movement or the brightness, color and beam stay |
-| the music becomes calmer or stronger | movement and brightness that no longer fit, after about 10 to 15 seconds and at most every 30 seconds |
+| every minute in between | the movement, the brightness or the beam in turn, the color stays |
+| the music becomes calmer or stronger | movement, brightness and beam that no longer fit, after about 10 to 15 seconds and at most every 30 seconds |
 
 You can change these times in the audio view.
 

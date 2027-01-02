@@ -124,6 +124,24 @@ Movement& addMovement(Scene& scene, MovementShape shape, float width, float heig
   return movement;
 }
 
+BeamEffect& addBeamEffect(Scene& scene, Capability capability, uint16_t beats) {
+  BeamEffect& beam = scene.beams[scene.beamCount++];
+  beam.capability = capability;
+  beam.beatsPerCycle = beats;
+  scene.fadeBeats = 4;
+  return beam;
+}
+
+BeamEffect& addGobos(Scene& scene, uint16_t beats) {
+  BeamEffect& beam = addBeamEffect(scene, Capability::Gobo, beats);
+  for (const char* gobo : {"Stars", "Rings", "Spirals"}) {
+    Name name;
+    name.set(gobo);
+    scene.addGobo(beam, name);
+  }
+  return beam;
+}
+
 // The zoom is between 0 for narrow and 1 for wide.
 SceneTarget& shapeBeam(Scene& scene, float zoom) {
   scene.fadeBeats = 4;
@@ -216,20 +234,21 @@ void fillSampleShow(Show& show) {
   addMovement(addScene("Sweep", ScenePart::Movement, strong), MovementShape::Line, 35.0F, 0.0F)
       .beatsPerCycle = 4;
 
-  shapeBeam(addScene("Wide", ScenePart::Beam, calm), 1.0F);
+  // For each kind of music, one scene is fixed and one has effects.
+  addBeamEffect(addScene("Swell", ScenePart::Beam, calm), Capability::Zoom, 32).low =
+      kFullValue / 5;
   Scene& stars = addScene("Stars", ScenePart::Beam, calm);
   shapeBeam(stars, 0.6F);
   chooseGobo(stars, "Stars").choose(Capability::GoboRotation, kFullValue / 10);
   shapeBeam(addScene("Narrow", ScenePart::Beam, normal), 0.1F);
-  Scene& rings = addScene("Rings", ScenePart::Beam, normal);
-  shapeBeam(rings, 0.4F);
-  chooseGobo(rings, "Rings");
+  Scene& parade = addScene("Gobo parade", ScenePart::Beam, normal);
+  addGobos(parade, 8).spread = Spread::Alternate;
+  shapeBeam(parade, 0.5F).choose(Capability::GoboRotation, kFullValue / 10);
   shapeBeam(addScene("Needles", ScenePart::Beam, strong), 0.0F).choose(Capability::Prism, 1);
-  Scene& whirl = addScene("Whirl", ScenePart::Beam, strong);
-  shapeBeam(whirl, 0.5F);
-  chooseGobo(whirl, "Spirals")
-      .choose(Capability::GoboRotation, kFullValue / 2)
-      .choose(Capability::Prism, 1);
+  Scene& burst = addScene("Burst", ScenePart::Beam, strong);
+  addGobos(burst, 2).order = GoboOrder::Random;
+  addBeamEffect(burst, Capability::Zoom, 2).shape = DimmerShape::RampDown;
+  addBeamEffect(burst, Capability::Prism, 4);
 }
 
 }  // namespace uniglow

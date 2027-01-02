@@ -201,14 +201,15 @@ bool LightJockey::changeLook(const Show& show, const PartSet& held, LayerTable& 
   return choose(parts, show, layers);
 }
 
-// Movement and brightness take turns. If one has no alternative, the other one
-// is next again.
+// Movement, brightness and beam take turns. A part without an alternative is
+// skipped.
 bool LightJockey::vary(const Show& show, const PartSet& held, LayerTable& layers) {
   variationMs_ = 0;
-  for (int attempt = 0; attempt < 2; ++attempt) {
+  for (int attempt = 0; attempt < 3; ++attempt) {
     const ScenePart part = nextVariation_;
-    nextVariation_ =
-        part == ScenePart::Movement ? ScenePart::Brightness : ScenePart::Movement;
+    nextVariation_ = part == ScenePart::Movement     ? ScenePart::Brightness
+                     : part == ScenePart::Brightness ? ScenePart::Beam
+                                                     : ScenePart::Movement;
     if (held[static_cast<size_t>(part)]) continue;
     PartSet parts{};
     parts[static_cast<size_t>(part)] = true;
@@ -219,7 +220,7 @@ bool LightJockey::vary(const Show& show, const PartSet& held, LayerTable& layers
 
 bool LightJockey::followEnergy(const Show& show, const PartSet& held, LayerTable& layers) {
   bool hasChanged = false;
-  for (const ScenePart part : {ScenePart::Movement, ScenePart::Brightness}) {
+  for (const ScenePart part : {ScenePart::Movement, ScenePart::Brightness, ScenePart::Beam}) {
     if (held[static_cast<size_t>(part)]) continue;
     uint8_t current = 0;
     for (size_t i = 0; i < layers.fixtures.size(); ++i) {
