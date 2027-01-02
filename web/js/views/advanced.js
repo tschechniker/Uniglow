@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Export and import of the whole show, as a file or as text.
+// Export and import of the whole show, as a file or as text, and updates of the ESP32.
+import { sendFirmware } from '../api.js';
 import { ask, button, checkbox } from '../controls.js';
 import { createDipSwitches } from '../dip-switches.js';
 import { el } from '../dom.js';
@@ -259,17 +260,54 @@ function createImport(app, startExport) {
   return { element, isDirty: () => isBusy || text.value !== '' };
 }
 
-export function createShowView(app) {
+// Only the ESP32 installs updates itself.
+function createUpdate() {
+  let isBusy = false;
+  const version = el('p', {});
+  const status = el('p', { className: 'muted', role: 'status' });
+  const file = el('input', { type: 'file', accept: '.bin', ariaLabel: t('update.file') });
+  const start = button(t('update.start'), async () => {
+    const [chosen] = file.files;
+    if (!chosen) {
+      file.click();
+      return;
+    }
+    if (!await ask({ title: t('update.ask'), text: t('update.askText', { name: chosen.name }), action: t('update.start') })) return;
+    isBusy = file.disabled = start.disabled = true;
+    try {
+      await sendFirmware(chosen, (percent) => { status.textContent = t(percent < 100 ? 'update.progress' : 'update.checking', { percent }); });
+      status.textContent = t('update.done');
+      file.value = '';
+    } catch (error) {
+      status.textContent = errorText(error);
+    }
+    isBusy = file.disabled = start.disabled = false;
+  }, 'primary');
+  const element = el('section', { className: 'panel', hidden: true },
+    el('h3', {}, t('update.title')), version, el('p', { className: 'muted' }, t('update.hint')), file, start, status);
+  return {
+    element,
+    isDirty: () => isBusy,
+    showState(state) {
+      element.hidden = !state.updatable;
+      version.textContent = t('update.version', { version: state.version });
+    },
+  };
+}
+
+export function createAdvancedView(app) {
   const exporting = createExport();
   const importing = createImport(app, () => {
     exporting.element.scrollIntoView();
     exporting.start();
   });
+  const updating = createUpdate();
   return {
     element: el('div', { className: 'stack' },
-      el('div', { className: 'bar' }, el('h2', {}, t('show.title'))),
-      exporting.element, importing.element, createAiSetup()),
-    isDirty: importing.isDirty,
+      el('div', { className: 'bar' }, el('h2', {}, t('nav.advanced'))),
+      exporting.element, importing.element, createAiSetup(), updating.element),
+    isDirty: () => importing.isDirty() || updating.isDirty(),
+    showState: updating.showState,
     keepsContent: true, // an export, also while a phone changes the Wi-Fi
   };
 }

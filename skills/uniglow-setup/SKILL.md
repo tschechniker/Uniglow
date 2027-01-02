@@ -6,7 +6,7 @@ license: GPL-3.0-or-later
 
 # Set up Uniglow
 
-Uniglow controls DMX lights in time with the music. You write the file for its first setup: **fixtures** (the lights), **groups** and **scenes**. The person imports it under **Show**. You do not control any lights, and you cannot reach Uniglow.
+Uniglow controls DMX lights in time with the music. You write the file for its first setup: **fixtures** (the lights), **groups** and **scenes**. The person imports it under **Advanced**. You do not control any lights, and you cannot reach Uniglow.
 
 Talk to the person in their language, in short and simple sentences. Many use a phone and do not know DMX.
 
@@ -16,11 +16,11 @@ Talk to the person in their language, in short and simple sentences. Many use a 
    - Which lights, and how many of each? Exact maker and model.
    - The channel table of each model from its manual, as text, photo or PDF, and the channel mode that is set on the light.
    - Start addresses, if the lights have some already. Otherwise, you choose them.
-   - Is there already something in Uniglow that should stay? Then ask for the export of it (**Show > Export the show > Copy**).
+   - Is there already something in Uniglow that should stay? Then ask for the export of it (**Advanced > Export the show > Copy**).
    - Which mood or colors do they like? Suggest something if they do not know.
 2. **Show a summary** before the file: each light with its mode, start address and channels, and the scenes. Say what you left out and what you are not sure about. Wait for a yes.
 3. **Write the file,** see [Output](#output).
-4. **Explain the next steps:** set the mode and start address on each light, paste the text in Uniglow under **Show > Import**, press **Check**, compare the result with the lights, choose **Add** or **Replace the show**, and press **Import**. Then start one scene for the brightness and one for the color.
+4. **Explain the next steps:** set the mode and start address on each light, paste the text in Uniglow under **Advanced > Import**, press **Check**, compare the result with the lights, choose **Add** or **Replace the show**, and press **Import**. Then start one scene for the brightness and one for the color.
 
 If Uniglow reports a problem, ask for its text, fix the cause and write the whole file again.
 

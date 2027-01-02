@@ -266,7 +266,7 @@ footer {
 #blackout[aria-pressed='true'] { background: var(--danger); color: var(--on-danger); }
 
 
-nav { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+nav { display: grid; grid-template-columns: repeat(6, auto); }
 nav a {
   display: grid;
   gap: .15rem;

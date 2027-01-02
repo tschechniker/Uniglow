@@ -182,7 +182,7 @@ Die CI prüft Commits mit demselben Skript.
 pio test -e native     # Unit-Tests ohne Hardware
 pio run -e native      # Linux-Programm bauen
 test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
-test/web/run.py        # Tests für Export, Import und Lampensuche in der Oberfläche, braucht das Linux-Programm und Firefox
+test/web/run.py        # Tests für Export, Import, Updates und Lampensuche in der Oberfläche, braucht das Linux-Programm und Firefox
 test/skill/run.py      # vergleicht den Skill für KI-Apps mit dem Linux-Programm
 test/library/run.py    # Tests für die Gerätebibliothek und ihren Import, braucht das Linux-Programm
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche

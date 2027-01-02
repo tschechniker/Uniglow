@@ -5,13 +5,13 @@ import { capabilitiesOf, splitIntoSections } from './fixture-model.js';
 import { language, setLanguage, t } from './i18n.js';
 import { savePreference } from './storage.js';
 import { createSwitchBar } from './switch-bar.js';
+import { createAdvancedView } from './views/advanced.js';
 import { createAudioView } from './views/audio.js';
 import { createDmxView } from './views/dmx.js';
 import { createFixtureList, openFixture } from './views/fixtures.js';
 import { createGroupEditor } from './views/groups.js';
 import { createLiveView } from './views/live.js';
 import { createSceneEditor, createSceneList } from './views/scenes.js';
-import { createShowView } from './views/show.js';
 import { createSwitchEditor } from './views/switches.js';
 
 const MESSAGE_MS = 5000;
@@ -30,12 +30,13 @@ const views = {
   // The lists of groups and switches are part of the fixture list.
   groups: (context, id) => (id ? createGroupEditor(context, id) : createFixtureList(context)),
   switches: (context, id) => (id ? createSwitchEditor(context, id) : createFixtureList(context)),
-  show: createShowView,
   audio: createAudioView,
   dmx: createDmxView,
+  advanced: createAdvancedView,
 };
 
 let connection = 'connecting';
+let version = ''; // of the program that this page belongs to
 let isFull = false; // too many browsers
 let view = null;
 let route = null; // the address of the visible view
@@ -288,6 +289,9 @@ events.addEventListener('connected', async () => {
   } catch {
     return; // the events report the lost connection
   }
+  // After an update, the page is from the old version.
+  if (version && version !== app.state.version) location.reload();
+  version = app.state.version;
   connection = 'on';
   showConnection();
   await refreshView();
