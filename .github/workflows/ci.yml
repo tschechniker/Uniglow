@@ -109,6 +109,7 @@ jobs:
       - run: pio run -e native
       - run: test/integration/run.py
       - run: test/skill/run.py
+      - run: test/library/run.py
       - run: test/web/run.py
       # The program of the release is linked statically, so test it as well.
       - run: pio run -e linux_release

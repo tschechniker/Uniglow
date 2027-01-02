@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import screenshots  # noqa: E402
 
 IMAGES = ROOT / "docs/images"
-PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").rglob("*.md")),
+PAGES = [ROOT / "README.md", ROOT / "library/README.md", *sorted((ROOT / "docs").rglob("*.md")),
          *sorted((ROOT / "skills").rglob("*.md"))]
 REPOSITORY = "https://github.com/tschechniker/Uniglow/blob/v@VERSION@/"
 MAX_IMAGES_BYTES = 5 * 1024 * 1024
