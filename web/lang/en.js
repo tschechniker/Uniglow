@@ -420,7 +420,7 @@ export default {
   'light.mode': 'Mode',
   'light.address': 'Address',
   'light.modeName': 'The manual may call this mode “{name}”.',
-  'light.check': 'The channels come from QLC+. Test the light and compare them with the manual if something is wrong.',
+  'light.check': 'Test the light, and compare its channels with the manual if something is wrong.',
   'light.head': 'Moving head',
   'light.scanner': 'Scanner',
   'light.spot': 'Spotlight',

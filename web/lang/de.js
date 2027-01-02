@@ -420,7 +420,7 @@ export default {
   'light.mode': 'Mode',
   'light.address': 'Adresse',
   'light.modeName': 'In der Anleitung heißt der Mode vielleicht „{name}“.',
-  'light.check': 'Die Kanäle stammen aus QLC+. Teste die Lampe und vergleiche sie mit der Anleitung, wenn etwas nicht stimmt.',
+  'light.check': 'Teste die Lampe und vergleiche ihre Kanäle mit der Anleitung, wenn etwas nicht stimmt.',
   'light.head': 'Moving Head',
   'light.scanner': 'Scanner',
   'light.spot': 'Scheinwerfer',
