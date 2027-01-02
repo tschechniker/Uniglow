@@ -4,7 +4,7 @@ This guide shows how to build a Uniglow device with a DMX output and one central
 
 | Board | Wiring | Tested |
 |---|---|---|
-| ESP32-S3-DevKitC-1 N16R8 | [diagram and table](wiring-esp32s3_n16r8.md) | Only the DMX signal, on one board without a light |
+| ESP32-S3-DevKitC-1 N16R8 | [diagram and table](wiring-esp32s3_n16r8.md) | Only the DMX signal, on one board with lights |
 | LOLIN S3 | [diagram and table](wiring-lolin_s3.md) | Not on a real board |
 | Arduino Nano ESP32 | [diagram and table](wiring-arduino_nano_esp32.md) | Not on a real board |
 

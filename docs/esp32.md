@@ -8,7 +8,7 @@ Three boards are supported. All have an ESP32-S3, 16 MB of flash and 8 MB of PSR
 
 | Board | `<board>` | Tested |
 |---|---|---|
-| ESP32-S3-DevKitC-1 N16R8 | `esp32s3_n16r8` | briefly |
+| ESP32-S3-DevKitC-1 N16R8 | `esp32s3_n16r8` | on one board, also for an hour |
 | LOLIN S3 | `lolin_s3` | not on a real board |
 | Arduino Nano ESP32 | `arduino_nano_esp32` | not on a real board |
 
@@ -24,7 +24,9 @@ Your show is kept, see [What the ESP32 saves](#what-the-esp32-saves).
 
 **Arduino Nano ESP32:** before the first installation, connect the pins `B1` and `GND`, press the reset button and remove the connection. The board is then ready for esptool. Press reset again after writing. Erase the flash once with `esptool --chip esp32s3 erase-flash` before you write the image: Uniglow never overwrites data that it does not know, and Arduino may have left some. Uniglow replaces the bootloader of Arduino. To use Arduino sketches again, follow [Arduino's instructions](https://support.arduino.cc/hc/en-us/articles/9810414060188-Reset-the-Arduino-bootloader-on-the-Nano-ESP32).
 
-Not tested yet: a real light, Android, three browsers at the same time and running for a long time.
+One ESP32-S3-DevKitC-1 N16R8 ran for an hour with simulated music, without a fault or a pause in the output, and lights received its signal correctly.
+
+Not tested yet: Android, and using the web interface for a long time or with three browsers at the same time.
 
 ## Connect to the ESP32
 
