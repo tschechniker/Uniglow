@@ -3,7 +3,7 @@
 import { el } from './dom.js';
 import { t } from './i18n.js';
 
-const MAX_NAME_BYTES = 32;
+export const MAX_NAME_BYTES = 32;
 
 export function button(text, onclick, className = '') {
   return el('button', { type: 'button', className, onclick }, text);

@@ -1,6 +1,6 @@
 # Fixture library
 
-Lights from the fixture definitions of [QLC+](https://github.com/mcallegari/qlcplus), converted for Uniglow. The interface does not offer them yet.
+Lights from the fixture definitions of [QLC+](https://github.com/mcallegari/qlcplus), converted for Uniglow. The interface offers them when you [add a light](../docs/usage.md#add-a-light).
 
 - **Source:** QLC+, commit `3fef050` from January 1, 2027, folder `resources/fixtures`
 - **License:** [Apache 2.0](LICENSE), unlike the rest of Uniglow

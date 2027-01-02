@@ -80,6 +80,7 @@ class PackageTest(unittest.TestCase):
             "./usr/bin/uniglow": "-rwxr-xr-x",
             "./usr/lib/systemd/user/uniglow.service": "-rw-r--r--",
             "./usr/lib/udev/rules.d/60-uniglow-udmx.rules": "-rw-r--r--",
+            "./usr/share/doc/uniglow/AUTHORS.library": "-rw-r--r--",
             "./usr/share/doc/uniglow/copyright": "-rw-r--r--",
         }, files)
 

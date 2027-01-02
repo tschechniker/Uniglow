@@ -1,6 +1,26 @@
 # Use Uniglow
 
-How to combine scenes, move heads and control special functions. The [documentation for music](music.md) explains automatic scene changes and the music sources.
+How to add lights, combine scenes, move heads and control special functions. The [documentation for music](music.md) explains automatic scene changes and the music sources.
+
+## Add a light
+
+<img src="images/light-search.png" alt="The search for a light with the text par 64 and the lights found, each with its manufacturer and number of channels." width="480">
+
+Choose **New fixture** under **Fixtures** and type the manufacturer or model of your light. Uniglow knows about 1000 lights with their channels. Small typing mistakes do not matter.
+
+1. Choose your light. If it has several modes, choose the number of channels that is set on the light.
+2. Uniglow shows the mode and a free address. Set both on the light, or enter the address that it already has.
+3. Save. You rarely need the channel layout below.
+
+- **Like one in your show:** copies the channels and settings of a light that you already have, for example for the second of two equal ones.
+- **Not in the list:** start with a **general template**, or choose the function of each channel **by hand** with the manual of the light. Lights are also missing if Uniglow does not support all of their important functions.
+- **Change a light that is already in the show:** open it and choose **Find the light …**. Its name and address stay, and only its channels are replaced when you save.
+
+The channel layout shows the function of each channel. Here you can correct it or describe a light by hand:
+
+<img src="images/fixture.png" alt="The channel layout of a moving head with the button to find the light, a template, and the channels pan, tilt, dimmer and shutter." width="480">
+
+> **Compare with the manual if something is wrong:** the list comes from [QLC+](https://github.com/mcallegari/qlcplus) and was converted automatically. It was not checked with real lights, see [its README](../library/README.md).
 
 ## Combine scenes
 

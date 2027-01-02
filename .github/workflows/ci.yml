@@ -127,9 +127,10 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           name="uniglow-$VERSION-linux-$ARCH"
-          mkdir -p "dist/$name/docs"
+          mkdir -p "dist/$name/docs" "dist/$name/library"
           cp .pio/build/linux_release/uniglow LICENSE README.md scripts/60-uniglow-udmx.rules "dist/$name/"
           cp docs/*.md "dist/$name/docs/"
+          cp library/LICENSE library/AUTHORS library/README.md "dist/$name/library/"
           strip "dist/$name/uniglow"
           "dist/$name/uniglow" --demo --fast --seconds 1 | grep -F "Uniglow $VERSION "
           tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"

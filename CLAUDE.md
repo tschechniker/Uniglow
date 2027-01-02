@@ -124,7 +124,7 @@ Reines HTML, CSS und JavaScript, das der Browser direkt ausführt.
 - Live-Daten über Server-Sent Events, Befehle über HTTP-Anfragen
 - Nutzereingaben mit `textContent` ausgeben, nie mit `innerHTML`
 - Zuerst fürs Smartphone gestalten, per Tastatur bedienbar, helles und dunkles Farbschema
-- Budget: alle Dateien zusammen höchstens 100 KB mit gzip
+- Budget: alle Dateien zusammen höchstens 100 KB mit gzip. Die Gerätebibliothek (`library/fixtures.json`) hat ein eigenes Budget von 60 KB und wird erst geladen, wenn jemand ein Gerät sucht.
 
 Nötige Build-Schritte wie Komprimieren und Einbetten in die Firmware erledigt ein Skript, das nur die Python-Standardbibliothek nutzt.
 
@@ -182,7 +182,7 @@ Die CI prüft Commits mit demselben Skript.
 pio test -e native     # Unit-Tests ohne Hardware
 pio run -e native      # Linux-Programm bauen
 test/integration/run.py # Integrationstest, braucht das gebaute Linux-Programm
-test/web/run.py        # Tests für Export und Import in der Oberfläche, braucht das Linux-Programm und Firefox
+test/web/run.py        # Tests für Export, Import und Lampensuche in der Oberfläche, braucht das Linux-Programm und Firefox
 test/skill/run.py      # vergleicht den Skill für KI-Apps mit dem Linux-Programm
 test/library/run.py    # Tests für die Gerätebibliothek und ihren Import, braucht das Linux-Programm
 test/embed_web/run.py  # Tests für das Einbetten der Weboberfläche

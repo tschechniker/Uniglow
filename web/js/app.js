@@ -7,7 +7,7 @@ import { savePreference } from './storage.js';
 import { createSwitchBar } from './switch-bar.js';
 import { createAudioView } from './views/audio.js';
 import { createDmxView } from './views/dmx.js';
-import { createFixtureEditor, createFixtureList } from './views/fixtures.js';
+import { createFixtureList, openFixture } from './views/fixtures.js';
 import { createGroupEditor } from './views/groups.js';
 import { createLiveView } from './views/live.js';
 import { createSceneEditor, createSceneList } from './views/scenes.js';
@@ -26,7 +26,7 @@ const page = Object.fromEntries(
 const views = {
   live: createLiveView,
   scenes: (context, id) => (id ? createSceneEditor(context, id) : createSceneList(context)),
-  fixtures: (context, id) => (id ? createFixtureEditor(context, id) : createFixtureList(context)),
+  fixtures: (context, id, ...path) => (id ? openFixture(context, id, path) : createFixtureList(context)),
   // The lists of groups and switches are part of the fixture list.
   groups: (context, id) => (id ? createGroupEditor(context, id) : createFixtureList(context)),
   switches: (context, id) => (id ? createSwitchEditor(context, id) : createFixtureList(context)),
@@ -195,9 +195,9 @@ async function resolveConflict() {
 const isDirty = () => Boolean(view?.isDirty?.());
 
 function parseRoute() {
-  const [, name, id] = location.hash.split('/');
-  if (!Object.hasOwn(views, name ?? '')) return { name: 'live', id: undefined };
-  return { name, id: id || undefined };
+  const [, name, id, ...path] = location.hash.split('/');
+  if (!Object.hasOwn(views, name ?? '')) return { name: 'live', id: undefined, path: [] };
+  return { name, id: id || undefined, path };
 }
 
 // Shows new data, but never at the cost of unsaved input.
@@ -208,10 +208,10 @@ async function refreshView() {
 
 async function openView(isRefresh = false) {
   const attempt = ++opening;
-  const { name, id } = parseRoute();
+  const { name, id, path } = parseRoute();
   let next;
   try {
-    next = await views[name](app, id);
+    next = await views[name](app, id, ...path.map(decodeURIComponent));
   } catch (error) {
     if (attempt !== opening) return;
     showError(error);

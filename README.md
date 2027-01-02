@@ -48,10 +48,10 @@
   </tr>
   <tr>
     <td valign="top">
-      <h3>Describe your own lights</h3>
-      <p>Say what each channel does, or start with a template. This works for spots, moving heads, LED bars with sections and fog machines.</p>
-      <img src="docs/images/fixture.png" alt="The channels of a moving head: pan, tilt, dimmer, shutter and colors.">
-      <p>More about <a href="docs/usage.md#fixtures-with-sections">fixtures with sections</a> and <a href="docs/usage.md#zoom-focus-prism-and-other-beam-functions">zoom, focus and prism</a></p>
+      <h3>Find your lights</h3>
+      <p>Search for the model, and Uniglow knows its channels. The list has about 1000 lights from QLC+. For others, start with a general template or say what each channel does.</p>
+      <img src="docs/images/light-search.png" alt="The search for a light with the text par 64 and the lights found, each with its manufacturer and number of channels.">
+      <p>More about <a href="docs/usage.md#add-a-light">adding a light</a>, <a href="docs/usage.md#fixtures-with-sections">fixtures with sections</a> and <a href="docs/usage.md#zoom-focus-prism-and-other-beam-functions">zoom, focus and prism</a></p>
     </td>
     <td valign="top">
       <h3>See what is sent</h3>

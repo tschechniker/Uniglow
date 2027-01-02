@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { request } from '../api.js';
 import {
-  ask, button, checkbox, editorBar, field, groupedSelect, isNameValid, nameInput, numberInput, select,
+  ask, button, checkbox, editorBar, field, groupedSelect, isNameValid, MAX_NAME_BYTES, nameInput, numberInput, select,
 } from '../controls.js';
 import { createDipSwitches } from '../dip-switches.js';
 import { el } from '../dom.js';
@@ -12,6 +12,7 @@ import {
 } from '../fixture-model.js';
 import { t } from '../i18n.js';
 import { createGroupList } from './groups.js';
+import { createLightSearch, forgetSearch, loadChoice } from './light-search.js';
 import { createSwitchList } from './switches.js';
 
 const MAX_FOOTPRINT = 128; // more is possible through the API
@@ -28,6 +29,7 @@ export function functionName(name) {
 }
 
 export function createFixtureList(app) {
+  forgetSearch();
   const sorted = [...app.devices].sort((a, b) => a.address - b.address);
   const items = sorted.map((fixture) => el('li', {},
     el('a', { href: `#/fixtures/${fixture.id}`, className: 'item' },
@@ -51,17 +53,50 @@ export function createFixtureList(app) {
   };
 }
 
-export async function createFixtureEditor(app, id) {
+// A new fixture starts with the search for the light. For others, the search is a step of its own.
+export async function openFixture(app, id, path) {
+  if (id !== 'new' && path.length === 0) return createFixtureEditor(app, id);
+  const choice = await loadChoice(id, path);
+  return choice ? createFixtureEditor(app, id, choice) : createLightSearch(app, id, path);
+}
+
+// The first name that no fixture has yet: "Spot 3" after "Spot 1" and "Spot 2", otherwise "Spot (2)".
+function findFreeName(name, devices) {
+  const names = devices.map((device) => device.name);
+  if (!names.includes(name)) return shorten(name);
+  const [, base, number] = /^(.*\S) (\d+)$/.exec(name) ?? [];
+  const isRow = base && names.some((other) => other !== name && other.startsWith(`${base} `)
+    && /^\d+$/.test(other.slice(base.length + 1)));
+  const stem = isRow ? base : name.replace(/ \(\d+\)$/, '');
+  for (let i = isRow ? Number(number) + 1 : 2; ; ++i) {
+    const end = isRow ? ` ${i}` : ` (${i})`;
+    const result = shorten(stem, end.length) + end;
+    if (!names.includes(result)) return result;
+  }
+}
+
+function shorten(name, reserved = 0) {
+  const letters = [...name];
+  while (letters.length > 0 && !isNameValid(letters.join(''), MAX_NAME_BYTES - reserved)) letters.pop();
+  return letters.join('').trim();
+}
+
+// The choice is the result of the search for a light, see loadChoice().
+async function createFixtureEditor(app, id, choice = null) {
   const isNew = id === 'new';
-  const fixture = isNew
-    ? { name: '', address: 1, footprint: 4, shutterOpen: 255, shutterClosed: 0, ...DIMMER_RANGE, panRange: 540, tiltRange: 270, channels: [] }
+  const stored = isNew
+    ? { name: choice.name ? findFreeName(choice.name, app.devices) : '', address: 1, footprint: 4, shutterOpen: 255, shutterClosed: 0, ...DIMMER_RANGE, panRange: 540, tiltRange: 270, channels: [] }
     : await request('GET', `api/fixtures/${id}`);
+  // The names of the sections belong to this fixture and stay.
+  const fixture = choice?.profile ? { ...stored, ...choice.profile, sections: choice.profile.sections?.map(
+    (section, i) => ({ name: section.name || stored.sections?.[i]?.name || '' })) } : stored;
+  const isKnown = Boolean(choice?.profile) && isNew; // so the layout needs no attention
   const otherGobos = await loadGobos(app.devices.filter((device) => device.id !== fixture.id));
   const model = {
     name: fixture.name,
     address: fixture.address,
-    functions: isNew ? [...TEMPLATES.dimmerRgb] : toFunctions(fixture),
-    sections: isNew ? [] : toSectionNumbers(fixture), // the number of the section for each channel
+    functions: isNew && !isKnown ? [...TEMPLATES.dimmerRgb] : toFunctions(fixture),
+    sections: isNew && !isKnown ? [] : toSectionNumbers(fixture), // the number of the section for each channel
     sectionNames: fixture.sections?.map((section) => section.name) ?? [''],
     fixedValues: toFixedValues(fixture),
     shutterOpen: fixture.shutterOpen,
@@ -74,7 +109,7 @@ export async function createFixtureEditor(app, id) {
   model.gobos = (fixture.gobos ?? []).map((gobo) => ({ ...gobo }));
   let { revision } = fixture;
   let sectionCount = model.sectionNames.length;
-  const savedCount = isNew ? 0 : sectionCount;
+  const savedCount = isNew ? 0 : stored.sections?.length ?? 1;
   let hasSharedDimmer = true; // for templates
   if (isNew) model.address = nextFreeAddress(app.devices, { footprint: model.functions.length }) || 1;
 
@@ -113,7 +148,7 @@ export async function createFixtureEditor(app, id) {
   const hasDimmerRange = () => Object.entries(DIMMER_RANGE).some(([key, value]) => model[key] !== value);
   const beamFunctions = (functions) => Object.keys(BEAM).filter((name) => functions.includes(name));
   const sectionText = (number) => model.sectionNames[number - 1] || String(number);
-  let saved = isNew ? '' : JSON.stringify(content());
+  let saved = choice && !isNew ? '' : JSON.stringify(content());
 
   const candidate = () => ({
     id: fixture.id, address: model.address, footprint: model.functions.length,
@@ -197,6 +232,7 @@ export async function createFixtureEditor(app, id) {
     return problems;
   }
 
+  const lightAddress = el('output', {});
   const warnings = el('div', { className: 'warnings', role: 'status' });
   const range = el('p', { className: 'muted' });
   const channels = el('ol', { className: 'channels' });
@@ -522,7 +558,8 @@ export async function createFixtureEditor(app, id) {
     filterHint.textContent = functions.some((name) => name in FILTERS)
       && !functions.includes('dimmer') && !functions.includes('shutter') ? t('fixtures.filtersOnly') : '';
     darkHint.textContent = staysOn ? t('fixtures.staysOn') : '';
-    bar.update({ dirty: isDirty(), valid: problems.length === 0 });
+    lightAddress.textContent = Number.isInteger(start) ? start : '–';
+    bar.update({ dirty: isNew || isDirty(), valid: problems.length === 0 });
   }
 
   async function save() {
@@ -554,36 +591,57 @@ export async function createFixtureEditor(app, id) {
   }
 
   const bar = editorBar({
-    title: isNew ? t('fixtures.new') : fixture.name, back: '#/fixtures', onSave: save,
+    title: choice?.light?.model ?? (isNew ? t('fixtures.new') : fixture.name),
+    back: choice?.back ?? '#/fixtures',
+    onSave: save,
   });
+  // The same has to be set on the light itself.
+  const onLight = choice?.light ? [el('section', { className: 'panel on-light' },
+    el('h3', {}, t('light.setUp')),
+    el('dl', {},
+      el('dt', {}, t('light.mode')),
+      el('dd', {}, t(fixture.footprint === 1 ? 'light.oneChannel' : 'light.channels', { count: fixture.footprint })),
+      el('dt', {}, t('light.address')), el('dd', {}, lightAddress)),
+    ...(choice.mode ? [el('small', {}, t('light.modeName', { name: choice.mode }))] : []),
+    el('small', {}, t('light.check')))] : [];
+  const size = [
+    field(t('fixtures.footprint'), footprint),
+    field(t('fixtures.sections'), sections, t('fixtures.sectionsHint')),
+  ];
+  const layoutPanel = [
+    ...(isNew ? [] : [el('a', { href: `#/fixtures/${id}/search`, className: 'button' }, t('light.find'))]),
+    sharedDimmer,
+    field(t('fixtures.template'), template),
+    templateHint,
+    channels,
+    noFunctionHint,
+    fixedHint,
+    filterHint,
+    darkHint,
+    dimmerRange,
+    shutter,
+    motion,
+    motionHint,
+  ];
   const element = el('div', { className: 'stack' },
     bar.element,
     warnings,
+    ...onLight,
     el('section', { className: 'panel' },
       field(t('form.name'), nameInput(model.name, (name) => { model.name = name; update(); })),
       el('div', { className: 'columns' },
         el('div', { className: 'field-row' },
           field(t('fixtures.address'), address, t('fixtures.addressHint')),
           dip.element),
-        field(t('fixtures.footprint'), footprint),
-        field(t('fixtures.sections'), sections, t('fixtures.sectionsHint'))),
+        ...(isKnown ? [] : size)),
       range,
       fewerHint,
       nameDetails),
-    el('section', { className: 'panel' },
-      el('h3', {}, t('fixtures.layout')),
-      sharedDimmer,
-      field(t('fixtures.template'), template),
-      templateHint,
-      channels,
-      noFunctionHint,
-      fixedHint,
-      filterHint,
-      darkHint,
-      dimmerRange,
-      shutter,
-      motion,
-      motionHint),
+    isKnown
+      ? el('details', { className: 'panel' },
+        el('summary', {}, el('strong', {}, t('fixtures.layout'))),
+        el('div', { className: 'stack' }, el('div', { className: 'columns' }, ...size), ...layoutPanel))
+      : el('section', { className: 'panel' }, el('h3', {}, t('fixtures.layout')), ...layoutPanel),
     ...(isNew ? [] : [button(t('form.delete'), remove, 'danger')]));
   renderSectionNames();
   renderChannels();
