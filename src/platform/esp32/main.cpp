@@ -15,6 +15,7 @@
 #include "platform/esp32/dmx_output.h"
 #include "platform/esp32/esp_clock.h"
 #include "platform/esp32/nvs_storage.h"
+#include "platform/esp32/ota_target.h"
 #include "platform/esp32/selftest/dmx_selftest.h"
 #include "platform/sockets/dns_responder.h"
 #include "platform/sockets/web_files.h"
@@ -153,6 +154,8 @@ bool openRadioSettings() {
 [[noreturn]] void serverTask() {
   static const uniglow::WebFiles files;
   EXT_RAM_BSS_ATTR static uniglow::WebServer server(controller(), files, espClock, kServerLimits);
+  static uniglow::OtaTarget firmware;
+  server.setFirmwareTarget(firmware);
   static uniglow::HostPolicy hosts(80, false);
   static const volatile std::sig_atomic_t never = 0;
   static uniglow::DnsResponder dns;

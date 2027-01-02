@@ -90,7 +90,7 @@ systemctl --user enable --now uniglow
 
 Then open <http://localhost:8080>.
 
-> **No password:** on Linux, only your own computer can open the interface at first. On the ESP32, the Wi-Fi password is public, so everyone within range can control the light.
+> **No password:** on Linux, only your own computer can open the interface at first. On the ESP32, the Wi-Fi password is public, so everyone within range can control the light and install other firmware.
 
 ## What works
 

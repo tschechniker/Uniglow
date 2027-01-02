@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "platform/linux/options.h"
 #include "platform/linux/render_thread.h"
 #include "platform/linux/simulated_dmx_output.h"
+#include "platform/linux/simulated_firmware_target.h"
 #include "platform/linux/static_files.h"
 #include "platform/linux/steady_clock.h"
 #include "platform/linux/udmx_output.h"
@@ -80,6 +82,14 @@ int serve(const uniglow::Options& options) {
   const uniglow::SteadyClock clock;
   const auto server = std::make_unique<uniglow::WebServer>(*controller, files, clock);
   if (!server->open(options.listenAddress, options.port, problem)) return fail(problem);
+
+#ifdef UNIGLOW_SIMULATED_UPDATES
+  std::unique_ptr<uniglow::SimulatedFirmwareTarget> firmware;
+  if (const char* const path = std::getenv("UNIGLOW_SIMULATED_FIRMWARE")) {
+    firmware = std::make_unique<uniglow::SimulatedFirmwareTarget>(path);
+    server->setFirmwareTarget(*firmware);
+  }
+#endif
 
   const bool isLocal = options.listenAddress.compare(0, 4, "127.") == 0;
   uniglow::HostPolicy hosts(server->port());

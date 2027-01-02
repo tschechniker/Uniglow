@@ -20,7 +20,7 @@ Download the complete image for your board from the [releases page](https://gith
 esptool --chip esp32s3 write-flash 0x0 uniglow-*-<board>-full.bin
 ```
 
-Your show is kept, see [What the ESP32 saves](#what-the-esp32-saves).
+Your show is kept, see [What the ESP32 saves](#what-the-esp32-saves). Later versions can be [installed over Wi-Fi](#update-over-wi-fi).
 
 **Arduino Nano ESP32:** before the first installation, connect the pins `B1` and `GND`, press the reset button and remove the connection. The board is then ready for esptool. Press reset again after writing. Erase the flash once with `esptool --chip esp32s3 erase-flash` before you write the image: Uniglow never overwrites data that it does not know, and Arduino may have left some. Uniglow replaces the bootloader of Arduino. To use Arduino sketches again, follow [Arduino's instructions](https://support.arduino.cc/hc/en-us/articles/9810414060188-Reset-the-Arduino-bootloader-on-the-Nano-ESP32).
 
@@ -36,7 +36,24 @@ The ESP32 opens its own Wi-Fi network. It never joins another one, so you need n
 
 Up to four devices can connect, and three browsers can show live data at the same time.
 
-> **Known password:** it is public, the same for all devices, and cannot be changed yet. Everyone within range can control the light.
+> **Known password:** it is public, the same for all devices, and cannot be changed yet. Everyone within range can control the light and install other firmware.
+
+## Update over Wi-Fi
+
+Do not update during an event: the ESP32 restarts at the end, and the lights receive no signal for a moment. The first version with this function has to be installed over USB.
+
+1. Download the file `uniglow-<version>-<board>-app.bin` for your board from the [releases page](https://github.com/tschechniker/Uniglow/releases) to your phone or computer, while it has internet.
+2. Connect to the Wi-Fi of Uniglow and open **Advanced** in the menu.
+3. Choose the file under **Firmware**, press **Install** and keep the page open.
+4. After the restart, connect to the Wi-Fi again if your device does not do it itself.
+
+If the transfer breaks or the file is damaged, the current version keeps running.
+
+> **Use the file for your board:** Uniglow does not check this, and it does not return to the old version on its own. If it does not start or sends no signal any more, [install it over USB](#install-on-the-esp32). Always use the `full` file there, because after an update over Wi-Fi the ESP32 may ignore an `app` file written with esptool.
+
+A new version can save shows in another format. Uniglow then runs the sample show and leaves the saved one unchanged. [Export your show](usage.md#back-up-and-move-a-show) before the update.
+
+Updates over Wi-Fi are not tested on a real board yet.
 
 ## Connect lights
 
@@ -97,7 +114,7 @@ The show has its own area in the flash. It depends on how you install a new vers
 | Installation | Show |
 |---|---|
 | `esptool write-flash 0x0 ...-full.bin` | kept |
-| `esptool write-flash 0x10000 ...-app.bin` | kept |
+| [update over Wi-Fi](#update-over-wi-fi) | kept |
 | `pio run -t upload` | kept |
 | `esptool erase-flash`, or writing with the option `--erase-all` | **lost** |
 | `pio run -t erase` | **lost** |

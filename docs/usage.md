@@ -178,7 +178,7 @@ Uniglow always sends the value, even without a scene and during a blackout. Scen
 
 ## Back up and move a show
 
-Open **Show** in the menu. **Export the show** collects all fixtures, groups, scenes, switches and settings. Then choose **Download** for a file, or **Copy** for the text.
+Open **Advanced** in the menu. **Export the show** collects all fixtures, groups, scenes, switches and settings. Then choose **Download** for a file, or **Copy** for the text.
 
 To import a show, choose a file or paste its text and press **Check**. Uniglow checks everything before it changes anything, and shows what the show contains: the address of each light with its DIP switches, channels with a fixed value, and the names of everything else. Then choose:
 
@@ -194,7 +194,7 @@ Uniglow only imports files in exactly its own format. An update can change it, a
 
 An AI app such as Claude or ChatGPT can write a show with your lights, groups and first scenes. Uniglow itself does not use any AI and sends nothing to one.
 
-1. Open **Show** in the menu, choose **Show the instruction** under **Set up with an AI**, and then **Copy**.
+1. Open **Advanced** in the menu, choose **Show the instruction** under **Set up with an AI**, and then **Copy**.
 2. Paste it into a new chat with the AI. Name your lights and add the channel tables from their manuals, for example as photos. To change an existing show, also add its export.
 3. Copy the JSON from the answer, without any text around it, or save it as a file. Then [import it](#back-up-and-move-a-show).
 

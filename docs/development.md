@@ -47,6 +47,12 @@ pio run -e esp32s3_n16r8_selftest -t upload -t monitor
 
 Every ten seconds, it logs `PASS` or `FAIL`. Disconnect the lights before, because it sends test images for ten seconds. Then install the normal firmware again.
 
+To test updates over Wi-Fi without a board, let a file receive the firmware. Only this build can do that, releases cannot. Uniglow ends instead of restarting:
+
+```sh
+UNIGLOW_SIMULATED_FIRMWARE=/tmp/firmware.bin .pio/build/native/uniglow
+```
+
 After changes to `sdkconfig.defaults`, delete the files `sdkconfig.<board>` before the next build.
 
 ## How it works
@@ -76,7 +82,7 @@ git config core.hooksPath scripts   # once: check commit messages
 pio test -e native                  # unit tests
 pio run -e native                   # build the program
 test/integration/run.py             # tests of the running program
-test/web/run.py                     # tests of export, import and the search for a light, needs Firefox
+test/web/run.py                     # tests of export, import, updates and the search for a light, needs Firefox
 test/skill/run.py                   # compares the skill for AI apps with the program
 test/library/run.py                 # tests of the fixture library and its import
 test/embed_web/run.py               # tests of the script that embeds the web files

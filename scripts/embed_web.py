@@ -20,7 +20,7 @@ import sys
 BUDGET_BYTES = 100 * 1024
 LIBRARY_BUDGET_BYTES = 60 * 1024
 TYPES = {".html", ".css", ".js", ".svg"}
-SKILL_PATH = "/js/ai-setup.js"  # imported by web/js/views/show.js
+SKILL_PATH = "/js/ai-setup.js"  # imported by web/js/views/advanced.js
 LIBRARY_PATH = "/js/lights.js"  # imported by web/js/light-library.js
 
 

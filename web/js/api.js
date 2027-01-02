@@ -34,6 +34,20 @@ export async function request(method, path, body) {
   return content;
 }
 
+// Sends new firmware. fetch() cannot report how much has been sent.
+export function sendFirmware(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const call = new XMLHttpRequest();
+    call.open('POST', 'api/firmware');
+    call.setRequestHeader('Content-Type', 'application/octet-stream');
+    call.responseType = 'json';
+    call.upload.onprogress = ({ loaded, total }) => onProgress(Math.floor((loaded / total) * 100));
+    call.onload = () => (call.status === 200 ? resolve() : reject(new ApiError(call.response?.error?.code ?? 'unknown')));
+    call.onerror = () => reject(new ApiError('network'));
+    call.send(file);
+  });
+}
+
 // Sends changes while a control is moved: one request at a time, and always
 // the latest values. Values that were replaced in the meantime are never sent.
 export function createSender(send, onError) {

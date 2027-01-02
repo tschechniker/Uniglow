@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests the real interface with Firefox: export and import of shows, the search for a light and effects for the beam.
+"""Tests the real interface with Firefox: export and import of shows, updates, the search for a light and effects for the beam.
 
 Uses only the Python standard library and an installed Firefox.
 
@@ -12,6 +12,7 @@ import copy
 import importlib.util
 import http.client
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -89,7 +90,7 @@ class WebTest(unittest.TestCase):
 
 
 class ShowTest(WebTest):
-    page = "show"
+    page = "advanced"
 
     def export(self):
         return json.loads(self.browser.run(HELPERS + """
@@ -313,8 +314,11 @@ class ShowTest(WebTest):
             await new Promise((resolve) => setTimeout(resolve, 1000));
             return document.querySelector('#view textarea[readonly]').value;""")))
 
+    def test_offers_no_updates_without_an_esp32(self):
+        self.assertFalse(self.browser.run(HELPERS + "return element('Install').checkVisibility();"))
+
     def test_is_in_the_menu(self):
-        self.assertEqual(["#/show", "Show"], self.browser.run("""
+        self.assertEqual(["#/advanced", "Advanced"], self.browser.run("""
             const link = document.querySelector('#navigation [aria-current]');
             return [link.hash, link.textContent.trim()];"""))
 
@@ -347,6 +351,49 @@ class ShowTest(WebTest):
         self.assertRegex(name, r"^uniglow-show-\d{4}-\d\d-\d\d\.json$")
         self.assertEqual(show, json.loads(text))
         self.assertIn(status, ("Copied", "Your browser does not allow this. The text is selected, please copy it yourself."))
+
+
+class UpdateTest(WebTest):
+    """Installs firmware. Instead of an ESP32, a file receives it."""
+
+    page = "advanced"
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.target = pathlib.Path(directory.name) / "firmware.bin"
+        os.environ["UNIGLOW_SIMULATED_FIRMWARE"] = str(self.target)
+        self.addCleanup(os.environ.pop, "UNIGLOW_SIMULATED_FIRMWARE")
+        super().setUp()
+
+    def install(self, first, size, end):
+        return self.browser.run(HELPERS + """
+            const [first, size, end] = args;
+            const install = await until(() => element('Install'));
+            const panel = install.closest('section');
+            await until(() => panel.checkVisibility());
+            const files = new DataTransfer();
+            files.items.add(new File([new Uint8Array(size).fill(first)], 'uniglow-app.bin'));
+            panel.querySelector('input').files = files.files;
+            install.click();
+            const dialog = document.querySelector('dialog');
+            const question = dialog.textContent;
+            dialog.querySelector('[value=yes]').click();
+            const status = await until(() => {
+              const { textContent } = panel.querySelector('[role=status]');
+              return textContent.includes(end) && textContent;
+            });
+            return [question, status, install.disabled];""", first, size, end)
+
+    def test_installs(self):
+        question, _, disabled = self.install(0xE9, 200000, "Installed.")
+        self.assertIn("uniglow-app.bin will be installed", question)
+        self.assertFalse(disabled)
+        self.assertEqual(b"\xe9" * 200000, self.target.read_bytes())
+
+    def test_wrong_file(self):
+        self.install(0, 200000, "The installation failed")
+        self.assertFalse(self.target.exists())
 
 
 class BeamEffectTest(WebTest):

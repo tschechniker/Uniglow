@@ -12,6 +12,7 @@
 #include "platform/sockets/web_files.h"
 #include "uniglow/api.h"
 #include "uniglow/engine.h"
+#include "uniglow/firmware.h"
 #include "uniglow/http.h"
 
 namespace uniglow {
@@ -51,6 +52,12 @@ class WebServer {
   // Also answers DNS queries in run(), which saves a thread.
   void setDns(const DnsResponder* dns) { dns_ = dns; }
 
+  // Accepts new firmware at /api/firmware. Without a target, there are no updates.
+  void setFirmwareTarget(FirmwareTarget& target) {
+    firmware_ = &target;
+    api_.setUpdatable();
+  }
+
   // Serves requests until stop is set by a signal handler.
   void run(const volatile std::sig_atomic_t& stop);
 
@@ -78,6 +85,10 @@ class WebServer {
   bool takeLargeBuffer(Connection& connection, uint32_t now);
   void returnLargeBuffer(Connection& connection);
 
+  void startUpload(Connection& connection, uint32_t now);
+  void receiveUpload(Connection& connection, std::string_view data, uint32_t now);
+  void restartIfDue(uint32_t now);
+
   void answer(Connection& connection, std::string_view body, uint32_t now);
   void startEvents(Connection& connection, Mode mode, uint32_t now);
   void sendEvents(uint32_t now);
@@ -94,6 +105,9 @@ class WebServer {
   Api api_;
   HostPolicy hosts_{0};
   const DnsResponder* dns_ = nullptr;
+  FirmwareTarget* firmware_ = nullptr;
+  enum class Update : uint8_t { None, Receiving, Restarting } update_ = Update::None;
+  uint32_t restartAt_ = 0;
   int listener_ = -1;
   uint16_t port_ = 0;
   uint32_t acceptAgainAt_ = 0;

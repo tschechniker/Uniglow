@@ -841,6 +841,7 @@ void Api::writeState(JsonWriter& json) const {
   json.beginObject()
       .member("version", version())
       .member("format", kStorageFormat)
+      .member("updatable", isUpdatable_)
       .member("savesShow", controller_.savesShow())
       .member("storage", storageName(controller_.storageState()))
       .member("dmx", dmxName(live.dmx))
