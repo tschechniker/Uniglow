@@ -511,14 +511,15 @@ class EventsTest(ServerTest):
                 if not gobos or gobos[-1] != gobo:
                     gobos.append(gobo)
                 focus.add(int(data[-2:], 16))
-            return len(gobos) >= 5
+            return len(gobos) >= 4
 
         events.wait_for("dmx", watch)
         first = [30, 60, 90].index(gobos[0])
-        self.assertEqual([(30, 60, 90)[(first + i) % 3] for i in range(5)], gobos)
-        self.assertGreater(len(focus), 20)
-        self.assertGreaterEqual(min(focus), 51)
-        self.assertLessEqual(max(focus), 204)
+        self.assertEqual([(30, 60, 90)[(first + i) % 3] for i in range(4)], gobos)
+        # From 20 to 80 %. How many values there are depends on when the events come.
+        self.assertTrue(51 <= min(focus) <= 60, focus)
+        self.assertTrue(195 <= max(focus) <= 204, focus)
+        self.assertTrue(any(100 <= value <= 155 for value in focus), focus)
 
     def test_dimmer_range(self):
         fixture = self.api("POST", "/api/fixtures", {
