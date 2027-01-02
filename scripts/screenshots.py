@@ -384,6 +384,7 @@ PARTS = [
     ("movement", "scenes/17", 600, ".preview"),
     ("music", "audio", 400, "#view .panel:nth-of-type(3)"),
     ("automatic", "scenes/17", 400, "#view .panel:nth-last-of-type(2)"),
+    ("light-search", "fixtures/new", 560, "#view input"),
     ("fixture", "fixtures/3", 560, "#view .panel:nth-of-type(2)"),
     ("dmx", "dmx", 560, "#view > *"),
     ("beam", "fixtures/{spot}", 560, ".channels li:nth-of-type(7)"),
@@ -415,6 +416,11 @@ def take_pictures(browser, address, api):
         if spot:
             browser.run("document.querySelector(`.beam[data-function=${args[0]}]`)?.toggleAttribute('open', true);",
                         "gobo" if name == "gobos" else "zoom")
+        if name == "light-search":
+            browser.run("""
+                const input = document.querySelector('#view input');
+                input.value = 'par 64';
+                input.dispatchEvent(new Event('input'));""")
         browser.scroll(top)
         yield name, browser.picture()
         if spot:

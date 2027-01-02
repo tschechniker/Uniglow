@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compresses the web interface and writes it as a C++ header.
 
-Usage: scripts/embed_web.py WEB_DIRECTORY SKILL_DIRECTORY OUTPUT_HEADER
+Usage: scripts/embed_web.py WEB_DIRECTORY SKILL_DIRECTORY LIBRARY_FILE OUTPUT_HEADER
 
-The interface also offers the skill for AI apps as text, so it becomes a
-generated script. Fails if the compressed files exceed the size budget or if a
-file does not belong to a web interface. Uses only the Python standard library.
+The interface also offers the skill for AI apps as text and the library of
+lights, so both become generated scripts. Lines that only hold a comment are
+left out, except for the first one with the license. Fails if the compressed files exceed
+their size budget, which the library has on its own, or if a file does not belong to
+a web interface. Uses only the Python standard library.
 """
 
 import gzip
@@ -16,8 +18,10 @@ import re
 import sys
 
 BUDGET_BYTES = 100 * 1024
+LIBRARY_BUDGET_BYTES = 60 * 1024
 TYPES = {".html", ".css", ".js", ".svg"}
 SKILL_PATH = "/js/ai-setup.js"  # imported by web/js/views/show.js
+LIBRARY_PATH = "/js/lights.js"  # imported by web/js/light-library.js
 
 
 class EmbedError(Exception):
@@ -78,10 +82,19 @@ def compress(content):
     return gzip.compress(content, 9, mtime=0)
 
 
-def check_budget(files):
+def read_library(file):
+    """Returns the library without the line breaks that only help to compare versions."""
+    try:
+        library = json.loads(pathlib.Path(file).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise EmbedError(f"the library is not readable: {error}") from error
+    return json.dumps(library, ensure_ascii=False, separators=(",", ":"))
+
+
+def check_budget(name, files, budget):
     size = sum(len(content) for _, content in files)
-    if size > BUDGET_BYTES:
-        raise EmbedError(f"the web interface has {size} bytes, allowed are {BUDGET_BYTES}")
+    if size > budget:
+        raise EmbedError(f"{name} has {size} bytes, allowed are {budget}")
     return size
 
 
@@ -102,32 +115,35 @@ def render(files):
     return "\n".join(lines)
 
 
-def embed(directory, skill, output):
-    """Writes the header if it changed and returns the compressed size."""
+def embed(directory, skill, library, output):
+    """Writes the header if it changed and returns the compressed sizes of the interface and the library."""
     files = collect(directory)
-    if any(path == SKILL_PATH for path, _ in files):
-        raise EmbedError(f"{SKILL_PATH} is a generated file")
+    for path, _ in files:
+        if path in (SKILL_PATH, LIBRARY_PATH):
+            raise EmbedError(f"{path} is a generated file")
     script = f"export default {json.dumps(read_skill(skill), ensure_ascii=False)};\n"
     files.append((SKILL_PATH, compress(script.encode())))
-    size = check_budget(files)
-    text = render(files)
+    lights = [(LIBRARY_PATH, compress(f"export default {read_library(library)};\n".encode()))]
+    sizes = (check_budget("the web interface", files, BUDGET_BYTES),
+             check_budget("the library", lights, LIBRARY_BUDGET_BYTES))
+    text = render(files + lights)
     output = pathlib.Path(output)
     if not output.is_file() or output.read_text() != text:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text)
-    return size
+    return sizes
 
 
 def main(arguments):
-    if len(arguments) != 3:
+    if len(arguments) != 4:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        size = embed(*arguments)
+        size, library_size = embed(*arguments)
     except EmbedError as error:
         print(f"embed_web: {error}", file=sys.stderr)
         return 1
-    print(f"Web interface: {size} of {BUDGET_BYTES} bytes")
+    print(f"Web interface: {size} of {BUDGET_BYTES} bytes, library: {library_size} of {LIBRARY_BUDGET_BYTES} bytes")
     return 0
 
 

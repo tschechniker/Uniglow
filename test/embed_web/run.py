@@ -25,12 +25,14 @@ class EmbedWebTest(unittest.TestCase):
         self.skill.mkdir()
         (self.skill / "SKILL.md").write_text("---\nname: x\n---\n\n# Set “up”\n\n---\n")
         (self.skill / "example.json").write_text("{}\n")
+        self.library = pathlib.Path(directory.name) / "fixtures.json"
+        self.library.write_text('[\n["Maker","Spöt"]\n]\n')
         (self.web / "js").mkdir(parents=True)
         (self.web / "index.html").write_text("<!doctype html>")
         (self.web / "js/app.js").write_text("export {};")
 
     def run_script(self):
-        return subprocess.run([sys.executable, SCRIPT, self.web, self.skill, self.output],
+        return subprocess.run([sys.executable, SCRIPT, self.web, self.skill, self.library, self.output],
                               capture_output=True, text=True)
 
     def assert_rejected(self, reason):
@@ -42,13 +44,14 @@ class EmbedWebTest(unittest.TestCase):
     def test_contains_all_files(self):
         self.assertEqual(0, self.run_script().returncode)
         text = self.output.read_text()
-        self.assertEqual(["/index.html", "/js/app.js", "/js/ai-setup.js"], re.findall(r'\{"([^"]+)"', text))
+        self.assertEqual(["/index.html", "/js/app.js", "/js/ai-setup.js", "/js/lights.js"], re.findall(r'\{"([^"]+)"', text))
         arrays = [bytes(int(number) for number in body.replace("\n", "").split(",") if number.strip())
                   for body in re.findall(r"\[\] = \{\n([\d, \n]+)\}", text)]
-        *files, script = [gzip.decompress(content) for content in arrays]
+        *files, script, lights = [gzip.decompress(content) for content in arrays]
         self.assertEqual([b"<!doctype html>", b"export {};"], files)
         text = re.fullmatch(r"export default (.+);\n", script.decode())[1]
         self.assertEqual("# Set “up”\n\n---\n\n## example.json\n\n```json\n{}\n```\n", json.loads(text))
+        self.assertEqual('export default [["Maker","Spöt"]];\n', lights.decode())
 
     def embedded(self):
         """Returns the texts of the web files by their path."""
@@ -70,6 +73,18 @@ class EmbedWebTest(unittest.TestCase):
         self.assertEqual("/* license */\na {}\n  /* x */ b {}\nc { /* y */ d: e; }\n", files["/app.css"])
         self.assertEqual("<!doctype html>\n// text\n/* text */\n", files["/index.html"])
 
+    def test_library(self):
+        """Has a budget of its own."""
+        self.library.write_text(json.dumps([os.urandom(25_000).hex() for _ in range(2)]))
+        self.assertEqual(0, self.run_script().returncode)
+        self.output.unlink()
+        self.library.write_text(json.dumps([os.urandom(35_000).hex() for _ in range(2)]))
+        self.assert_rejected("the library has")
+        self.library.write_text("[")
+        self.assert_rejected("not readable")
+        self.library.unlink()
+        self.assert_rejected("not readable")
+
     def test_skill_changes_the_header(self):
         self.run_script()
         before = self.output.read_text()
@@ -85,8 +100,10 @@ class EmbedWebTest(unittest.TestCase):
         self.assert_rejected("example.json")
 
     def test_generated_file_in_the_web_directory(self):
-        (self.web / "js/ai-setup.js").write_text("export {};")
-        self.assert_rejected("generated")
+        for name in ("ai-setup.js", "lights.js"):
+            (self.web / "js" / name).write_text("export {};")
+            self.assert_rejected(f"{name} is a generated file")
+            (self.web / "js" / name).unlink()
 
     def test_unchanged_files_keep_the_header(self):
         self.run_script()

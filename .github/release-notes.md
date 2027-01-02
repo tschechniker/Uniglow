@@ -19,5 +19,7 @@ On Debian, Ubuntu and Raspberry Pi OS, the [APT repository](https://github.com/t
 
 The `full` files are complete images for address `0x0`. The `app` files contain only the application for address `0x10000`. Boards without PSRAM are not supported.
 
+All programs contain [lights from QLC+](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/library/README.md), converted for Uniglow, under the [Apache License 2.0](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/library/LICENSE).
+
 The documentation explains the installation on [Linux](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/docs/linux.md) and on the [ESP32](https://github.com/tschechniker/Uniglow/blob/v@VERSION@/docs/esp32.md).
 

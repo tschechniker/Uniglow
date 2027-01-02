@@ -841,6 +841,10 @@ class EmbeddedFilesTest(ServerTest):
             self.assertEqual(200, response.status, file)
             self.assertEqual("gzip", response.getheader("Content-Encoding"))
             self.assertEqual(strip_comments(file.read_bytes(), file.suffix), gzip.decompress(content), file)
+        for path in ("/js/ai-setup.js", "/js/lights.js"):  # from other folders
+            response, content = self.request("GET", path)
+            self.assertEqual(200, response.status, path)
+            self.assertTrue(gzip.decompress(content).startswith(b"export default "), path)
         response, content = self.request("GET", "/")
         self.assertEqual("text/html; charset=utf-8", response.getheader("Content-Type"))
         self.assertEqual((web / "index.html").read_bytes(), gzip.decompress(content))

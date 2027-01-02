@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests the export and import of shows in the real interface with Firefox.
+"""Tests the real interface with Firefox: export and import of shows, and the search for a light.
 
 Uses only the Python standard library and an installed Firefox.
 
@@ -9,6 +9,7 @@ The environment variables UNIGLOW_BINARY and FIREFOX select other programs.
 """
 
 import copy
+import importlib.util
 import http.client
 import json
 import pathlib
@@ -47,7 +48,11 @@ SMALL = {
 }
 
 
-class ShowTest(unittest.TestCase):
+class WebTest(unittest.TestCase):
+    """Starts Uniglow for each test and opens a page of the interface."""
+
+    page = ""
+
     def setUp(self):
         data = tempfile.TemporaryDirectory()
         self.addCleanup(data.cleanup)
@@ -55,7 +60,7 @@ class ShowTest(unittest.TestCase):
         self.port = program.__enter__()
         self.addCleanup(program.__exit__, None, None, None)
         self.format = self.api("GET", "/api/state")["format"]
-        self.browser.open(f"http://localhost:{self.port}/#/show", 390, 844, 1)
+        self.browser.open(f"http://localhost:{self.port}/#/{self.page}", 390, 844, 1)
         # Otherwise, the page asks before it closes because of the text in it.
         self.addCleanup(self.browser.run,
                         "for (const text of document.querySelectorAll('textarea')) text.value = '';")
@@ -81,6 +86,10 @@ class ShowTest(unittest.TestCase):
 
     def names(self, kind):
         return [entry["name"] for entry in self.api("GET", f"/api/{kind}")]
+
+
+class ShowTest(WebTest):
+    page = "show"
 
     def export(self):
         return json.loads(self.browser.run(HELPERS + """
@@ -334,6 +343,157 @@ class ShowTest(unittest.TestCase):
         self.assertRegex(name, r"^uniglow-show-\d{4}-\d\d-\d\d\.json$")
         self.assertEqual(show, json.loads(text))
         self.assertIn(status, ("Copied", "Your browser does not allow this. The text is selected, please copy it yourself."))
+
+
+class LightSearchTest(WebTest):
+    page = "fixtures/new"
+    HELPERS = HELPERS + """
+        const items = () => [...document.querySelectorAll('#view .list a')];
+        const link = (text) => [...document.querySelectorAll('#view a')].find((a) => a.textContent.includes(text));
+        const type = (text) => {
+          const input = document.querySelector('#view input[type=search]');
+          input.value = text;
+          input.dispatchEvent(new Event('input'));
+        };
+        const press = async (text) => (await until(() => link(text))).click();
+        const save = async () => {
+          (await until(() => element('Save')?.ariaDisabled === 'false' && element('Save'))).click();
+          await until(() => location.hash === '#/fixtures' && link('New fixture'));
+        };
+    """
+
+    def script(self, script, *arguments):
+        return self.browser.run(self.HELPERS + script, *arguments)
+
+    def search(self, *queries):
+        """Returns the best lights for each query, and whether they only fit roughly."""
+        return self.browser.run("""
+            const { loadLights, searchLights } = await import('/js/light-library.js');
+            const { t } = await import('/js/i18n.js');
+            const lights = await loadLights();
+            return args[0].map((query) => {
+              const { hits, isFuzzy } = searchLights(lights, query, (kind) => t(`light.${kind}`));
+              return [hits.map(({ maker, model }) => `${maker} ${model}`), isFuzzy];
+            });""", queries)
+
+    def test_all_modes(self):
+        """The interface creates the same fixtures that test/library/run.py sends to Uniglow."""
+        spec = importlib.util.spec_from_file_location("library_test", ROOT / "test/library/run.py")
+        library_test = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(library_test)
+        expected = []
+        for _, _, _, modes in json.loads((ROOT / "library/fixtures.json").read_text()):
+            for _, tokens, *extras in modes:
+                fixture = library_test.to_fixture(tokens, *(extras or [{}]))
+                del fixture["name"], fixture["address"]
+                # The interface always names these values.
+                expected.append({"dimmerOff": 0, "dimmerLow": 0, "dimmerHigh": 255, "panRange": 540, "tiltRange": 270,
+                                 "beam": {}, "gobos": [], **fixture})
+        actual = self.browser.run("""
+            const { loadLights, toFixture } = await import('/js/light-library.js');
+            return (await loadLights()).flatMap((light) => light.modes.map(toFixture));""")
+        self.assertEqual(len(expected), len(actual))
+        for one, other in zip(expected, actual):
+            self.assertEqual(one, {name: value for name, value in other.items() if value is not None})
+
+    def test_search(self):
+        words, order, typo, swapped, alias, kind, nothing, signs = self.search(
+            "stairville par 64", "64 PAR, Stairville", "stairvile par", "euroltie", "adj", "moving head", "qqqqq", "…")
+        self.assertIn("Stairville LED PAR 64 Alu", words[0])
+        self.assertEqual(sorted(words[0]), sorted(order[0]))
+        self.assertTrue(typo[1] and swapped[1])
+        self.assertTrue(all(name.startswith("Stairville") for name in typo[0]))
+        self.assertTrue(swapped[0] and all(name.startswith("Eurolite") for name in swapped[0]))
+        self.assertTrue(alias[0][0].startswith("American DJ"))
+        self.assertGreater(len(kind[0]), 100)
+        self.assertEqual([], nothing[0])
+        self.assertEqual([], signs[0])
+
+    def test_add(self):
+        """From the search to the saved fixture, with the keyboard for the best light."""
+        name, modes, shown = self.script("""
+            type('intimidator spot duo 155');
+            const name = items()[0].querySelector('strong').textContent;
+            const key = new KeyboardEvent('keydown', { key: 'Enter' });
+            document.querySelector('#view input').dispatchEvent(key);
+            await until(() => document.querySelector('.mode-item'));
+            const modes = items().map((item) => item.querySelector('b').textContent);
+            items()[1].click();
+            await until(() => document.querySelector('.on-light'));
+            const shown = [...document.querySelectorAll('.on-light dd')].map((dd) => dd.textContent);
+            await save();
+            return [name, modes, shown];""")
+        self.assertEqual("Intimidator Spot Duo 155", name)
+        self.assertEqual(["10", "17", "20"], modes)
+        fixture = next(entry for entry in self.api("GET", "/api/fixtures") if entry["name"] == name)
+        self.assertEqual(["17 channels", str(fixture["address"])], shown)
+        self.assertEqual(17, fixture["footprint"])
+        stored = self.api("GET", f"/api/fixtures/{fixture['id']}")
+        self.assertEqual(2, len(stored["sections"]))
+        self.assertEqual(10, len(stored["gobos"]))
+
+    def test_back(self):
+        """Going back shows the same list with the same text."""
+        text, hash_ = self.script("""
+            await press('Chauvet');
+            await until(() => document.querySelector('#view input')?.placeholder === 'Search in Chauvet');
+            type('intimidator spot duo 155');
+            items()[0].click();
+            await until(() => document.querySelector('.mode-item'));
+            document.querySelector('#view .back').click();
+            const search = await until(() => document.querySelector('#view input[type=search]'));
+            return [search.value, location.hash];""")
+        self.assertEqual(("intimidator spot duo 155", "#/fixtures/new/maker/Chauvet"), (text, hash_))
+
+    def test_copy(self):
+        self.script("await press('Head 1'); await save();")
+        fixtures = self.api("GET", "/api/fixtures")
+        self.assertIn("Head 3", [fixture["name"] for fixture in fixtures])
+        first, copied = (self.api("GET", f"/api/fixtures/{fixture['id']}") for fixture in fixtures
+                         if fixture["name"] in ("Head 1", "Head 3"))
+        for fixture in (first, copied):
+            for name in ("id", "revision", "name", "address"):
+                del fixture[name]
+        self.assertEqual(first, copied)
+
+    def test_other_ways(self):
+        channels = self.script("""
+            await press('General template');
+            await press('Dimmer + RGB');
+            await until(() => document.querySelector('.channels'));
+            const count = document.querySelectorAll('.channels li').length;
+            location.hash = '#/fixtures/new/custom';
+            await until(() => document.querySelector('section.panel .channels'));
+            return count;""")
+        self.assertEqual(4, channels)
+
+    def test_replace(self):
+        """An existing fixture keeps its name, its address and the scenes that use it."""
+        before = self.api("GET", "/api/fixtures/1")
+        self.script("""
+            location.hash = '#/fixtures/1';
+            await press('Find the light');
+            await until(() => document.querySelector('#view input[type=search]'));
+            type('stairville led par 64 alu');
+            items()[0].click();
+            await until(() => document.querySelector('.on-light'));
+            const name = document.querySelector('#view .panel input').value;
+            if (name !== args[0]) throw name;
+            if (element('Save').ariaDisabled === 'true') document.querySelector('#view .warnings button').click();
+            await save();""", before["name"])
+        after = self.api("GET", "/api/fixtures/1")
+        self.assertEqual(before["name"], after["name"])
+        self.assertEqual(5, after["footprint"])
+        self.assertNotEqual(before["channels"], after["channels"])
+
+    def test_unknown_address(self):
+        """A broken or old link shows an error and no empty page."""
+        for path in ("light/Nobody/Nothing", "light/Nobody/Nothing/0", "nothing", "%"):
+            with self.subTest(path=path):
+                self.assertTrue(self.script("""
+                    location.hash = `#/fixtures/new/${args[0]}`;
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                    return Boolean(document.querySelector('#view').innerText.trim());""", path))
 
 
 if __name__ == "__main__":

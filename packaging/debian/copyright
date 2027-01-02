@@ -13,7 +13,8 @@ Comment: Adapted from BTrack 1.0.7 by Adam Stark, Matthew Davies and Mark
  Plumbley, https://github.com/adamstark/BTrack
 
 Files: library/*
-Copyright: The contributors of QLC+, whose names are in library/AUTHORS
+Copyright: The contributors of QLC+, whose names are in library/AUTHORS,
+ installed as /usr/share/doc/uniglow/AUTHORS.library
 License: Apache-2.0
 Comment: Converted from the fixture definitions of QLC+ into another format,
  https://github.com/mcallegari/qlcplus

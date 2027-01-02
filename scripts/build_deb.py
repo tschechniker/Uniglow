@@ -25,6 +25,7 @@ FILES = {
     PACKAGING / "uniglow.conf": CONFIG,
     PACKAGING / "uniglow.service": "usr/lib/systemd/user/uniglow.service",
     PACKAGING / "copyright": "usr/share/doc/uniglow/copyright",
+    ROOT / "library/AUTHORS": "usr/share/doc/uniglow/AUTHORS.library",
     ROOT / "scripts/60-uniglow-udmx.rules": "usr/lib/udev/rules.d/60-uniglow-udmx.rules",
 }
 
