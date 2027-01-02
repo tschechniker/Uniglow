@@ -28,6 +28,9 @@ class Api {
 
   explicit Api(Controller& controller) : controller_(controller) {}
 
+  // Tells browsers that the server accepts new firmware.
+  void setUpdatable() { isUpdatable_ = true; }
+
   static bool handlesPath(std::string_view path) { return path.substr(0, 5) == "/api/"; }
   ApiResponse handle(const HttpRequest& request, std::string_view body);
 
@@ -87,6 +90,7 @@ class Api {
   FrameSnapshot frame_;
   FixtureDraft fixtureDraft_;
   Scene sceneDraft_;
+  bool isUpdatable_ = false;
 };
 
 }  // namespace uniglow

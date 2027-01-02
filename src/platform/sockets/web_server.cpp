@@ -31,6 +31,7 @@ constexpr uint32_t kBodyTimeoutMs = 10000;
 constexpr uint32_t kWriteTimeoutMs = 10000;
 constexpr uint32_t kLargeBufferTimeoutMs = 20000;  // in total, however fast data arrives
 constexpr uint32_t kDrainTimeoutMs = 1000;
+constexpr uint32_t kRestartDelayMs = 1000;  // the browser receives the answer before
 constexpr uint32_t kMinIdleMs = 1000;  // before a connection makes room for another one
 constexpr uint32_t kEventIntervalMs = 50;
 constexpr uint32_t kIdleWakeUpMs = 250;
@@ -80,7 +81,7 @@ struct WebServer::Connection {
 
   bool isWriting() const { return !unsentHead.empty() || !unsentBody.empty(); }
   bool hasEvents() const { return mode == Mode::Events || mode == Mode::DmxEvents; }
-  bool isIdle() const { return mode == Mode::Request && inputSize == 0 && !isWriting(); }
+  bool isIdle() const { return mode == Mode::Request && inputSize == 0 && !isWriting() && uploadRest == 0; }
 
   void addHead(std::string_view text) {
     const size_t size = std::min(text.size(), responseHead.size() - unsentHead.size());
@@ -105,6 +106,11 @@ struct WebServer::Connection {
   uint32_t largeDeadline = 0;
   bool isReceivingLarge = false;
   bool waitsForLarge = false;
+
+  // New firmware is written at once and never kept.
+  size_t uploadRest = 0;  // bytes that are still missing
+  const char* uploadError = nullptr;
+  uint16_t uploadStatus = 200;
 
   std::array<char, kMaxResponseHeadBytes> responseHead;
   std::string_view unsentHead;
@@ -195,6 +201,7 @@ void WebServer::run(const volatile std::sig_atomic_t& stop) {
       serve(*connections_[i], polled[i + 1].revents, now);
     }
     controller_.saveLiveState(now);
+    restartIfDue(now);
     if (isDue(now, nextEvents)) {
       sendEvents(now);
       nextEvents = now + kEventIntervalMs;
@@ -222,7 +229,12 @@ void WebServer::serve(Connection& connection, short events, uint32_t now) {
 
 void WebServer::removeClosed() {
   for (const auto& connection : connections_) {
-    if (connection->mode == Mode::Closed) returnLargeBuffer(*connection);
+    if (connection->mode != Mode::Closed) continue;
+    returnLargeBuffer(*connection);
+    if (connection->uploadRest > 0 && !connection->uploadError) {
+      firmware_->cancel();
+      update_ = Update::None;
+    }
   }
   connections_.erase(
       std::remove_if(connections_.begin(), connections_.end(),
@@ -302,6 +314,9 @@ void WebServer::readFrom(Connection& connection, uint32_t now) {
   if (keepsData && connection.isReceivingLarge) {
     target = connection.large.get() + connection.largeSize;
     space = connection.request.contentLength - connection.largeSize;
+  } else if (keepsData && connection.uploadRest > 0) {
+    target = connection.input.get();
+    space = std::min(limits_.headBytes, connection.uploadRest);
   } else if (keepsData) {
     target = connection.input.get() + connection.inputSize;
     space = limits_.headBytes - connection.inputSize;
@@ -314,6 +329,9 @@ void WebServer::readFrom(Connection& connection, uint32_t now) {
     return;
   }
   if (!keepsData) return;  // nothing more is expected
+  if (connection.uploadRest > 0) {
+    return receiveUpload(connection, {target, static_cast<size_t>(count)}, now);
+  }
   if (connection.isReceivingLarge) {
     connection.largeSize += static_cast<size_t>(count);
   } else {
@@ -337,6 +355,10 @@ void WebServer::processRequests(Connection& connection, uint32_t now) {
       const uint16_t status = parseHttpHead(input.substr(0, size), request);
       if (status != 0) return respondError(connection, status, "invalid_request", now);
       if (!hosts_.accepts(request)) return respondError(connection, 403, "forbidden_host", now);
+      if (firmware_ && request.path == "/api/firmware") {
+        connection.headSize = size;
+        return startUpload(connection, now);
+      }
       if (request.contentLength > kMaxJsonBytes) {
         return respondError(connection, 413, "too_large", now);
       }
@@ -359,6 +381,72 @@ void WebServer::processRequests(Connection& connection, uint32_t now) {
     connection.searched = 0;
     writeTo(connection, now);
   }
+}
+
+// --- New firmware ---
+
+void WebServer::startUpload(Connection& connection, uint32_t now) {
+  const HttpRequest& request = connection.request;
+  if (request.method != HttpMethod::Post) {
+    return respondError(connection, 405, "method_not_allowed", now);
+  }
+  // Websites cannot send this type without asking first.
+  if (request.contentType != "application/octet-stream") {
+    return respondError(connection, 415, "content_type", now);
+  }
+  if (request.contentLength == 0) return respondError(connection, 400, "invalid_value", now);
+
+  connection.uploadRest = request.contentLength;
+  if (update_ != Update::None) {
+    connection.uploadStatus = 409;
+    connection.uploadError = "update_running";
+  } else if (firmware_->begin(request.contentLength)) {
+    update_ = Update::Receiving;
+  } else {
+    firmware_->cancel();
+    connection.uploadStatus = 500;
+    connection.uploadError = "update_failed";
+  }
+  // The request points into the input, which receives the firmware from now on.
+  const size_t headSize = connection.headSize;
+  const size_t size = std::min(connection.inputSize - headSize, connection.uploadRest);
+  connection.request = HttpRequest();
+  connection.headSize = connection.inputSize = connection.searched = 0;
+  connection.deadline = now + kBodyTimeoutMs;
+  if (size > 0) receiveUpload(connection, {connection.input.get() + headSize, size}, now);
+}
+
+// After a problem, the rest is still received. Otherwise, the browser would
+// report a lost connection instead of the answer.
+void WebServer::receiveUpload(Connection& connection, std::string_view data, uint32_t now) {
+  connection.deadline = now + kBodyTimeoutMs;
+  connection.uploadRest -= data.size();
+  if (!connection.uploadError) {
+    const bool isLast = connection.uploadRest == 0;
+    if (!firmware_->write(data.data(), data.size()) || (isLast && !firmware_->finish())) {
+      firmware_->cancel();
+      update_ = Update::None;
+      connection.uploadStatus = 500;
+      connection.uploadError = "update_failed";
+    } else if (isLast) {
+      update_ = Update::Restarting;
+      restartAt_ = clock_.nowMs() + kRestartDelayMs;  // the check took a while
+    }
+  }
+  if (connection.uploadRest > 0) return;
+  if (connection.uploadError) {
+    return respondError(connection, connection.uploadStatus, connection.uploadError, now);
+  }
+  connection.closeAfterWrite = true;
+  respondJson(connection, {200, "{}"});
+  writeTo(connection, now);
+}
+
+void WebServer::restartIfDue(uint32_t now) {
+  if (update_ != Update::Restarting || !isDue(now, restartAt_)) return;
+  update_ = Update::None;
+  controller_.saveLiveState(now, true);
+  firmware_->restart();
 }
 
 // Returns true as soon as the body is complete and there is memory to answer.

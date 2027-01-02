@@ -853,6 +853,115 @@ class StorageTest(unittest.TestCase):
             self.data.chmod(0o755)
 
 
+IS_RELEASE = "linux_release" in BINARY
+
+
+class FirmwareTest(unittest.TestCase):
+    """Sends new firmware. Instead of an ESP32, a file receives it."""
+
+    IMAGE = b"\xe9" + bytes(range(256)) * 400
+    TYPE = {"Content-Type": "application/octet-stream"}
+    request = ServerTest.request
+    raw = ServerTest.raw
+    read_all = staticmethod(ServerTest.read_all)
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = pathlib.Path(directory.name)
+        self.target = self.root / "firmware.bin"
+        self.part = self.root / "firmware.bin.part"
+        os.environ["UNIGLOW_SIMULATED_FIRMWARE"] = str(self.target)
+        self.addCleanup(os.environ.pop, "UNIGLOW_SIMULATED_FIRMWARE")
+        self.start()
+
+    def start(self):
+        self.program = Program(self.root / "data")
+        self.port = self.program.port
+        self.addCleanup(self.stop, self.program)
+
+    @staticmethod
+    def stop(program):
+        if program.process.returncode is None:
+            program.stop()
+        else:
+            program.process.stdout.close()
+            program.process.stderr.close()
+
+    def state(self):
+        return json.loads(self.request("GET", "/api/state")[1])
+
+    def send(self, image, method="POST", headers=TYPE):
+        response, content = self.request(method, "/api/firmware", image, headers)
+        return response.status, json.loads(content).get("error", {}).get("code")
+
+    def head(self, size):
+        return (f"POST /api/firmware HTTP/1.1\r\nHost: localhost:{self.port}\r\n"
+                f"Content-Type: application/octet-stream\r\nContent-Length: {size}\r\n\r\n").encode()
+
+    def wait_for_part(self, exists):
+        end = time.monotonic() + TIMEOUT
+        while self.part.exists() != exists:
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.01)
+
+    @unittest.skipUnless(IS_RELEASE, "only releases must not have the simulation")
+    def test_releases_accept_nothing(self):
+        self.assertFalse(self.state()["updatable"])
+        self.assertEqual(404, self.send(b"\xe9")[0])
+        self.assertEqual(413, self.send(self.IMAGE)[0])
+        self.assertFalse(self.target.exists() or self.part.exists())
+
+    @unittest.skipIf(IS_RELEASE, "releases have no simulation")
+    def test_installs_and_restarts(self):
+        self.assertTrue(self.state()["updatable"])
+        self.request("PATCH", "/api/state", {"master": 0.5})
+        self.assertEqual((200, None), self.send(self.IMAGE))
+        self.assertEqual(self.IMAGE, self.target.read_bytes())
+        self.assertEqual(0, self.program.process.wait(TIMEOUT))
+        self.start()
+        self.assertEqual(0.5, self.state()["master"])
+
+    @unittest.skipIf(IS_RELEASE, "releases have no simulation")
+    def test_sizes_around_the_input_buffer(self):
+        # The first bytes arrive together with the head or on their own.
+        for size in (1, 100, 8 * 1024, 8 * 1024 + 1):
+            with self.subTest(size=size):
+                self.target.unlink(missing_ok=True)
+                self.assertIn(b" 200 OK", self.raw(self.head(size) + self.IMAGE[:size]))
+                self.assertEqual(self.IMAGE[:size], self.target.read_bytes())
+                self.assertEqual(0, self.program.process.wait(TIMEOUT))
+                self.start()
+
+    @unittest.skipIf(IS_RELEASE, "releases have no simulation")
+    def test_rejects_wrong_files(self):
+        for image in (b"x" * 100000, b"\xe9" * (3 * 1024 * 1024 + 1)):
+            self.assertEqual((500, "update_failed"), self.send(image))
+        self.assertEqual((400, "invalid_value"), self.send(b""))
+        self.assertFalse(self.target.exists() or self.part.exists())
+        self.assertEqual((200, None), self.send(self.IMAGE))
+
+    @unittest.skipIf(IS_RELEASE, "releases have no simulation")
+    def test_rejects_wrong_requests(self):
+        self.assertEqual(405, self.send(None, "GET")[0])
+        self.assertEqual(415, self.send(b"\xe9", headers={"Content-Type": "text/plain"})[0])
+        self.assertEqual(403, self.send(b"\xe9", headers={**self.TYPE, "Origin": "http://example.com"})[0])
+        self.assertEqual(403, self.send(b"\xe9", headers={**self.TYPE, "Host": "example.com"})[0])
+        self.assertFalse(self.target.exists() or self.part.exists())
+
+    @unittest.skipIf(IS_RELEASE, "releases have no simulation")
+    def test_lost_connection_changes_nothing(self):
+        with socket.create_connection(("127.0.0.1", self.port), TIMEOUT) as client:
+            client.sendall(self.head(len(self.IMAGE)) + self.IMAGE[:50000])
+            self.wait_for_part(True)
+            # Others can still operate the light, but not install anything.
+            self.assertEqual(200, self.request("PATCH", "/api/state", {"master": 0.5})[0].status)
+            self.assertEqual((409, "update_running"), self.send(self.IMAGE))
+        self.wait_for_part(False)
+        self.assertFalse(self.target.exists())
+        self.assertEqual((200, None), self.send(self.IMAGE))
+
+
 class NetworkTest(ServerTest):
     arguments = ("--listen", "0.0.0.0", "--allow-host", "stage.example")
 
