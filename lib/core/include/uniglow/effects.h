@@ -41,6 +41,10 @@ constexpr size_t kSpreadCount = 5;
 // is behind.
 uint32_t spreadOffset(Spread spread, uint32_t position, uint32_t count);
 
+// The same for effects that switch: how many of its steps the fixture is behind.
+// Whole steps keep all changes on the beat.
+uint32_t spreadSteps(Spread spread, uint32_t position, uint32_t count, uint32_t steps);
+
 struct Rgb {
   uint16_t red = 0;
   uint16_t green = 0;

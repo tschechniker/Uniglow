@@ -383,6 +383,24 @@ uint32_t spreadOffset(Spread spread, uint32_t position, uint32_t count) {
   return 0;
 }
 
+uint32_t spreadSteps(Spread spread, uint32_t position, uint32_t count, uint32_t steps) {
+  if (position >= count || steps == 0) return 0;
+  switch (spread) {
+    case Spread::Row:
+      return position % steps;
+    case Spread::Center:
+      return ringOf(position, count) % steps;
+    case Spread::Alternate:
+      return position % 2 * (steps / 2);
+    case Spread::Random:
+      return static_cast<uint32_t>(
+          uint64_t{spreadOffset(spread, position, count)} * steps >> 32);
+    case Spread::Same:
+      break;
+  }
+  return 0;
+}
+
 bool ColorGradient::isValid() const {
   return static_cast<size_t>(spread) < kSpreadCount && colorCount >= 1 && colorCount <= colors.size() && std::isfinite(cyclesPerSecond);
 }

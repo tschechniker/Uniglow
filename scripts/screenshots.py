@@ -64,10 +64,10 @@ def uniglow(data):
         process.stdout.close()
 
 
-def create_beam_scene(api, name, target, base):
+def create_beam_scene(api, name, target, base, beams=()):
     return api("POST", "/api/scenes", {
         "name": name, "parts": ["beam"], "fadeMs": 2000, "fadeBeats": 4, "gradients": [], "movements": [],
-        "dimmers": [], "targets": [{
+        "dimmers": [], "beams": [*beams], "targets": [{
             **target, "base": base, "gradient": None, "gradientOffset": 0, "movement": None, "movementOffset": 0,
             "dimmer": None, "dimmerOffset": 0}]})["id"]
 
@@ -120,7 +120,12 @@ def create_spot(api):
         "gobos": [{"name": name, "value": 20 * i} for i, name in enumerate(("Open", "Stars", "Rings", "Leaves"))],
         "channels": [{"type": name, "channel": i} for i, name in enumerate(functions, 1)]})["id"]
     scene = create_beam_scene(api, "Needles", {"fixture": spot}, {"zoom": 0.15, "gobo": "Stars", "prism": 1})
-    return {"spot": spot, "scene": scene}
+    usual = {"cyclesPerSecond": 0.1, "followsTempo": True, "spread": "same"}
+    effect = create_beam_scene(api, "Kaleidoscope", {"fixture": spot}, {}, [
+        {"function": "focus", "shape": "sine", "low": 0.2, "high": 0.8, "beatsPerCycle": 8, **usual},
+        {"function": "gobo", "gobos": ["Stars", "Rings", "Leaves"], "order": "forward", "seed": 1,
+         "beatsPerCycle": 4, **usual}])
+    return {"spot": spot, "scene": scene, "effect": effect}
 
 
 # --- Firefox ---
@@ -389,7 +394,8 @@ PARTS = [
     ("dmx", "dmx", 560, "#view > *"),
     ("beam", "fixtures/{spot}", 560, ".channels li:nth-of-type(7)"),
     ("gobos", "fixtures/{spot}", 440, ".channels li:nth-of-type(6)"),
-    ("beam-scene", "scenes/{scene}", 560, ".panel:has(.setting)"),
+    ("beam-scene", "scenes/{scene}", 680, ".panel:has(.setting)"),
+    ("beam-effect", "scenes/{effect}", 620, ".setting[data-key=gobo]"),
 ]
 
 # The whole interface on a phone.
@@ -424,7 +430,8 @@ def take_pictures(browser, address, api):
         browser.scroll(top)
         yield name, browser.picture()
         if spot:
-            api("DELETE", f"/api/scenes/{spot['scene']}")
+            for kind in ("scene", "effect"):
+                api("DELETE", f"/api/scenes/{spot[kind]}")
             api("DELETE", f"/api/fixtures/{spot['spot']}")
     api("PATCH", "/api/state", {"automatic": True})
     for name, view, top in PHONES:

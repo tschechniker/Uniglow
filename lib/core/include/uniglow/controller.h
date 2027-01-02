@@ -96,7 +96,7 @@ enum class EditResult : uint8_t {
 // new members. The document "format" contains {"format": <version>} and is the
 // first one that is written. Uniglow leaves shows in versions that it cannot
 // read alone.
-constexpr uint32_t kStorageFormat = 16;
+constexpr uint32_t kStorageFormat = 17;
 // The oldest version that is valid in the current one without a conversion.
 // Version 5 only added channels with a fixed value, sections of fixtures and
 // effects for whole fixtures, version 6 the source of the
@@ -104,7 +104,7 @@ constexpr uint32_t kStorageFormat = 16;
 // sound, version 10 the degrees of fixtures and movements, version 11 switches,
 // version 12 the range of dimmers, version 13 cyan, magenta and yellow,
 // version 14 the functions of the beam, version 15 the beam in scenes,
-// version 16 gobos with names.
+// version 16 gobos with names, version 17 effects for the beam.
 constexpr uint32_t kOldestStorageFormat = 4;
 // As JSON. More than any scene that the interface creates for real lights, but
 // so small that the flash has space for the largest number of them.

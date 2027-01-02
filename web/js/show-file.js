@@ -2,7 +2,7 @@
 // A whole show as JSON, see docs/show-format.md. Ids only count within the file:
 // each import creates new ones.
 import { ApiError, request } from './api.js';
-import { ENERGY_LEVELS, newDimmer, newGradient, newMovement } from './effects.js';
+import { ENERGY_LEVELS, newBeam, newDimmer, newGradient, newMovement } from './effects.js';
 import { BEAM, FIXED, lastChannel, UNIVERSE } from './fixture-model.js';
 import { t } from './i18n.js';
 
@@ -96,8 +96,8 @@ const complete = {
   scenes(scene) {
     // Without a shape or colors, an effect is a mistake.
     const all = (list, usual) => (Array.isArray(list)
-      ? list.map((effect) => (isObject(effect) ? { ...usual(), shape: undefined, ...effect } : effect)) : list);
-    const { gradients = [], dimmers = [], movements = [], targets = [], automation = {} } = scene;
+      ? list.map((effect) => (isObject(effect) ? { ...usual(effect.function), shape: undefined, ...effect } : effect)) : list);
+    const { gradients = [], dimmers = [], movements = [], beams = [], targets = [], automation = {} } = scene;
     return {
       fadeMs: 2000,
       fadeBeats: 4,
@@ -106,6 +106,7 @@ const complete = {
       gradients: all(gradients, newGradient),
       dimmers: all(dimmers, newDimmer),
       movements: all(movements, newMovement),
+      beams: all(beams, newBeam),
       targets: Array.isArray(targets) ? targets.map((target) => (isObject(target) ? {
         base: {},
         gradient: null,

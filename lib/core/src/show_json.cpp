@@ -283,6 +283,58 @@ bool readDimmer(const JsonValue& value, DimmerEffect& dimmer) {
          dimmer.isValid();
 }
 
+bool readGoboSteps(const JsonValue& value, Scene& scene, BeamEffect& beam) {
+  if (!value.is(JsonType::Array)) return false;
+  for (JsonValue v = value.first(); v.exists(); v = v.next()) {
+    if (v.is(JsonType::String)) {
+      Name name;
+      if (!readGoboName(v, name) || !scene.addGobo(beam, name)) return false;
+      continue;
+    }
+    uint32_t number = 0;
+    if (beam.goboCount >= beam.gobos.size() || !readWhole(v, 0, 255, number)) return false;
+    beam.gobos[beam.goboCount++].value = static_cast<uint8_t>(number);
+  }
+  return true;
+}
+
+// The function decides which members there are.
+bool readBeamEffect(const JsonValue& value, Scene& scene, BeamEffect& beam) {
+  beam = BeamEffect();
+  char buffer[16];
+  std::string_view function;
+  if (!value["function"].getText(buffer, sizeof(buffer), function) ||
+      !findCapability(function, beam.capability)) {
+    return false;
+  }
+  if (beam.capability == Capability::Gobo) {
+    uint32_t seed = 0;
+    if (!hasOnlyMembers(value, {"function", "gobos", "order", "seed", "cyclesPerSecond",
+                                "beatsPerCycle", "followsTempo", "spread", "wholeFixtures"}) ||
+        !readGoboSteps(value["gobos"], scene, beam) ||
+        !readNamed(value["order"], kGoboOrderCount, goboOrderName, beam.order) ||
+        !readWhole(value["seed"], 0, 65535, seed)) {
+      return false;
+    }
+    beam.seed = static_cast<uint16_t>(seed);
+  } else if (beam.hasSteps()) {
+    if (!hasOnlyMembers(value, {"function", "cyclesPerSecond", "beatsPerCycle", "followsTempo",
+                                "spread", "wholeFixtures"})) {
+      return false;
+    }
+  } else if (!hasOnlyMembers(value, {"function", "shape", "low", "high", "cyclesPerSecond",
+                                     "beatsPerCycle", "followsTempo", "spread",
+                                     "wholeFixtures"}) ||
+             !readNamed(value["shape"], kDimmerShapeCount, dimmerShapeName, beam.shape) ||
+             !readFraction(value["low"], beam.low) || !readFraction(value["high"], beam.high)) {
+    return false;
+  }
+  return readFloat(value["cyclesPerSecond"], -kMaxCyclesPerSecond, kMaxCyclesPerSecond,
+                   beam.cyclesPerSecond) &&
+         readBeats(value["beatsPerCycle"], kMaxBeatsPerCycle, beam.beatsPerCycle) &&
+         readCommon(value, beam) && beam.isValid();
+}
+
 bool readBase(const JsonValue& value, Scene& scene, SceneTarget& target) {
   if (!value.is(JsonType::Object)) return false;
   target.base = FixtureState();
@@ -486,6 +538,18 @@ std::string_view chasePatternName(ChasePattern pattern) {
       return "alternate";
     case ChasePattern::Fill:
       return "fill";
+  }
+  return {};
+}
+
+std::string_view goboOrderName(GoboOrder order) {
+  switch (order) {
+    case GoboOrder::Forward:
+      return "forward";
+    case GoboOrder::Bounce:
+      return "bounce";
+    case GoboOrder::Random:
+      return "random";
   }
   return {};
 }
@@ -868,6 +932,34 @@ void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
     json.endObject();
   }
 
+  json.endArray().key("beams").beginArray();
+  for (size_t i = 0; i < scene.beamCount; ++i) {
+    const BeamEffect& beam = scene.beams[i];
+    json.beginObject().member("function", capabilityName(beam.capability));
+    if (beam.capability == Capability::Gobo) {
+      json.key("gobos").beginArray();
+      for (size_t k = 0; k < beam.goboCount; ++k) {
+        const BeamEffect::GoboStep& step = beam.gobos[k];
+        if (step.name == SceneTarget::kNone) {
+          json.value(uint32_t{step.value});
+        } else {
+          json.value(scene.gobos[static_cast<size_t>(step.name)].view());
+        }
+      }
+      json.endArray()
+          .member("order", goboOrderName(beam.order))
+          .member("seed", uint32_t{beam.seed});
+    } else if (!beam.hasSteps()) {
+      json.member("shape", dimmerShapeName(beam.shape))
+          .member("low", toFraction(beam.low))
+          .member("high", toFraction(beam.high));
+    }
+    json.member("cyclesPerSecond", beam.cyclesPerSecond)
+        .member("beatsPerCycle", uint32_t{beam.beatsPerCycle});
+    writeCommon(json, beam);
+    json.endObject();
+  }
+
   json.endArray().key("targets").beginArray();
   const FixtureState defaults;
   for (size_t i = 0; i < scene.targetCount; ++i) {
@@ -900,11 +992,11 @@ void writeScene(JsonWriter& json, const SceneInfo& info, const Scene& scene) {
 bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene& scene,
                JsonProblem& problem) {
   if (!hasOnlyMembers(value, {"id", "revision", "name", "parts", "fadeMs", "fadeBeats", "automation",
-                              "gradients", "movements", "dimmers", "targets"})) {
+                              "gradients", "movements", "dimmers", "beams", "targets"})) {
     return fail(problem, {}, "unknown_field");
   }
   scene.targetCount = scene.gradientCount = scene.movementCount = scene.dimmerCount = 0;
-  scene.goboCount = 0;
+  scene.beamCount = scene.goboCount = 0;
   if (!readName(value["name"], scene.name)) return fail(problem, "name");
   if (!readWhole(value["fadeMs"], 0, kMaxFadeMs, scene.fadeMs)) return fail(problem, "fadeMs");
   if (!readBeats(value["fadeBeats"], kMaxBeats, scene.fadeBeats)) return fail(problem, "fadeBeats");
@@ -940,6 +1032,20 @@ bool readScene(const JsonValue& value, const Show& show, bool skipUnknown, Scene
       return fail(problem, "dimmers");
     }
     ++scene.dimmerCount;
+  }
+  // Scenes from version 16 do not have them.
+  const JsonValue beams = value["beams"];
+  if (beams.exists() && !beams.is(JsonType::Array)) return fail(problem, "beams");
+  for (JsonValue v = beams.first(); v.exists(); v = v.next()) {
+    if (scene.beamCount >= scene.beams.size() ||
+        !readBeamEffect(v, scene, scene.beams[scene.beamCount])) {
+      return fail(problem, "beams");
+    }
+    const Capability function = scene.beams[scene.beamCount].capability;
+    for (size_t i = 0; i < scene.beamCount; ++i) {
+      if (scene.beams[i].capability == function) return fail(problem, "beams");
+    }
+    ++scene.beamCount;
   }
 
   if (!readParts(value["parts"], scene.parts)) return fail(problem, "parts");

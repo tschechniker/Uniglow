@@ -675,7 +675,7 @@ static const char* const kScene =
     R"("seed":0,"hold":0,"points":[],"cyclesPerSecond":0.2,"beatsPerCycle":16,)"
     R"("followsTempo":false,"spread":"row"}],"dimmers":[{"shape":"chase","low":0,"high":1,)"
     R"("hold":0.50001,"fade":0.25,"pattern":"bounce","width":2,"cyclesPerSecond":1.5,)"
-    R"("beatsPerCycle":3,"followsTempo":true,"spread":"same"}],"targets":[{"group":1,)"
+    R"("beatsPerCycle":3,"followsTempo":true,"spread":"same"}],"beams":[],"targets":[{"group":1,)"
     R"("base":{"dimmer":1},"gradient":0,"gradientOffset":0,"movement":null,"movementOffset":0,)"
     R"("dimmer":0,"dimmerOffset":0.5},{"fixture":4,"base":{"dimmer":1,"gobo":7},"gradient":0,)"
     R"("gradientOffset":0,"movement":0,"movementOffset":0.5,"dimmer":null,"dimmerOffset":0}]})";
@@ -889,6 +889,127 @@ static void test_beam_of_a_scene_survives() {
   TEST_ASSERT_TRUE(readsScene(text, scene));
   TEST_ASSERT_FALSE(readsScene(replaced(text, "\"prism\":1", "\"prism\":2"), scene));
   TEST_ASSERT_FALSE(readsScene(replaced(text, "\"zoom\":0", "\"zoom\":1.5"), scene));
+}
+
+static void test_beam_effects_survive_a_restart() {
+  static Scene scene;
+  const std::string focus =
+      R"({"function":"focus","shape":"rampUp","low":0.2,"high":0.8,"cyclesPerSecond":0.1,)"
+      R"("beatsPerCycle":8,"followsTempo":true,"spread":"row"})";
+  const std::string gobo =
+      R"({"function":"gobo","gobos":["Stars",7,"Stars"],"order":"random","seed":65535,)"
+      R"("cyclesPerSecond":-0.5,"beatsPerCycle":0,"followsTempo":false,"spread":"same",)"
+      R"("wholeFixtures":true})";
+  const std::string prism =
+      R"({"function":"prism","cyclesPerSecond":0.1,"beatsPerCycle":256,"followsTempo":true,)"
+      R"("spread":"alternate"})";
+  const auto with = [](const std::string& beams) {
+    return replaced(kScene, "\"beams\":[]", "\"beams\":" + beams);
+  };
+  const std::string good = with("[" + focus + "," + gobo + "," + prism + "]");
+  TEST_ASSERT_TRUE(readsScene(good, scene));
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveScene(id, 0, scene) == EditResult::Ok);
+  const std::string text = storage.documents[{StorageKind::Scene, id}];
+  for (const std::string& effect : {focus, gobo, prism}) {
+    TEST_ASSERT_TRUE_MESSAGE(text.find(effect) != std::string::npos, text.c_str());
+  }
+  restart();
+  const Show& show = controller->show();
+  const size_t index = show.findScene(id);
+  TEST_ASSERT_EQUAL_UINT8(3, show.scenes[index].beamCount);
+  TEST_ASSERT_TRUE(text == sceneJson(show, index));
+  TEST_ASSERT_EQUAL_UINT8(1, show.scenes[index].goboCount);
+  // Scenes from version 16 have none. What was read before does not stay.
+  TEST_ASSERT_TRUE(readsScene(replaced(kScene, "\"beams\":[],", ""), scene));
+  TEST_ASSERT_EQUAL_UINT8(0, scene.beamCount);
+
+  for (const std::string& beams :
+       {std::string("{}"), std::string("null"), std::string("[7]"), std::string("[{}]"),
+        "[" + focus + "," + focus + "]"}) {
+    TEST_ASSERT_FALSE_MESSAGE(readsScene(with(beams), scene), beams.c_str());
+  }
+  const std::pair<std::string, std::string> broken[] = {
+      {"\"focus\"", "\"dimmer\""},
+      {"\"focus\"", "\"colorTemperature\""},
+      {"\"focus\"", "\"prism\""},
+      {"\"focus\"", "\"gobo\""},
+      {"\"focus\"", "7"},
+      {"\"rampUp\"", "\"pulse\""},
+      {"\"rampUp\"", "\"chase\""},
+      {"\"low\":0.2", "\"low\":1.1"},
+      {"\"low\":0.2", "\"low\":-0.1"},
+      {"\"high\":0.8,", ""},
+      {"\"high\":0.8", "\"high\":0.8,\"seed\":1"},
+      {"\"beatsPerCycle\":8", "\"beatsPerCycle\":257"},
+      {"\"cyclesPerSecond\":-0.5", "\"cyclesPerSecond\":-5.1"},
+      {"\"gobo\"", "\"zoom\""},
+      {"[\"Stars\",7,\"Stars\"]", "[\"Stars\"]"},
+      {"[\"Stars\",7,\"Stars\"]", "[1,2,3,4,5,6,7,8,9]"},
+      {"[\"Stars\",7,\"Stars\"]", "\"Stars\""},
+      {"[\"Stars\",7,", "[\"Stars\",256,"},
+      {"[\"Stars\",7,", "[\"Stars\",null,"},
+      {"[\"Stars\",7,", "[\"Stars\",\"\","},
+      {"[\"Stars\",7,", "[\"Stars\",\"1234567890123456789012345\","},
+      {"\"random\"", "\"center\""},
+      {"\"seed\":65535", "\"seed\":65536"},
+      {"\"beatsPerCycle\":256", "\"beatsPerCycle\":256,\"low\":0"},
+  };
+  for (const auto& [from, to] : broken) {
+    TEST_ASSERT_FALSE_MESSAGE(readsScene(replaced(good, from, to), scene), to.c_str());
+  }
+  for (size_t length = 0; length < good.size(); ++length) {
+    TEST_ASSERT_FALSE(readsScene(good.substr(0, length), scene));
+  }
+}
+
+// With all effects, and with fixed values for everything in all targets.
+static void test_largest_scene_for_the_beam_fits() {
+  for (const uint32_t id : {1U, 2U, 3U, 4U}) controller->deleteFixture(id);
+  for (uint32_t i = 0; i < kMaxFixtures; ++i) addFixture(i + 1);
+  auto scene = std::make_unique<Scene>();
+  scene->name.set(std::string(Name::kMaxBytes, '"'));
+  scene->control(ScenePart::Beam);
+  scene->beamCount = kMaxBeamEffects;
+  constexpr Capability kBeams[] = {Capability::Gobo, Capability::Prism, Capability::Zoom,
+                                   Capability::Focus, Capability::Iris, Capability::Frost,
+                                   Capability::GoboRotation, Capability::PrismRotation};
+  for (size_t i = 0; i < kMaxBeamEffects; ++i) {
+    BeamEffect& beam = scene->beams[i];
+    beam.capability = kBeams[i];
+    beam.shape = DimmerShape::RampDown;
+    beam.low = 12345;
+    beam.high = 54321;
+    beam.order = GoboOrder::Random;
+    beam.seed = 54321;
+    beam.cyclesPerSecond = -0.12345678F;
+    beam.beatsPerCycle = 256;
+    beam.followsTempo = false;
+    beam.spread = Spread::Alternate;
+    beam.wholeFixtures = true;
+  }
+  for (size_t i = 0; i < kMaxGoboSteps; ++i) {
+    Name name;
+    name.set(std::string(kMaxGoboNameBytes - 1, '"') + std::to_string(i));
+    TEST_ASSERT_TRUE(scene->addGobo(scene->beams[0], name));
+  }
+  scene->targetCount = kMaxFixtures;
+  for (size_t i = 0; i < kMaxFixtures; ++i) {
+    SceneTarget& target = scene->targets[i];
+    target.id = controller->show().fixtures[i].id;
+    target.base.set(Capability::Dimmer, kFullValue);
+    for (const Capability capability : kBeams) target.choose(capability, 12345);
+    target.choose(Capability::Prism, 1).choose(Capability::Gobo, 0);
+    target.gobo = static_cast<int8_t>(i % kMaxGoboSteps);
+  }
+  uint32_t id = 0;
+  TEST_ASSERT_TRUE(controller->saveScene(id, 0, *scene) == EditResult::Ok);
+  const size_t index = controller->show().findScene(id);
+  const std::string before = sceneJson(controller->show(), index);
+  TEST_ASSERT_LESS_THAN_size_t(kMaxSceneBytes, before.size());
+  restart();
+  TEST_ASSERT_TRUE(storage.broken.empty());
+  TEST_ASSERT_EQUAL_STRING(before.c_str(), sceneJson(controller->show(), index).c_str());
 }
 
 static void setGobos(FixtureProfile& profile,
@@ -1383,13 +1504,13 @@ static void test_unreadable_storage_is_not_touched() {
 
 static void test_newer_format_is_not_touched() {
   auto& format = storage.documents[{StorageKind::Format, 0}];
-  for (const std::string& content : {std::string("{\"format\":17}"), std::string("{\"format\":0}"),
+  for (const std::string& content : {std::string("{\"format\":18}"), std::string("{\"format\":0}"),
                                     std::string("{}"), std::string("?"), std::string(),
                                     std::string(kMaxJsonBytes + 1, ' ')}) {
     format = content;
     check_nothing_is_saved(StorageState::Newer);
   }
-  format = "{\"format\":16,\"later\":true}";
+  format = "{\"format\":17,\"later\":true}";
   restart();
   TEST_ASSERT_TRUE(controller->storageState() == StorageState::Ok);
 }
@@ -1442,7 +1563,7 @@ static void test_format_4_is_still_read() {
   storage.writesUntilFailure = 100;
   restart();
   TEST_ASSERT_EQUAL_STRING(before.c_str(), show().c_str());
-  TEST_ASSERT_EQUAL_STRING("{\"format\":16}", format.c_str());
+  TEST_ASSERT_EQUAL_STRING("{\"format\":17}", format.c_str());
   TEST_ASSERT_TRUE(storage.broken.empty());
 }
 
@@ -2246,6 +2367,8 @@ int main() {
   RUN_TEST(test_rejects_invalid_scenes);
   RUN_TEST(test_truncated_scenes_are_rejected);
   RUN_TEST(test_beam_of_a_scene_survives);
+  RUN_TEST(test_beam_effects_survive_a_restart);
+  RUN_TEST(test_largest_scene_for_the_beam_fits);
   RUN_TEST(test_gobo_names_survive_a_restart);
   RUN_TEST(test_scenes_refer_to_gobos_by_name);
   RUN_TEST(test_too_large_scenes_are_rejected);

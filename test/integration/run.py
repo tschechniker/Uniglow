@@ -481,6 +481,45 @@ class EventsTest(ServerTest):
         self.api("POST", "/api/layers", {"scene": scene["id"]})
         events.wait_for("dmx", lambda data: (data[-6:-4], data[-2:]) == ("1e", "c8"))
 
+    def test_beam_effects(self):
+        """The focus moves in a wave while the gobos change."""
+        fixture = self.api("POST", "/api/fixtures", {
+            "name": "Spot", "address": 510, "footprint": 3, "shutterOpen": 255, "shutterClosed": 0,
+            "gobos": [{"name": "Stars", "value": 30}, {"name": "Rings", "value": 60}],
+            "channels": [{"type": "dimmer", "channel": 1}, {"type": "gobo", "channel": 2},
+                         {"type": "focus", "channel": 3}]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/fixtures/{fixture['id']}")
+        usual = {"cyclesPerSecond": 0.1, "followsTempo": True, "spread": "same"}
+        scene = self.api("POST", "/api/scenes", {
+            "name": "Forest", "parts": ["beam"], "fadeMs": 0, "fadeBeats": 0,
+            "gradients": [], "movements": [], "dimmers": [],
+            "beams": [{"function": "gobo", "gobos": ["Stars", "Rings", 90], "order": "forward", "seed": 1, **usual,
+                       "beatsPerCycle": 2},
+                      {"function": "focus", "shape": "sine", "low": 0.2, "high": 0.8, **usual, "beatsPerCycle": 4}],
+            "targets": [{"fixture": fixture["id"], "base": {},
+                         "gradient": None, "gradientOffset": 0, "movement": None, "movementOffset": 0,
+                         "dimmer": None, "dimmerOffset": 0}]}, 201)
+        self.addCleanup(self.api, "DELETE", f"/api/scenes/{scene['id']}")
+        self.assertEqual(["Stars", "Rings", 90], scene["beams"][0]["gobos"])
+        events = self.events("/api/events/dmx")
+        self.api("POST", "/api/layers", {"scene": scene["id"]})
+        gobos, focus = [], set()
+
+        def watch(data):
+            gobo = int(data[-4:-2], 16)
+            if gobo != 0 or gobos:  # the scene is running
+                if not gobos or gobos[-1] != gobo:
+                    gobos.append(gobo)
+                focus.add(int(data[-2:], 16))
+            return len(gobos) >= 5
+
+        events.wait_for("dmx", watch)
+        first = [30, 60, 90].index(gobos[0])
+        self.assertEqual([(30, 60, 90)[(first + i) % 3] for i in range(5)], gobos)
+        self.assertGreater(len(focus), 20)
+        self.assertGreaterEqual(min(focus), 51)
+        self.assertLessEqual(max(focus), 204)
+
     def test_dimmer_range(self):
         fixture = self.api("POST", "/api/fixtures", {
             "name": "Spot", "address": 512, "footprint": 1, "shutterOpen": 255, "shutterClosed": 0,
@@ -777,7 +816,7 @@ class StorageTest(unittest.TestCase):
         self.start()
         self.api("DELETE", "/api/scenes/1")
         self.stop()
-        for version, name in ((3, "older"), (17, "newer")):
+        for version, name in ((3, "older"), (18, "newer")):
             with self.subTest(name):
                 self.check_is_not_touched(version, name)
 

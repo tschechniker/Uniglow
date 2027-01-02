@@ -66,7 +66,8 @@ bool FixtureUse::operator==(const FixtureUse& other) const {
   return base == other.base && gradient == other.gradient && movement == other.movement &&
          dimmer == other.dimmer && chasePosition == other.chasePosition &&
          gradientOffset == other.gradientOffset && movementOffset == other.movementOffset &&
-         dimmerOffset == other.dimmerOffset && motion == other.motion;
+         dimmerOffset == other.dimmerOffset && motion == other.motion && beams == other.beams &&
+         beamPositions == other.beamPositions && gobos == other.gobos;
 }
 
 void SceneUses::resolve(const Show& show, const Scene& scene) {
@@ -156,6 +157,50 @@ void SceneUses::resolve(const Show& show, const Scene& scene) {
     dimmers = dimmerPositions;
   }
   chaseLengths = dimmers;
+  resolveBeams(show, scene, cast);
+}
+
+void SceneUses::resolveBeams(const Show& show, const Scene& scene, const SceneCast& cast) {
+  beamLengths = {};
+  if (!scene.controls(ScenePart::Beam)) return;
+  const Patch& patch = show.patch;
+  for (size_t effect = 0; effect < scene.beamCount; ++effect) {
+    const BeamEffect& beam = scene.beams[effect];
+    for (size_t i = 0; i < cast.count; ++i) {
+      const size_t fixture = cast.members[i].fixture;
+      if (!patch.capabilities(fixture).has(beam.capability)) continue;
+      const FixtureProfile& profile = patch.profile(fixture);
+      FixtureUse& use = fixtures[fixture];
+      uint8_t position = beamLengths[effect];
+      bool isKnown = false;
+      if (beam.wholeFixtures) {
+        for (size_t k = 0; k < profile.sectionCount && !isKnown; ++k) {
+          const FixtureUse& other = fixtures[patch.section(fixture, k)];
+          if (!other.beams.has(beam.capability)) continue;
+          isKnown = true;
+          position = other.beamPositions[effect];
+        }
+      }
+      if (!isKnown) ++beamLengths[effect];
+      use.beams.add(beam.capability);
+      use.beamPositions[effect] = position;
+      if (beam.capability != Capability::Gobo) continue;
+      // A gobo that the fixture does not have is left out: the one before stays.
+      // The second round is for those before the first one that it has.
+      uint8_t latest = 0;
+      for (size_t k = 0; k < size_t{2} * beam.goboCount; ++k) {
+        const size_t step = k % beam.goboCount;
+        const BeamEffect::GoboStep& wanted = beam.gobos[step];
+        if (wanted.name == kNone) {
+          latest = wanted.value;
+        } else if (const Gobo* gobo = profile.findGobo(
+                       scene.gobos[static_cast<size_t>(wanted.name)].view())) {
+          latest = gobo->value;
+        }
+        use.gobos[step] = latest;
+      }
+    }
+  }
 }
 
 void ScenePlayer::start(const SceneInfo& info, const Scene& scene, const SceneUses& uses,
@@ -163,8 +208,9 @@ void ScenePlayer::start(const SceneInfo& info, const Scene& scene, const SceneUs
   gradientPhases_.fill(Phase());
   movementPhases_.fill(Phase());
   dimmerPhases_.fill(Phase());
+  beamPhases_.fill(Phase());
   // Without effects, all of them are new and begin with this beat.
-  gradientCount_ = movementCount_ = dimmerCount_ = 0;
+  gradientCount_ = movementCount_ = dimmerCount_ = beamCount_ = 0;
   replace(info, scene, uses, time);
 }
 
@@ -182,6 +228,13 @@ void ScenePlayer::replace(const SceneInfo& info, const Scene& scene, const Scene
       dimmerBeats_[i].start(time);
     }
   }
+  for (size_t i = 0; i < kMaxBeamEffects; ++i) {
+    const BeamEffect& next = scene.beams[i];
+    if (i >= beamCount_ || beams_[i].capability != next.capability ||
+        beams_[i].beatsPerCycle != next.beatsPerCycle) {
+      beamBeats_[i].start(time);
+    }
+  }
   info_ = info;
   uses_ = uses;
   gradients_ = scene.gradients;
@@ -190,6 +243,8 @@ void ScenePlayer::replace(const SceneInfo& info, const Scene& scene, const Scene
   gradientCount_ = scene.gradientCount;
   movementCount_ = scene.movementCount;
   dimmerCount_ = scene.dimmerCount;
+  beams_ = scene.beams;
+  beamCount_ = scene.beamCount;
   clearShares();
 }
 
@@ -197,7 +252,7 @@ void ScenePlayer::advance(uint32_t elapsedMs, const EffectSpeed& speed, float ma
                           const BeatTime& time) {
   for (size_t i = 0; i < gradientCount_; ++i) {
     const ColorGradient& gradient = gradients_[i];
-    const float flashHz = gradientShares_[i] ? maxFlashHz / 2.0F : maxFlashHz;
+    const float flashHz = maxFlashHz / static_cast<float>(gradientShares_[i]);
     if (gradient.beatsPerColor > 0) {
       // One flash takes two color changes: on and off.
       gradientBeats_[i].advance(time, gradient.beatsPerColor, gradient.colorCount,
@@ -222,7 +277,7 @@ void ScenePlayer::advance(uint32_t elapsedMs, const EffectSpeed& speed, float ma
   }
   for (size_t i = 0; i < dimmerCount_; ++i) {
     const DimmerEffect& dimmer = dimmers_[i];
-    const float limit = dimmer.maxSpeed(dimmerShares_[i] ? maxFlashHz / 2.0F : maxFlashHz);
+    const float limit = dimmer.maxSpeed(maxFlashHz / static_cast<float>(dimmerShares_[i]));
     const uint32_t steps = dimmer.steps(uses_.chaseLengths[i]);
     if (dimmer.beatsPerCycle > 0) {
       dimmerBeats_[i].advance(time, dimmer.beatsPerCycle, steps, limit);
@@ -231,6 +286,20 @@ void ScenePlayer::advance(uint32_t elapsedMs, const EffectSpeed& speed, float ma
       const float wanted = dimmer.cyclesPerSecond * speedOf(speed, dimmer.followsTempo);
       const float cycles = std::clamp(wanted, -limit, limit);
       dimmerPhases_[i].advance(elapsedMs, cycles / static_cast<float>(steps));
+    }
+  }
+  for (size_t i = 0; i < beamCount_; ++i) {
+    const BeamEffect& beam = beams_[i];
+    const float limit = beam.maxSpeed(maxFlashHz / static_cast<float>(irisShare_));
+    if (beam.beatsPerCycle > 0) {
+      beamBeats_[i].advance(time, beam.beatsPerCycle, beam.steps(), limit);
+      const uint32_t value = beamBeats_[i].value();
+      // Not the negative value, which would show the first step for one frame.
+      beamPhases_[i] = Phase(beam.cyclesPerSecond < 0.0F ? ~value : value);
+    } else {
+      const float wanted = beam.cyclesPerSecond * speedOf(speed, beam.followsTempo);
+      beamPhases_[i].advance(elapsedMs, std::clamp(wanted, -limit, limit) /
+                                            static_cast<float>(beam.steps()));
     }
   }
 }
@@ -264,28 +333,43 @@ void ScenePlayer::render(size_t fixture, ScenePart part, FixtureState& state) co
     const uint32_t base = state.get(Capability::Dimmer);
     state.set(Capability::Dimmer, static_cast<uint16_t>(base * level / kFullValue));
   }
+  if (part != ScenePart::Beam || use.beams.isEmpty()) return;
+  for (size_t i = 0; i < beamCount_; ++i) {
+    const BeamEffect& beam = beams_[i];
+    if (!use.beams.has(beam.capability)) continue;
+    const uint16_t value = beam.sample(beamPhases_[i], use.beamPositions[i], uses_.beamLengths[i]);
+    state.set(beam.capability, beam.capability == Capability::Gobo ? use.gobos[value] : value);
+  }
 }
 
 void ScenePlayer::clearShares() {
-  gradientShares_.fill(false);
-  dimmerShares_.fill(false);
+  gradientShares_.fill(1);
+  dimmerShares_.fill(1);
+  irisShare_ = 1;
 }
 
-void ScenePlayer::shareGradient(size_t fixture) {
-  gradientShares_[static_cast<size_t>(uses_.fixtures[fixture].gradient)] = true;
+void ScenePlayer::share(size_t fixture, ScenePart part, uint8_t count) {
+  const FixtureUse& use = uses_.fixtures[fixture];
+  uint8_t& parts = part == ScenePart::Color ? gradientShares_[static_cast<size_t>(use.gradient)]
+                   : part == ScenePart::Brightness ? dimmerShares_[static_cast<size_t>(use.dimmer)]
+                                                   : irisShare_;
+  parts = std::max(parts, count);
 }
 
-void ScenePlayer::shareDimmer(size_t fixture) {
-  dimmerShares_[static_cast<size_t>(uses_.fixtures[fixture].dimmer)] = true;
-}
-
-bool ScenePlayer::changesColor(size_t fixture) const {
-  const int8_t gradient = uses_.fixtures[fixture].gradient;
-  return gradient != kNone && gradients_[static_cast<size_t>(gradient)].colorCount > 1;
-}
-
-bool ScenePlayer::changesBrightness(size_t fixture) const {
-  return uses_.fixtures[fixture].dimmer != kNone;
+bool ScenePlayer::canFlash(size_t fixture, ScenePart part) const {
+  const FixtureUse& use = uses_.fixtures[fixture];
+  switch (part) {
+    case ScenePart::Color:
+      return use.gradient != kNone &&
+             gradients_[static_cast<size_t>(use.gradient)].colorCount > 1;
+    case ScenePart::Brightness:
+      return use.dimmer != kNone;
+    case ScenePart::Beam:
+      return use.beams.has(Capability::Iris);
+    case ScenePart::Movement:
+      break;
+  }
+  return false;
 }
 
 }  // namespace uniglow

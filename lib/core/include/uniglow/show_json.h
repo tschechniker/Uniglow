@@ -43,6 +43,7 @@ std::string_view movementShapeName(MovementShape shape);
 // Names of a brightness effect in JSON, for example "sine" and "forward".
 std::string_view dimmerShapeName(DimmerShape shape);
 std::string_view chasePatternName(ChasePattern pattern);
+std::string_view goboOrderName(GoboOrder order);
 
 // With all its sections, not for single ones.
 void writeFixture(JsonWriter& json, const Show& show, size_t fixture);

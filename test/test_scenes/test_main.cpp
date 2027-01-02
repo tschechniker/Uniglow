@@ -63,13 +63,18 @@ struct Player : ScenePlayer {
   void advance(uint32_t elapsedMs, float speed, float maxFlashHz, const BeatTime& time = {}) {
     ScenePlayer::advance(elapsedMs, {speed, 1.0F}, maxFlashHz, time);
   }
-  // As the engine does for color and brightness that are visible together.
+  // As the engine does for color, brightness and beam that are visible together.
   void share() {
     clearShares();
     for (size_t i = 0; i < kMaxFixtures; ++i) {
-      if (!changesColor(i) || !changesBrightness(i)) continue;
-      shareGradient(i);
-      shareDimmer(i);
+      uint8_t count = 0;
+      for (size_t part = 0; part < kScenePartCount; ++part) {
+        if (canFlash(i, static_cast<ScenePart>(part))) ++count;
+      }
+      for (size_t part = 0; part < kScenePartCount; ++part) {
+        if (!canFlash(i, static_cast<ScenePart>(part))) continue;
+        ScenePlayer::share(i, static_cast<ScenePart>(part), count);
+      }
     }
   }
   FixtureState state(size_t fixture = 0) const {
@@ -632,6 +637,330 @@ static void test_effects_for_sections_or_whole_fixtures() {
   check(3, {0, 1, 1, 2, 2, 2, 1});
 }
 
+// --- Effects for the beam ---
+
+// Adds a light with a dimmer, a gobo wheel, a prism, a focus and an iris.
+static size_t addSpot(std::initializer_list<std::pair<const char*, uint8_t>> gobos) {
+  FixtureProfile spot;
+  spot.footprint = 5;
+  spot.mappingCount = 5;
+  spot.mappings[0] = {Capability::Dimmer, 0};
+  spot.mappings[1] = {Capability::Gobo, 1};
+  spot.mappings[2] = {Capability::Prism, 2};
+  spot.mappings[3] = {Capability::Focus, 3};
+  spot.mappings[4] = {Capability::Iris, 4};
+  for (const auto& [name, value] : gobos) {
+    spot.gobos[spot.goboCount].name.set(name);
+    spot.gobos[spot.goboCount++].value = value;
+  }
+  addFixture(spot);
+  return show->patch.size() - 1;
+}
+
+static Scene beamScene(std::initializer_list<size_t> fixtures, Capability capability,
+                       uint16_t beats = 1) {
+  Scene scene;
+  scene.control(ScenePart::Beam);
+  for (const size_t fixture : fixtures) {
+    scene.targets[scene.targetCount++].id = static_cast<uint32_t>(fixture + 1);
+  }
+  scene.beamCount = 1;
+  scene.beams[0].capability = capability;
+  scene.beams[0].beatsPerCycle = beats;
+  return scene;
+}
+
+static void addGobos(Scene& scene, std::initializer_list<const char*> names) {
+  for (const char* text : names) {
+    Name name;
+    name.set(text);
+    TEST_ASSERT_TRUE(scene.addGobo(scene.beams[0], name));
+  }
+}
+
+// Shortly after the beat.
+static BeatTime beat(uint64_t number, float bpm = 60.0F) {
+  return {number * BeatTime::kBeat + BeatTime::kBeat / 100, bpm};
+}
+
+// The values of a function on the first beats, for example "40 80 40 ".
+static std::string onBeats(const Scene& scene, size_t fixture, Capability capability, int beats,
+                           float bpm = 60.0F) {
+  Player player;
+  player.start(scene, {0, bpm});
+  std::string result;
+  for (int i = 0; i < beats; ++i) {
+    player.advance(1000, 1.0F, kFlashHz, beat(static_cast<uint64_t>(i), bpm));
+    result += std::to_string(player.state(fixture).get(capability)) + " ";
+  }
+  return result;
+}
+
+static void test_beam_effect_validation() {
+  const size_t spot = addSpot({});
+  Scene scene = beamScene({spot}, Capability::Focus);
+  TEST_ASSERT_TRUE(scene.isValid());
+  scene.beams[0].shape = DimmerShape::Pulse;
+  TEST_ASSERT_FALSE(scene.isValid());
+  scene.beams[0].shape = DimmerShape::RampDown;
+  scene.beams[0].cyclesPerSecond = std::numeric_limits<float>::quiet_NaN();
+  TEST_ASSERT_FALSE(scene.isValid());
+  scene.beams[0].cyclesPerSecond = 1.0F;
+  for (const Capability other :
+       {Capability::Dimmer, Capability::Pan, Capability::ColorTemperature, Capability::Shutter}) {
+    scene.beams[0].capability = other;
+    TEST_ASSERT_FALSE(scene.isValid());
+  }
+  // A function can only have one effect.
+  scene.beams[0].capability = Capability::Focus;
+  scene.beams[1].capability = Capability::Zoom;
+  scene.beamCount = 2;
+  TEST_ASSERT_TRUE(scene.isValid());
+  scene.beams[1].capability = Capability::Focus;
+  TEST_ASSERT_FALSE(scene.isValid());
+
+  scene = beamScene({spot}, Capability::Gobo);
+  addGobos(scene, {"A"});
+  TEST_ASSERT_FALSE(scene.isValid());
+  addGobos(scene, {"B", "A", "C", "D", "E", "F", "G"});
+  TEST_ASSERT_TRUE(scene.isValid());
+  TEST_ASSERT_EQUAL_UINT8(7, scene.goboCount);
+  Name name;
+  name.set("H");
+  TEST_ASSERT_FALSE(scene.addGobo(scene.beams[0], name));
+  scene.beams[0].gobos[1].name = static_cast<int8_t>(scene.goboCount);
+  TEST_ASSERT_FALSE(scene.isValid());
+}
+
+static void test_focus_moves_in_a_wave() {
+  const size_t spot = addSpot({});
+  Scene scene = beamScene({spot, 0}, Capability::Focus, 4);
+  scene.beams[0].low = 10000;
+  scene.beams[0].high = 50000;
+  scene.targets[0].choose(Capability::Focus, 7);  // the effect replaces it
+  Player player;
+  player.start(scene);
+  const auto focusAt = [&](uint64_t quarters) {
+    player.advance(1, 1.0F, kFlashHz, {quarters * BeatTime::kBeat / 4, 60.0F});
+    return player.state(spot).get(Capability::Focus);
+  };
+  TEST_ASSERT_EQUAL_UINT16(50000, focusAt(0));
+  TEST_ASSERT_UINT16_WITHIN(1, 30000, focusAt(4));
+  TEST_ASSERT_UINT16_WITHIN(1, 10000, focusAt(8));
+  TEST_ASSERT_UINT16_WITHIN(1, 50000, focusAt(16));
+  // Without beats, it has its own time and never jumps.
+  scene.beams[0].beatsPerCycle = 0;
+  scene.beams[0].cyclesPerSecond = 0.25F;
+  player.start(scene);
+  player.advance(2000, 1.0F, kFlashHz);
+  TEST_ASSERT_UINT16_WITHIN(1, 10000, player.state(spot).get(Capability::Focus));
+  player.advance(0, 4.0F, kFlashHz);
+  TEST_ASSERT_UINT16_WITHIN(1, 10000, player.state(spot).get(Capability::Focus));
+  // The other functions and fixtures without a focus stay as they are.
+  TEST_ASSERT_EQUAL_UINT16(0, player.state(spot).get(Capability::Gobo));
+  TEST_ASSERT_TRUE(player.uses().fixtures[0].beams.isEmpty());
+  // Only the beam has such effects.
+  scene.parts = {};
+  scene.control(ScenePart::Brightness);
+  player.start(scene);
+  TEST_ASSERT_TRUE(player.uses().fixtures[spot].beams.isEmpty());
+}
+
+static void test_gobos_change_on_beats() {
+  const size_t spot = addSpot({{"A", 10}, {"B", 20}, {"C", 30}});
+  Scene scene = beamScene({spot}, Capability::Gobo);
+  addGobos(scene, {"A", "B", "C"});
+  const auto run = [&](int beats, float bpm = 60.0F) {
+    return onBeats(scene, spot, Capability::Gobo, beats, bpm);
+  };
+  TEST_ASSERT_EQUAL_STRING("10 20 30 10 20 ", run(5).c_str());
+  scene.beams[0].beatsPerCycle = 2;
+  TEST_ASSERT_EQUAL_STRING("10 10 20 20 30 30 10 ", run(7).c_str());
+  scene.beams[0].beatsPerCycle = 1;
+  scene.beams[0].order = GoboOrder::Bounce;
+  TEST_ASSERT_EQUAL_STRING("10 20 30 20 10 20 ", run(6).c_str());
+  scene.beams[0].order = GoboOrder::Forward;
+  scene.beams[0].cyclesPerSecond = -0.1F;
+  TEST_ASSERT_EQUAL_STRING("30 20 10 30 ", run(4).c_str());
+  // The wheel never gets more than two changes per second.
+  scene.beams[0].cyclesPerSecond = 0.1F;
+  TEST_ASSERT_EQUAL_STRING("10 10 20 20 30 30 ", run(6, 150.0F).c_str());
+  scene.beams[0].beatsPerCycle = 0;
+  scene.beams[0].cyclesPerSecond = 5.0F;
+  Player player;
+  player.start(scene);
+  int changes = 0;
+  uint16_t last = player.state(spot).get(Capability::Gobo);
+  for (int ms = 0; ms < 10000; ms += 10) {
+    player.advance(10, 4.0F, 3.0F);
+    const uint16_t now = player.state(spot).get(Capability::Gobo);
+    if (now != last) ++changes;
+    last = now;
+  }
+  TEST_ASSERT_INT_WITHIN(1, 20, changes);
+}
+
+static void test_random_gobos_never_repeat_at_once() {
+  const size_t spot = addSpot({{"A", 0}, {"B", 1}, {"C", 2}, {"D", 3}});
+  for (const int count : {2, 3, 4}) {
+    std::string first;
+    for (uint16_t seed = 0; seed < 50; ++seed) {
+      Scene scene = beamScene({spot}, Capability::Gobo);
+      addGobos(scene, {"A", "B"});
+      if (count > 2) addGobos(scene, {"C"});
+      if (count > 3) addGobos(scene, {"D"});
+      scene.beams[0].order = GoboOrder::Random;
+      scene.beams[0].seed = seed;
+      const std::string order = onBeats(scene, spot, Capability::Gobo, 2 * kRandomGoboSteps + 1);
+      for (size_t i = 2; i < order.size(); i += 2) TEST_ASSERT_TRUE(order[i] != order[i - 2]);
+      for (int gobo = 0; gobo < count; ++gobo) {
+        TEST_ASSERT_TRUE(order.find(std::to_string(gobo)) != std::string::npos);
+      }
+      TEST_ASSERT_EQUAL_STRING(
+          order.c_str(),
+          onBeats(scene, spot, Capability::Gobo, 2 * kRandomGoboSteps + 1).c_str());
+      if (seed == 0) first = order;
+      if (seed == 1 && count > 2) TEST_ASSERT_TRUE(order != first);
+    }
+  }
+}
+
+static void test_lights_skip_gobos_that_they_do_not_have() {
+  const size_t all = addSpot({{"A", 10}, {"B", 20}, {"C", 30}});
+  const size_t some = addSpot({{"B", 7}});
+  const size_t two = addSpot({{"A", 50}, {"C", 60}});
+  const size_t none = addSpot({});
+  Scene scene = beamScene({all, some, two, none, 0}, Capability::Gobo);
+  addGobos(scene, {"A", "B", "C"});
+  const auto run = [&](size_t fixture) {
+    return onBeats(scene, fixture, Capability::Gobo, 4);
+  };
+  TEST_ASSERT_EQUAL_STRING("10 20 30 10 ", run(all).c_str());
+  TEST_ASSERT_EQUAL_STRING("7 7 7 7 ", run(some).c_str());
+  TEST_ASSERT_EQUAL_STRING("50 50 60 50 ", run(two).c_str());
+  TEST_ASSERT_EQUAL_STRING("0 0 0 0 ", run(none).c_str());
+  // DMX values work with all of them.
+  scene.beams[0].gobos[1] = {SceneTarget::kNone, 99};
+  TEST_ASSERT_EQUAL_STRING("10 99 30 10 ", run(all).c_str());
+  TEST_ASSERT_EQUAL_STRING("99 99 99 99 ", run(none).c_str());
+}
+
+static void test_prism_goes_in_and_out() {
+  const size_t spot = addSpot({});
+  const Scene scene = beamScene({spot}, Capability::Prism, 2);
+  TEST_ASSERT_EQUAL_STRING("1 1 0 0 1 ", onBeats(scene, spot, Capability::Prism, 5).c_str());
+}
+
+static void test_spread_shifts_gobos_by_whole_steps() {
+  for (int i = 0; i < 4; ++i) addSpot({{"A", 1}, {"B", 2}, {"C", 3}});
+  // Fixture 0 has no gobo and leaves no gap.
+  Scene scene = beamScene({0, 4, 5, 6, 7}, Capability::Gobo);
+  addGobos(scene, {"A", "B", "C"});
+  const auto now = [&](Spread spread) {
+    scene.beams[0].spread = spread;
+    Player player;
+    player.start(scene);
+    std::string result;
+    for (uint64_t step = 0; step < 2; ++step) {
+      player.advance(1, 1.0F, kFlashHz, beat(step));
+      for (const size_t i : {4U, 5U, 6U, 7U}) {
+        result += std::to_string(player.state(i).get(Capability::Gobo));
+      }
+      result += " ";
+    }
+    return result;
+  };
+  TEST_ASSERT_EQUAL_STRING("1111 2222 ", now(Spread::Same).c_str());
+  TEST_ASSERT_EQUAL_STRING("1321 2132 ", now(Spread::Row).c_str());
+  TEST_ASSERT_EQUAL_STRING("3113 1221 ", now(Spread::Center).c_str());
+  TEST_ASSERT_EQUAL_STRING("1313 2121 ", now(Spread::Alternate).c_str());
+  const std::string random = now(Spread::Random);
+  TEST_ASSERT_EQUAL_STRING(random.c_str(), now(Spread::Random).c_str());
+  TEST_ASSERT_EQUAL_UINT32(0, spreadSteps(Spread::Row, 4, 4, 3));
+  TEST_ASSERT_EQUAL_UINT32(0, spreadSteps(Spread::Row, 1, 4, 0));
+}
+
+static void test_beam_effects_for_sections_or_whole_fixtures() {
+  FixtureProfile bar;
+  bar.footprint = 3;
+  bar.sectionCount = 3;
+  for (uint8_t i = 0; i < 3; ++i) {
+    bar.mappings[bar.mappingCount++] = {Capability::Zoom, i, ChannelMapping::kNoFine, i};
+  }
+  for (const uint32_t address : {100U, 200U}) {
+    TEST_ASSERT_TRUE(show->patch.add(bar, *DmxAddress::fromNumber(address)) == PatchResult::Ok);
+  }
+  for (size_t i = 4; i < 10; ++i) show->fixtures[i].id = static_cast<uint32_t>(i + 1);
+  Scene scene = beamScene({4, 5, 7, 8, 9, 6}, Capability::Zoom);
+  SceneUses uses;
+  const auto check = [&](uint8_t count, std::initializer_list<uint8_t> positions) {
+    uses.resolve(*show, scene);
+    TEST_ASSERT_EQUAL_UINT8(count, uses.beamLengths[0]);
+    size_t i = 0;
+    for (const size_t fixture : {4U, 5U, 7U, 8U, 9U, 6U}) {
+      TEST_ASSERT_EQUAL_UINT8(*(positions.begin() + i++), uses.fixtures[fixture].beamPositions[0]);
+    }
+  };
+  check(6, {0, 1, 2, 3, 4, 5});
+  scene.beams[0].wholeFixtures = true;
+  check(2, {0, 0, 1, 1, 1, 0});
+}
+
+// A closed iris is as dark as a closed dimmer.
+static void test_iris_shares_the_flash_limit() {
+  const size_t spot = addSpot({});
+  Scene scene = beamScene({spot}, Capability::Iris, 0);
+  scene.beams[0].shape = DimmerShape::RampDown;
+  scene.beams[0].cyclesPerSecond = 5.0F;
+  Player player;
+  const auto irisAfter = [&](uint32_t ms) {
+    player.start(scene);
+    player.share();
+    player.advance(ms, 1.0F, 2.0F);
+    return player.state(spot).get(Capability::Iris);
+  };
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, irisAfter(250));  // at 2 Hz
+  scene.control(ScenePart::Brightness);
+  scene.dimmerCount = 1;
+  scene.dimmers[0].shape = DimmerShape::RampDown;
+  scene.dimmers[0].cyclesPerSecond = 5.0F;
+  scene.targets[0].dimmer = 0;
+  scene.targets[0].base.set(Capability::Dimmer, kFullValue);
+  TEST_ASSERT_UINT16_WITHIN(1, 49151, irisAfter(250));  // at 1 Hz
+  TEST_ASSERT_UINT16_WITHIN(1, 49151, dimmerOf(player, spot));
+  // The focus cannot make it dark.
+  scene.beams[0].capability = Capability::Focus;
+  irisAfter(100);
+  TEST_ASSERT_UINT16_WITHIN(1, 32768, player.state(spot).get(Capability::Focus));  // at 5 Hz
+  TEST_ASSERT_UINT16_WITHIN(1, 52428, dimmerOf(player, spot));  // at 2 Hz
+}
+
+static void test_edited_beam_effects_continue() {
+  const size_t spot = addSpot({{"A", 10}, {"B", 20}, {"C", 30}});
+  Scene scene = beamScene({spot}, Capability::Gobo);
+  addGobos(scene, {"A", "B", "C"});
+  Player player;
+  player.start(scene, {0, 60.0F});
+  for (uint64_t i = 0; i < 2; ++i) player.advance(1, 1.0F, kFlashHz, beat(i));
+  SceneUses uses;
+  const auto replace = [&] {
+    uses.resolve(*show, scene);
+    TEST_ASSERT_FALSE(uses == player.uses());
+    player.replace({1, 2}, scene, uses, beat(1));
+    player.advance(0, 1.0F, kFlashHz, beat(1));
+  };
+  show->patch.remove(0);  // only changes the gobo of the spot below
+  FixtureProfile profile = show->patch.profile(spot);
+  profile.gobos[1].value = 21;
+  TEST_ASSERT_TRUE(show->patch.set(spot, profile, show->patch.address(spot)) == PatchResult::Ok);
+  replace();
+  TEST_ASSERT_EQUAL_UINT16(21, player.state(spot).get(Capability::Gobo));
+  scene.beams[0].beatsPerCycle = 2;  // begins again
+  scene.targets[0].choose(Capability::Prism, 1);
+  replace();
+  TEST_ASSERT_EQUAL_UINT16(10, player.state(spot).get(Capability::Gobo));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_scene_validation);
@@ -656,5 +985,15 @@ int main() {
   RUN_TEST(test_player_only_sets_its_part);
   RUN_TEST(test_tempo_only_affects_effects_that_follow_it);
   RUN_TEST(test_effects_for_sections_or_whole_fixtures);
+  RUN_TEST(test_beam_effect_validation);
+  RUN_TEST(test_focus_moves_in_a_wave);
+  RUN_TEST(test_gobos_change_on_beats);
+  RUN_TEST(test_random_gobos_never_repeat_at_once);
+  RUN_TEST(test_lights_skip_gobos_that_they_do_not_have);
+  RUN_TEST(test_prism_goes_in_and_out);
+  RUN_TEST(test_spread_shifts_gobos_by_whole_steps);
+  RUN_TEST(test_beam_effects_for_sections_or_whole_fixtures);
+  RUN_TEST(test_iris_shares_the_flash_limit);
+  RUN_TEST(test_edited_beam_effects_continue);
   return UNITY_END();
 }

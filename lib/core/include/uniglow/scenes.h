@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "uniglow/beam_effect.h"
 #include "uniglow/effects.h"
 #include "uniglow/fixtures.h"
 #include "uniglow/name.h"
@@ -12,6 +13,7 @@
 namespace uniglow {
 
 constexpr size_t kMaxSceneEffects = 8;  // per scene and effect type
+constexpr size_t kMaxBeamEffects = 8;   // one for each function of the beam
 constexpr size_t kMaxSceneTargets = 64;
 constexpr size_t kMaxSceneGobos = 16;
 
@@ -92,11 +94,15 @@ struct Scene {
   std::array<ColorGradient, kMaxSceneEffects> gradients{};
   std::array<Movement, kMaxSceneEffects> movements{};
   std::array<DimmerEffect, kMaxSceneEffects> dimmers{};
-  std::array<Name, kMaxSceneGobos> gobos{};  // the names that the targets use
+  // At most one for each function. They apply to all targets and replace the base
+  // value of their function. Fixtures without the function ignore them.
+  std::array<BeamEffect, kMaxBeamEffects> beams{};
+  std::array<Name, kMaxSceneGobos> gobos{};  // the names that targets and effects use
   uint8_t targetCount = 0;
   uint8_t gradientCount = 0;
   uint8_t movementCount = 0;
   uint8_t dimmerCount = 0;
+  uint8_t beamCount = 0;
   uint8_t goboCount = 0;
   uint32_t fadeMs = 2000;  // how long it takes to fade to this scene
   uint8_t fadeBeats = 0;   // not 0: fade for this many beats instead
@@ -111,6 +117,8 @@ struct Scene {
   // Chooses a gobo by its name for this target of the scene. Returns false if the
   // scene already uses too many names.
   bool chooseGobo(SceneTarget& target, const Name& wanted);
+  // The same for the next step of an effect, which also has a limit.
+  bool addGobo(BeamEffect& effect, const Name& wanted);
 
   // True if the scene controls something, all counts and references are in
   // range and no target appears twice. Does not check whether targets exist.
@@ -118,6 +126,10 @@ struct Scene {
 
   bool hasTarget(bool isGroup, uint32_t id) const;
   void removeTarget(bool isGroup, uint32_t id);
+
+ private:
+  // The index of a name, which is added if it is new, or SceneTarget::kNone.
+  int8_t findGobo(const Name& wanted);
 };
 
 }  // namespace uniglow

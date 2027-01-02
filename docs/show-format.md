@@ -10,7 +10,7 @@ One RGB light with a dimmer, a group and two scenes:
 
 ```json
 {
-  "uniglow": 16,
+  "uniglow": 17,
   "fixtures": [
     {
       "id": 1,
@@ -105,6 +105,7 @@ Each entry in `channels` has a `type` and a `channel`, which counts from 1. Leav
 | `parts` | what the scene controls: `color`, `brightness`, `movement`, `beam` | error |
 | `targets` | what each group or fixture does | nothing |
 | `gradients`, `dimmers`, `movements` | up to 8 effects each for color, brightness and movement | none |
+| `beams` | effects for the beam, at most one for each function | none |
 | `fadeBeats` | fades for this many beats, up to 64, or 0 for `fadeMs` | 4 |
 | `fadeMs` | length of the fade in milliseconds, up to 60000 | 2000 |
 | `automation` | `enabled`, and `energy` with the music that fits: `calm`, `normal`, `strong` | not enabled, all music |
@@ -126,7 +127,7 @@ All effects have these members:
 | Member | Meaning |
 |---|---|
 | `cyclesPerSecond` | speed from -5 to 5, negative is backwards |
-| `beatsPerColor` for gradients, otherwise `beatsPerCycle` | beats for each color, up to 64, or for each cycle, step or point, up to 256. With 0, only `cyclesPerSecond` counts |
+| `beatsPerColor` for gradients, otherwise `beatsPerCycle` | beats for each color, up to 64, or for each cycle, step, point or gobo, up to 256. With 0, only `cyclesPerSecond` counts |
 | `followsTempo` | without beats: whether the music changes the speed |
 | `spread` | `same`, `row`, `center`, `alternate` or `random` |
 | `wholeFixtures` | whether all sections of a fixture do the same |
@@ -134,6 +135,10 @@ All effects have these members:
 - **Gradients** need `colors`, one to four like `"#ff8400"`.
 - **Dimmers** need a `shape`: `sine`, `triangle`, `rampUp`, `rampDown`, `pulse` or `chase`. `low` and `high` are shares. For a pulse, `hold` is the share of the time with light, up to 0.9. `fade` makes the edges of a pulse or chase softer. A chase has a `pattern` (`forward`, `bounce`, `center`, `alternate` or `fill`) and a `width`, the number of lights that are on together.
 - **Movements** need a `shape`: `circle`, `line`, `eight`, `rectangle`, `star`, `random` or `points`. `center` is pan from -180 to 180 and tilt from 0 to 135 degrees, `size` is the width and height from 0 to 60 degrees, and `rotation` is a share of a turn. `seed` selects the path of `random`. With `points`, the head goes through two to eight pairs in `points`, which are shares of the pan and tilt range, and rests at each for the share `hold`, up to 0.9.
+- **Effects for the beam** need a `function` and apply to all targets that have it. They replace a fixed value in `base`.
+  - `zoom`, `focus`, `iris`, `frost`, `goboRotation` and `prismRotation` need a `shape`: `sine`, `triangle`, `rampUp` or `rampDown`. They move between the shares `low` and `high`.
+  - `gobo` needs `gobos`, two to eight names or DMX values. `order` is `forward`, `bounce` or `random`, and `seed` selects the order of `random`.
+  - `prism` switches on and off and has no other members.
 
 Everything else that is missing gets the value of a new effect in the interface.
 
